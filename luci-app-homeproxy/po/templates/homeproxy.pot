@@ -1070,6 +1070,10 @@ msgstr ""
 msgid "Invalid ECH configuration."
 msgstr ""
 
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:181
+msgid "Invalid TLS certificate SHA-256 fingerprint."
+msgstr ""
+
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:400
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:504
 msgid "Invalid node"

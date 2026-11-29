@@ -15,7 +15,7 @@ import { cursor } from 'uci';
 import { urldecode, urlencode } from 'luci.http';
 
 import {
-	wGET, decodeBase64Str, getTime, isEmpty, parseECHConfig, parseURL, realityFingerprint,
+	wGET, decodeBase64Str, getTime, isEmpty, normalizeCertificateSHA256, parseECHConfig, parseURL, realityFingerprint,
 	reconcileUrltestNodes, reserveUniqueLabel, synchronizeNodeLabels,
 	validation, HP_DIR, RUN_DIR
 } from 'homeproxy';
@@ -702,7 +702,8 @@ function parse_uri(uri) {
 				hysteria_obfs_password: params['obfs-password'],
 				tls: '1',
 				tls_insecure: (params.insecure === '1' || params.allowInsecure === '1') ? '1' : '0',
-				tls_sni: params.sni
+				tls_sni: params.sni,
+				tls_cert_sha256: normalizeCertificateSHA256(params.pinSHA256)
 			};
 
 			break;

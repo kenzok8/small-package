@@ -392,6 +392,14 @@ export function realityFingerprint(node, with_utls) {
 	return isEmpty(node.tls_utls) ? 'chrome' : node.tls_utls;
 };
 
+export function normalizeCertificateSHA256(pin) {
+	if (pin === null || pin === '')
+		return null;
+	if (type(pin) !== 'string' || !match(pin, /^([0-9a-f]{64}|([0-9a-f]{2}:){31}[0-9a-f]{2})$/i))
+		die('Invalid TLS certificate SHA-256 fingerprint.');
+	return lc(replace(pin, /:/g, ''));
+};
+
 export function renderOutbound(node) {
 	if (type(node) !== 'object' || isEmpty(node))
 		return null;
@@ -405,6 +413,7 @@ export function renderOutbound(node) {
 
 		const tls_utls_value = (node.type === 'anytls' && isEmpty(node.tls_utls)) ?
 			'chrome' : realityFingerprint(node);
+		const certificate_sha256 = normalizeCertificateSHA256(node.tls_cert_sha256);
 		return {
 			enabled: true,
 			server_name: node.tls_sni,
@@ -414,6 +423,7 @@ export function renderOutbound(node) {
 			max_version: node.tls_max_version,
 			cipher_suites: node.tls_cipher_suites,
 			certificate_path: node.tls_cert_path,
+			certificate_sha256: certificate_sha256 ? [b64enc(hexdec(certificate_sha256))] : null,
 			ech: (node.tls_ech === '1') ? {
 				enabled: true,
 				config: node.tls_ech_config,
