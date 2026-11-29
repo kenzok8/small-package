@@ -21,13 +21,13 @@ function execChecked(command, args) {
 const CSS = [
 	'.dd-log-wrap{padding:4px 0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif}',
 	'.dd-log-card{border:1px solid rgba(0,0,0,.06);border-radius:10px;padding:10px 14px;margin-bottom:10px;box-shadow:0 2px 8px rgba(0,0,0,.03);background:rgba(255,255,255,.02)}',
-	'.dd-log-card-title{font-size:11px;font-weight:600;opacity:.55;margin:0 0 8px;letter-spacing:.3px;text-transform:uppercase}',
+	'.dd-log-card-title{font-size:11px;font-weight:600;opacity:.62;margin:0 0 8px !important;padding:0 !important;letter-spacing:.3px;text-transform:uppercase;color:inherit !important;background:transparent !important;background-color:transparent !important;line-height:1.4 !important}',
 	'.dd-log-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:0 0 8px;margin-bottom:8px;border-bottom:1px dashed rgba(128,128,128,.2)}',
 	'.dd-log-toolbar label{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;cursor:pointer;margin:0;opacity:.85}',
 	/* Argon shifts label>checkbox down by top:.4rem; reset so flex centers it with the text */
 	'.dd-log-toolbar input[type="checkbox"]{position:static;top:auto;right:auto;margin:0}',
-	'.dd-log-toolbar input[type="text"]{font-size:11.5px;padding:4px 8px;border-radius:5px;border:1px solid rgba(128,128,128,.28);background:transparent;color:inherit;min-width:160px}',
-	'.dd-log-toolbar .dd-log-btn{font-size:11.5px;line-height:1.4;min-height:0;height:auto;padding:4px 12px;border-radius:5px;border:1px solid rgba(128,128,128,.28);background:transparent;color:inherit;cursor:pointer}',
+	'.dd-log-toolbar input[type="text"]{font-size:11.5px !important;height:28px !important;min-height:28px !important;padding:0 8px !important;border-radius:5px;border:1px solid rgba(128,128,128,.28);background:transparent;color:inherit;min-width:160px}',
+	'.dd-log-toolbar .dd-log-btn{font-size:11.5px !important;line-height:1 !important;min-height:28px !important;height:28px !important;padding:0 11px !important;border-radius:5px !important;border:1px solid rgba(128,128,128,.28) !important;background:transparent !important;color:inherit !important;cursor:pointer;box-shadow:none !important}',
 	'.dd-log-toolbar .dd-log-btn:hover{background:rgba(128,128,128,.1)}',
 	'.dd-log-toolbar .dd-log-stop{color:#d9534f;border-color:rgba(217,83,79,.45)}',
 	'.dd-log-toolbar .dd-log-meta{margin-left:auto;font-size:10.5px;opacity:.55;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace}',
@@ -75,13 +75,18 @@ function matchesFilter(line, filter) {
 	if (!filter)
 		return true;
 
-	if (filter === 'trace' || filter === 'debug' || filter === 'info' || filter === 'warn' || filter === 'error')
-		return detectLevel(line) === 'dd-' + filter;
+	if (filter === 'warn_error') {
+		const lv = detectLevel(line);
+		return lv === 'dd-warn' || lv === 'dd-error';
+	}
 
-	if (filter === 'node_status')
-		return /\balive\b/i.test(line)
-			|| /\bgroup\b.*\bselects dialer\b/i.test(line)
-			|| /\bgroup\s+'[^']+'\s+\[[^\]]+\]:/i.test(line);
+	if (filter === 'debug_trace') {
+		const lv = detectLevel(line);
+		return lv === 'dd-debug' || lv === 'dd-trace';
+	}
+
+	if (filter === 'info')
+		return detectLevel(line) === 'dd-info';
 
 	if (filter === 'proxy_traffic')
 		return line.indexOf('<->') !== -1;
@@ -229,16 +234,26 @@ return view.extend({
 		});
 		syncControls();
 
+		const optDebugTrace = E('option', { 'value': 'debug_trace', 'style': 'display:none' }, _('Debug / Trace'));
+		const optTraffic = E('option', { 'value': 'proxy_traffic', 'style': 'display:none' }, _('Proxy Traffic'));
 		const selFilter = E('select', { 'class': 'dd-log-btn' }, [
 			E('option', { 'value': '' }, _('All')),
-			E('option', { 'value': 'trace' }, 'TRACE'),
-			E('option', { 'value': 'debug' }, 'DEBUG'),
+			E('option', { 'value': 'warn_error' }, _('Warn & Error')),
 			E('option', { 'value': 'info' }, 'INFO'),
-			E('option', { 'value': 'warn' }, 'WARN'),
-			E('option', { 'value': 'error' }, 'ERROR'),
-			E('option', { 'value': 'node_status' }, _('Node Status')),
-			E('option', { 'value': 'proxy_traffic' }, _('Proxy Traffic'))
+			optDebugTrace,
+			optTraffic
 		]);
+		const syncFilterOptions = function() {
+			const hasDT = Array.prototype.some.call(pane.querySelectorAll('.dd-line'), function(el) {
+				const lv = detectLevel(el._rawLine);
+				return lv === 'dd-debug' || lv === 'dd-trace';
+			});
+			const hasTr = Array.prototype.some.call(pane.querySelectorAll('.dd-line'), function(el) {
+				return (el._rawLine || '').indexOf('<->') !== -1;
+			});
+			optDebugTrace.style.display = hasDT ? '' : 'none';
+			optTraffic.style.display = hasTr ? '' : 'none';
+		};
 		selFilter.addEventListener('change', function() {
 			state.filter = selFilter.value;
 			applyFilter();
@@ -324,6 +339,7 @@ return view.extend({
 			if (overflow > 0) {
 				for (let i = 0; i < overflow; i++) pane.removeChild(pane.firstChild);
 			}
+			syncFilterOptions();
 		}
 
 		function renderEmpty(msg) {

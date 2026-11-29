@@ -9,6 +9,7 @@
 'require view.daede.backend as backend';
 'require view.daede.clash-converter as clashConverter';
 'require view.daede.daed-session as daedSession';
+'require view.daede.presets as presets';
 'require view.daede.styles as styles';
 
 const FETCHER = '/usr/share/luci-app-daede/fetch-clash-yaml.sh';
@@ -30,14 +31,16 @@ function decodeHexChunks(chunks) {
 
 function fetchYaml(url, userAgent) {
 	let token = '';
+	let userinfo = '';
 	return fs.exec(FETCHER, [ url, userAgent, 'handle' ]).then(function(res) {
 		if (!res || res.code !== 0)
 			throw new Error((res && (res.stderr || res.stdout)) || _('Fetch failed'));
-		const match = String(res.stdout || '').trim().match(/^([A-Za-z0-9]+)\t(\d+)$/);
-		if (!match)
+		const parts = String(res.stdout || '').trim().split('\t');
+		if (parts.length < 2 || !/^[A-Za-z0-9]+$/.test(parts[0]) || !/^\d+$/.test(parts[1]))
 			throw new Error(_('Fetcher returned an invalid response'));
-		token = match[1];
-		const chunks = Math.ceil(Number(match[2]) / FETCH_CHUNK_BYTES);
+		token = parts[0];
+		userinfo = parts[2] || '';
+		const chunks = Math.ceil(Number(parts[1]) / FETCH_CHUNK_BYTES);
 		const values = [];
 		let chain = Promise.resolve();
 		for (let index = 0; index < chunks; index++) {
@@ -49,7 +52,7 @@ function fetchYaml(url, userAgent) {
 				});
 			});
 		}
-		return chain.then(function() { return decodeHexChunks(values); });
+		return chain.then(function() { return { text: decodeHexChunks(values), userinfo: userinfo }; });
 	}).finally(function() {
 		if (token)
 			fs.exec(FETCHER, [ 'cleanup', token ]).catch(function() {});
@@ -219,16 +222,19 @@ function writeAirportRecord(existing, record) {
 	return sid;
 }
 
-function looksLikeBase64Subscription(text) {
-	const value = String(text || '').replace(/\s+/g, '');
-	if (!value || !/^[A-Za-z0-9+/_=-]+$/.test(value))
-		return false;
-	try {
-		const decoded = atob(value.replace(/-/g, '+').replace(/_/g, '/'));
-		return /(?:ss|ssr|vmess|vless|trojan|tuic|hysteria2|hy2|anytls):\/\//i.test(decoded);
-	} catch (e) {
-		return false;
-	}
+function formatQuotaBytes(bytes) {
+	if (!bytes || bytes <= 0) return '0 B';
+	const units = [ 'B', 'KB', 'MB', 'GB', 'TB' ];
+	let v = bytes, idx = 0;
+	while (v >= 1024 && idx < units.length - 1) { v /= 1024; idx++; }
+	return v.toFixed(idx >= 2 ? 2 : 0) + ' ' + units[idx];
+}
+
+function formatExpireDate(epoch) {
+	if (!epoch || epoch <= 0) return '';
+	const d = new Date(epoch * 1000);
+	if (isNaN(d.getTime())) return '';
+	return d.toISOString().slice(0, 10);
 }
 
 return view.extend({
@@ -248,34 +254,51 @@ return view.extend({
 		const state = {
 			results: [],
 			ignoredInfo: 0,
+			excludedCount: 0,
+			format: '',
+			userinfo: null,
+			rawText: '',
+			rawSource: '',
+			rawDefaultName: '',
 			filter: '',
+			regionFilter: '',
+			excludeRegex: '',
 			sourceHash: '',
 			sourceName: '',
 			selectedAirportId: '',
 			target: data.ctx.installed[data.ctx.name] ? data.ctx.name : (data.ctx.installed.dae ? 'dae' : 'daed')
 		};
 
-		const urlInput = E('input', { 'class': 'dd-conv-url', 'placeholder': 'https://example.com/clash.yaml', 'autocomplete': 'off' });
+		const urlInput = E('input', { 'class': 'dd-conv-url', 'placeholder': 'https://example.com/sub', 'autocomplete': 'off' });
 		const uaSelect = E('select', { 'class': 'dd-conv-ua', 'title': _('Subscription User-Agent') }, [
 			E('option', { 'value': 'auto' }, _('Auto User-Agent (recommended)')),
-			E('option', { 'value': 'ClashMeta' }, 'ClashMeta'),
-			E('option', { 'value': 'clash-verge/v2.4.2' }, 'clash-verge/v2.4.2'),
-			E('option', { 'value': 'ClashForWindows/0.20.39' }, 'ClashForWindows/0.20.39'),
+			E('option', { 'value': 'clash.meta' }, 'clash.meta'),
+			E('option', { 'value': 'sing-box' }, 'sing-box'),
+			E('option', { 'value': 'v2rayN/6.45' }, 'v2rayN/6.45'),
+			E('option', { 'value': 'Shadowrocket/2024' }, 'Shadowrocket/2024'),
+			E('option', { 'value': 'dae' }, 'dae'),
 			E('option', { 'value': 'Clash' }, 'Clash'),
 			E('option', { 'value': 'browser' }, _('Browser User-Agent'))
 		]);
-		const yamlInput = E('textarea', { 'class': 'dd-conv-yaml', 'placeholder': _('Or paste Clash YAML here'), 'spellcheck': 'false' });
+		const yamlInput = E('textarea', { 'class': 'dd-conv-yaml', 'placeholder': _('Or paste Clash YAML / Sing-box JSON / Base64 / share links here'), 'spellcheck': 'false' });
 		const parseUrl = E('button', { 'class': 'cbi-button cbi-button-action' }, _('Fetch and parse'));
-		const parsePaste = E('button', { 'class': 'cbi-button' }, _('Parse pasted YAML'));
+		const parsePaste = E('button', { 'class': 'cbi-button' }, _('Parse pasted content'));
+		const regionSelect = E('select', { 'class': 'dd-conv-region', 'title': _('Filter by region') },
+			[ E('option', { 'value': '' }, _('All regions')) ]
+				.concat(presets.REGIONS.map(function(r) { return E('option', { 'value': r.code }, r.label); }))
+				.concat([ E('option', { 'value': 'OTHER' }, _('Other')) ])
+		);
+		const excludeInput = E('input', { 'class': 'dd-conv-exclude', 'placeholder': _('Exclude regex (e.g. 官网|倍率)') });
 		const filterInput = E('input', { 'class': 'dd-conv-filter', 'placeholder': _('Filter name or protocol') });
 		const selectNew = E('button', { 'class': 'cbi-button' }, _('Select compatible new nodes'));
 		const clearSelection = E('button', { 'class': 'cbi-button' }, _('Clear selection'));
 		const targetSelect = E('select', { 'class': 'dd-conv-target' });
-		const airportName = E('input', { 'class': 'dd-conv-airport-name', 'placeholder': _('Group name'), 'autocomplete': 'off' });
-		const importButton = E('button', { 'class': 'cbi-button cbi-button-positive', 'disabled': 'disabled' }, _('Import node group'));
+		const airportName = E('input', { 'class': 'dd-conv-airport-name', 'placeholder': _('Subscription name'), 'autocomplete': 'off' });
+		const importButton = E('button', { 'class': 'cbi-button cbi-button-positive', 'disabled': 'disabled' }, _('Import subscription'));
 		const importTitle = E('h4', { 'class': 'dd-card-title' });
 		const airportNameLabel = E('label');
 		const summary = E('div', { 'class': 'dd-conv-summary' });
+		const quotaBar = E('div', { 'class': 'dd-conv-quota', 'style': 'display:none' });
 		const groupSummary = E('div', { 'class': 'dd-conv-group-summary' });
 		const sourceStatus = E('div', { 'class': 'dd-conv-status' }, '');
 		const importStatus = E('div', { 'class': 'dd-conv-status' }, '');
@@ -321,8 +344,8 @@ return view.extend({
 
 		const updateResultSummary = function() {
 			const isDaed = state.target === 'daed';
-			importTitle.textContent = isDaed ? _('3. Import Subscription') : _('3. Import Node Group');
-			airportNameLabel.textContent = isDaed ? _('Subscription name') : _('Group name');
+			importTitle.textContent = _('3. Import Subscription');
+			airportNameLabel.textContent = _('Subscription name');
 			const compatible = state.results.filter(function(item) { return item.ok; }).length;
 			const unsupported = state.results.length - compatible;
 			const duplicates = state.results.filter(function(item) { return item.duplicate; }).length;
@@ -345,34 +368,54 @@ return view.extend({
 			const existing = currentAirport();
 			const validName = airportSync.isGroupNameValid(name, state.target);
 			if (!name) {
-				groupSummary.textContent = isDaed
-					? _('Enter a subscription name to import the selected nodes.')
-					: _('Enter a group name to import the selected nodes.');
+				groupSummary.textContent = _('Enter a subscription name to import the selected nodes.');
 				groupSummary.className = 'dd-conv-group-summary';
 			} else if (!validName) {
-				groupSummary.textContent = _('dae group names may only contain letters, numbers, underscores, and hyphens, and must start with a letter or underscore.');
+				groupSummary.textContent = _('dae subscription names may only contain letters, numbers, underscores, and hyphens, and must start with a letter or underscore.');
 				groupSummary.className = 'dd-conv-group-summary err';
-			} else if (isDaed && existing && count === 0) {
-				groupSummary.textContent = _('Subscription "%s" is available on daed. Select nodes above to update it.').format(name);
+			} else if (existing && count === 0) {
+				groupSummary.textContent = _('Subscription "%s" already exists on %s. Select nodes above to update it.').format(name, state.target);
 				groupSummary.className = 'dd-conv-group-summary';
 			} else if (isDaed) {
 				groupSummary.textContent = existing
 					? _('Update subscription "%s" with %d selected nodes in default group "proxy".').format(name, count)
 					: _('Import %d selected nodes as subscription "%s" into default group "proxy".').format(count, name);
 				groupSummary.className = 'dd-conv-group-summary';
-			} else if (existing && count === 0) {
-				groupSummary.textContent = _('Node group "%s" is available on %s. Select nodes above to update it.').format(name, state.target);
-				groupSummary.className = 'dd-conv-group-summary';
 			} else {
 				groupSummary.textContent = existing
-					? _('Update node group "%s": replace it with %d selected nodes on %s.').format(name, count, state.target)
-					: _('Import %d selected nodes into group "%s" on %s.').format(count, name, state.target);
+					? _('Update subscription "%s" with %d selected nodes (default strategy groups will use it automatically).').format(name, count)
+					: _('Import %d selected nodes as subscription "%s" (default strategy groups will use it automatically).').format(count, name);
 				groupSummary.className = 'dd-conv-group-summary';
 			}
-			importButton.textContent = isDaed
-				? (existing ? _('Update subscription (%d)').format(count) : _('Import subscription (%d)').format(count))
-				: (existing ? _('Update node group (%d)').format(count) : _('Import node group (%d)').format(count));
+			importButton.textContent = existing
+				? _('Update subscription (%d)').format(count)
+				: _('Import subscription (%d)').format(count);
 			importButton.disabled = count === 0 || !validName;
+		};
+
+		const renderQuota = function() {
+			while (quotaBar.firstChild) quotaBar.removeChild(quotaBar.firstChild);
+			const info = state.userinfo;
+			if (!info || (!info.total && !info.expire)) {
+				quotaBar.style.display = 'none';
+				return;
+			}
+			const used = (info.upload || 0) + (info.download || 0);
+			const total = info.total || 0;
+			const pct = total > 0 ? Math.min(100, Math.round((used / total) * 100)) : 0;
+			const parts = [];
+			if (total > 0)
+				parts.push(_('Traffic: %s / %s (%d%%)').format(formatQuotaBytes(used), formatQuotaBytes(total), pct));
+			const exp = formatExpireDate(info.expire);
+			if (exp)
+				parts.push(_('Expires: %s').format(exp));
+			quotaBar.appendChild(E('div', { 'class': 'dd-conv-quota-text' }, parts.join(' · ')));
+			if (total > 0) {
+				quotaBar.appendChild(E('div', { 'class': 'dd-conv-quota-track' }, [
+					E('div', { 'class': 'dd-conv-quota-fill' + (pct >= 90 ? ' is-warn' : ''), 'style': 'width:' + pct + '%' })
+				]));
+			}
+			quotaBar.style.display = '';
 		};
 
 		const renderResults = function() {
@@ -380,7 +423,10 @@ return view.extend({
 				resultBody.removeChild(resultBody.firstChild);
 
 			const filter = state.filter.toLowerCase();
+			const region = state.regionFilter;
 			const shown = state.results.filter(function(item) {
+				if (region && item.region !== region)
+					return false;
 				return !filter || item.name.toLowerCase().indexOf(filter) >= 0 || item.type.toLowerCase().indexOf(filter) >= 0;
 			});
 
@@ -407,62 +453,73 @@ return view.extend({
 					resultClass = 'good';
 				}
 
+				const regionTag = item.region && item.region !== 'OTHER'
+					? E('span', { 'class': 'dd-conv-region-tag' }, item.region)
+					: '';
+
 				resultBody.appendChild(E('div', { 'class': 'dd-conv-result' }, [
 					checkbox,
-					E('span', { 'class': 'dd-conv-name', 'title': item.name }, item.name),
+					E('span', { 'class': 'dd-conv-name', 'title': item.name }, [ regionTag, item.name ]),
 					E('span', { 'class': 'dd-conv-proto' }, item.type.toUpperCase()),
 					E('span', { 'class': 'dd-conv-result-state ' + resultClass, 'title': resultText }, resultText)
 				]));
 			});
 			if (!shown.length)
-				resultBody.appendChild(E('div', { 'class': 'dd-conv-empty' }, _('No nodes to preview yet. Fetch or paste Clash YAML above.')));
+				resultBody.appendChild(E('div', { 'class': 'dd-conv-empty' }, _('No nodes to preview yet. Fetch or paste a subscription above.')));
 
+			renderQuota();
 			updateResultSummary();
 		};
 
 		const clearPreview = function() {
 			state.results = [];
 			state.ignoredInfo = 0;
+			state.excludedCount = 0;
+			state.format = '';
+			state.userinfo = null;
+			state.rawText = '';
 			renderResults();
 		};
 
-		const acceptYaml = function(text, sourceValue, defaultName) {
-			let documentValue;
+		const parseCurrentText = function(text, sourceValue, defaultName, userinfoRaw) {
+			let parsed;
 			try {
-				documentValue = data.yaml.load(text);
+				parsed = clashConverter.parseSubscription(text, data.yaml.load, {
+					excludeRegex: state.excludeRegex
+				});
 			} catch (e) {
-				clearPreview();
-				setSourceStatus(_('YAML parse failed: %s').format(e.message || e), 'err');
-				return Promise.resolve();
-			}
-			if (!documentValue || !Array.isArray(documentValue.proxies) || documentValue.proxies.length === 0) {
-				clearPreview();
-				setSourceStatus(looksLikeBase64Subscription(text)
-					? _('The server returned a Base64/share-link subscription, not Clash YAML. Try another subscription User-Agent or add the URL directly as a native subscription.')
-					: _('No top-level proxies list was found'), 'err');
+				state.results = [];
+				state.ignoredInfo = 0;
+				state.excludedCount = 0;
+				renderResults();
+				setSourceStatus(_('Parse failed: %s').format(e.message || e), 'err');
 				return Promise.resolve();
 			}
 
-			const proxies = documentValue.proxies.filter(function(node) {
-				return !clashConverter.isMetadataProxy(node);
-			});
-			state.ignoredInfo = documentValue.proxies.length - proxies.length;
-			state.results = clashConverter.convertProxies(proxies).map(function(item) {
+			state.rawText = text;
+			state.rawSource = sourceValue || text;
+			state.rawDefaultName = defaultName || '';
+			state.format = parsed.format;
+			if (userinfoRaw !== undefined)
+				state.userinfo = clashConverter.parseUserInfoHeader(userinfoRaw);
+			state.ignoredInfo = parsed.ignoredInfo + parsed.excludedCount;
+			state.excludedCount = parsed.excludedCount;
+			state.results = parsed.results.map(function(item) {
 				item.selected = item.ok;
 				item.duplicate = false;
+				item.region = presets.detectRegion(item.name);
 				return item;
 			});
 			if (state.target === 'dae')
 				classifyDaeDuplicates();
+			const formatLabels = { clash: 'Clash YAML', singbox: 'Sing-box JSON', base64: 'Base64', uri: _('Share links') };
+			const fmtLabel = formatLabels[parsed.format] || parsed.format;
 			setSourceStatus(state.results.some(function(item) { return item.ok; })
-				? _('Conversion preview is ready')
+				? _('Conversion preview is ready (%s)').format(fmtLabel)
 				: _('Conversion completed, but no supported nodes were found'), state.results.some(function(item) { return item.ok; }) ? 'ok' : 'err');
 			renderResults();
 			return airportSync.hashSource(sourceValue || text).then(function(hash) {
 				state.sourceHash = hash;
-				// Pre-fill a name the third step accepts for the chosen backend,
-				// so a URL hostname like sub.example.com doesn't land as an invalid
-				// dae group name that the user has to fix by hand.
 				const safeDefault = airportSync.sanitizeGroupName(defaultName || '', state.target);
 				const matched = airportSync.matchAirport(airportRecords(), {
 					backend: state.target,
@@ -486,8 +543,8 @@ return view.extend({
 			parseUrl.disabled = true;
 			clearPreview();
 			setSourceStatus(_('Fetching subscription…'));
-			fetchYaml(value, uaSelect.value).then(function(text) {
-				return acceptYaml(text, value, airportSync.deriveAirportName(value));
+			fetchYaml(value, uaSelect.value).then(function(fetched) {
+				return parseCurrentText(fetched.text, value, airportSync.deriveAirportName(value), fetched.userinfo);
 			}).catch(function(e) {
 				clearPreview();
 				setSourceStatus(_('Fetch failed: %s').format(String(e.message || e).trim()), 'err');
@@ -498,19 +555,32 @@ return view.extend({
 			const value = yamlInput.value.trim();
 			if (!value) {
 				clearPreview();
-				setSourceStatus(_('Paste Clash YAML first'), 'err');
+				setSourceStatus(_('Paste subscription content first'), 'err');
 				return;
 			}
-			acceptYaml(value, value, airportSync.nextPastedName(airportRecords().map(function(record) { return record.name; })))
+			parseCurrentText(value, value, airportSync.nextPastedName(airportRecords().map(function(record) { return record.name; })), '')
 				.catch(function(e) {
 					clearPreview();
-					setSourceStatus(_('YAML parse failed: %s').format(e.message || e), 'err');
+					setSourceStatus(_('Parse failed: %s').format(e.message || e), 'err');
 				});
 		});
 
 		filterInput.addEventListener('input', function() {
 			state.filter = filterInput.value;
 			renderResults();
+		});
+		regionSelect.addEventListener('change', function() {
+			state.regionFilter = regionSelect.value;
+			renderResults();
+		});
+		let excludeTimer = null;
+		excludeInput.addEventListener('input', function() {
+			state.excludeRegex = excludeInput.value;
+			if (!state.rawText) return;
+			if (excludeTimer) clearTimeout(excludeTimer);
+			excludeTimer = setTimeout(function() {
+				parseCurrentText(state.rawText, state.rawSource, state.rawDefaultName);
+			}, 250);
 		});
 		selectNew.addEventListener('click', function() {
 			state.results.forEach(function(item) { item.selected = item.ok; });
@@ -552,22 +622,15 @@ return view.extend({
 		const importDae = function(items) {
 			const existingAirport = currentAirport();
 			const airportId = existingAirport ? existingAirport.id : airportSync.makeAirportId();
-			const groupName = airportSync.backendGroupName(airportName.value, 'dae', airportId);
-			// the group sources this tag; gen-dae-config slugs tag and source the
-			// same way, so subtag() resolves even for CJK/hyphen names.
-			const subTag = groupName;
+			const subTag = airportSync.backendGroupName(airportName.value, 'dae', airportId);
 			const subUrl = 'file://subscriptions/' + airportId + '.sub';
 			const subContent = items.map(function(item) { return item.link; }).join('\n') + '\n';
 
 			let subSid = existingAirport && existingAirport.subscription_id ? existingAirport.subscription_id : '';
-			let groupSid = existingAirport && existingAirport.group_id ? existingAirport.group_id : '';
 			const foundOldSub = (subSid && uciSection('dae', subSid)) || null;
-			const foundOldGroup = (groupSid && uciSection('dae', groupSid)) || null;
 			const oldSubSection = foundOldSub ? JSON.parse(JSON.stringify(foundOldSub)) : null;
-			const oldGroupSection = foundOldGroup ? JSON.parse(JSON.stringify(foundOldGroup)) : null;
 			const oldNodeIds = existingAirport ? existingAirport.node_ids : [];
 			let subCreated = false;
-			let groupCreated = false;
 
 			const restoreSection = function(sid, snapshot) {
 				const current = uciSection('dae', sid) || {};
@@ -589,7 +652,7 @@ return view.extend({
 				if (res && res.code !== 0)
 					throw new Error((res && (res.stderr || res.stdout)) || _('Failed to write subscription file'));
 
-				// 2. one file:// subscription for the whole airport
+				// 2. one file:// subscription; default strategy groups include it automatically
 				if (!foundOldSub) {
 					subSid = uci.add('dae', 'subscription', airportId + '_sub');
 					subCreated = true;
@@ -598,25 +661,9 @@ return view.extend({
 				uci.set('dae', subSid, 'url', subUrl);
 				uci.set('dae', subSid, 'enabled', '1');
 
-				// 3. group that sources the subscription
-				if (!foundOldGroup) {
-					const groupBase = airportId + '_group';
-					groupSid = groupBase;
-					let suffix = 2;
-					while (uci.get('dae', groupSid))
-						groupSid = groupBase + '_' + suffix++;
-					uci.add('dae', 'group', groupSid);
-					groupCreated = true;
-				}
-				uci.set('dae', groupSid, 'name', groupName);
-				uci.set('dae', groupSid, 'policy', 'min_moving_avg');
-				uci.set('dae', groupSid, 'source', [ subTag ]);
-
 				return applyUciChanges().then(runGenerator).catch(function(error) {
 					if (subCreated) uci.remove('dae', subSid);
 					else if (oldSubSection) restoreSection(subSid, oldSubSection);
-					if (groupCreated) uci.remove('dae', groupSid);
-					else if (oldGroupSection) restoreSection(groupSid, oldGroupSection);
 					return applyUciChanges().then(runGenerator).catch(function() {})
 						.then(function() {
 							if (subCreated) return fs.exec(GENERATOR, [ 'delete-sub', airportId ]).catch(function() {});
@@ -624,7 +671,7 @@ return view.extend({
 						.then(function() { throw error; });
 				});
 			}).then(function() {
-				// 4. drop this airport's legacy converted_N manual nodes
+				// 3. drop this airport's legacy converted_N manual nodes
 				oldNodeIds.forEach(function(sid) {
 					if (uciSection('dae', sid)) uci.remove('dae', sid);
 				});
@@ -633,7 +680,7 @@ return view.extend({
 					backend: 'dae',
 					name: airportName.value.trim(),
 					sourceHash: state.sourceHash,
-					groupId: groupSid,
+					groupId: '',
 					subscriptionId: subSid,
 					nodeIds: []
 				});
@@ -1119,28 +1166,28 @@ return view.extend({
 				return;
 			const name = airportName.value.trim();
 			if (!name) {
-				setImportStatus(_('Enter a group name'), 'err');
+				setImportStatus(_('Enter a subscription name'), 'err');
 				return;
 			}
 			if (!airportSync.isGroupNameValid(name, state.target)) {
-				setImportStatus(_('dae group names may only contain letters, numbers, underscores, and hyphens, and must start with a letter or underscore.'), 'err');
+				setImportStatus(_('dae subscription names may only contain letters, numbers, underscores, and hyphens, and must start with a letter or underscore.'), 'err');
 				return;
 			}
 			const existing = currentAirport();
-			if (existing && !window.confirm(_('Replace node group "%s" with %d selected nodes?').format(existing.name, items.length)))
+			if (existing && !window.confirm(_('Replace subscription "%s" with %d selected nodes?').format(existing.name, items.length)))
 				return;
 			importButton.disabled = true;
-			setImportStatus(_('Importing node group…'));
+			setImportStatus(_('Importing subscription…'));
 			const action = state.target === 'dae' ? importDae(items) : importDaed(items);
 			action.then(function(result) {
-				let message = _('Node group imported: added %d, reused %d, failed %d')
+				let message = _('Subscription imported: added %d, reused %d, failed %d')
 					.format(result.added, result.duplicates, result.failed);
 				if (result.warning)
 					message += ' ' + _('Completed with warning: %s').format(result.warning);
 				setImportStatus(message, result.failed || result.warning ? 'err' : 'ok');
 				renderResults();
 			}).catch(function(e) {
-				setImportStatus(_('Node group import failed: %s').format(e.message || e), 'err');
+				setImportStatus(_('Subscription import failed: %s').format(e.message || e), 'err');
 			}).finally(function() {
 				importButton.disabled = selectedResults().length === 0;
 			});
@@ -1151,8 +1198,8 @@ return view.extend({
 		return E('div', { 'class': 'dd-wrap dd-converter' }, [
 			E('style', {}, styles.CSS),
 			E('div', { 'class': 'dd-card dd-conv-card' }, [
-				E('p', { 'class': 'dd-settings-descr' }, _('Convert Clash YAML to share links and import the nodes you pick. Nothing is saved.')),
-				E('h4', { 'class': 'dd-card-title' }, _('1. Input Clash YAML')),
+				E('p', { 'class': 'dd-settings-descr' }, _('Convert Clash YAML, Sing-box JSON, Base64, or share links and import selected nodes.')),
+				E('h4', { 'class': 'dd-card-title' }, _('1. Input Subscription')),
 				E('div', { 'class': 'dd-conv-url-row' }, [ urlInput, uaSelect, parseUrl ]),
 				E('div', { 'class': 'dd-conv-or' }, _('or')),
 				yamlInput,
@@ -1164,7 +1211,8 @@ return view.extend({
 					E('h4', { 'class': 'dd-card-title' }, _('2. Conversion Preview')),
 					summary
 				]),
-				E('div', { 'class': 'dd-conv-toolbar' }, [ selectNew, clearSelection, filterInput ]),
+				quotaBar,
+				E('div', { 'class': 'dd-conv-toolbar' }, [ selectNew, clearSelection, regionSelect, excludeInput, filterInput ]),
 				resultBody
 			]),
 			E('div', { 'class': 'dd-card dd-conv-card' }, [

@@ -10,9 +10,9 @@
 # UCI model (package dae):
 #   config subscription      tag/url, enabled
 #   config node              tag/link, enabled
-#   config group             name/policy, list source, list name_filter
+#   config group             name/policy, list source, list region, list name_filter, list exclude_filter
 #                            (old list filter_sub/filter_node still read as fallback)
-#   config routing 'routing' private_direct/cn_direct/block_ads/fallback, list custom
+#   config routing 'routing' private_direct/cn_direct/block_ads/ai_split/ai_group/media_split/media_group/steam_direct/block_quic/fallback, list custom
 #   config dns 'dns'         cn_upstream/fallback_upstream/response_ttl
 
 . /lib/functions.sh
@@ -101,22 +101,30 @@ emit_group() {
 	# Build the source: 'source' entries that match a subscription tag become
 	# subtag(), the rest (node tags / keywords) become name(). Old filter_sub /
 	# filter_node configs still work as a fallback when 'source' is unset.
-	SUBS_ACC=""; NODES_ACC=""; KW_ACC=""
+	SUBS_ACC=""; NODES_ACC=""; KW_ACC=""; REG_ACC=""; EXC_ACC=""
 	# source: new field, else old filter_sub (decoupled from the name filter so
 	# editing one never silently drops the other)
 	config_list_foreach "$s" source _collect_source
 	[ -z "$SUBS_ACC" ] && [ -z "$NODES_ACC" ] && config_list_foreach "$s" filter_sub _collect_source
-	# optional name filter narrows the subscription pool only (AND); hand-picked
-	# nodes are explicit choices and stay in unconditionally
+	# region / name_filter / exclude_filter narrow the subscription pool (AND);
+	# hand-picked nodes stay in unconditionally.
+	config_list_foreach "$s" region _collect_region
 	config_list_foreach "$s" name_filter _collect_kw
 	[ -z "$KW_ACC" ] && config_list_foreach "$s" filter_node _collect_kw
-	local andclause=""
-	[ -n "$KW_ACC" ] && andclause=" && name(${KW_ACC})"
+	config_list_foreach "$s" exclude_filter _collect_exclude
+
+	local pred=""
+	# Always exclude airport metadata/info pseudo-nodes on subscription/pool groups
+	# so dae never picks "剩余流量 / 过期时间" as DNS/proxy dialer on startup.
+	local info_exc="!name(regex: '${INFO_EXCLUDE}')"
+	[ -n "$REG_ACC" ] && pred="${pred:+${pred} && }name(regex: '${REG_ACC}')"
+	[ -n "$KW_ACC" ]  && pred="${pred:+${pred} && }name(${KW_ACC})"
+	[ -n "$EXC_ACC" ] && pred="${pred:+${pred} && }${EXC_ACC}"
 
 	local emitted=0
 	# multiple filter lines = OR, so subtag and name lines union the sources
 	if [ -n "$SUBS_ACC" ]; then
-		GROUP_BUF="${GROUP_BUF}        filter: subtag(${SUBS_ACC})${andclause}
+		GROUP_BUF="${GROUP_BUF}        filter: subtag(${SUBS_ACC}) && ${info_exc}${pred:+ && ${pred}}
 "
 		emitted=1
 	fi
@@ -125,20 +133,23 @@ emit_group() {
 "
 		emitted=1
 	fi
-	# name filter with no source = filter the whole pool by name
-	if [ "$emitted" = 0 ] && [ -n "$KW_ACC" ]; then
-		GROUP_BUF="${GROUP_BUF}        filter: name(${KW_ACC})
+	# filters with no source narrow the whole node pool
+	if [ "$emitted" = 0 ]; then
+		GROUP_BUF="${GROUP_BUF}        filter: ${info_exc}${pred:+ && ${pred}}
 "
 	fi
 	GROUP_BUF="${GROUP_BUF}        policy: ${policy}
     }
 "
-	SUBS_ACC=""; NODES_ACC=""; KW_ACC=""
+	SUBS_ACC=""; NODES_ACC=""; KW_ACC=""; REG_ACC=""; EXC_ACC=""
 }
 
 SUBS_ACC=""
 NODES_ACC=""
 KW_ACC=""
+REG_ACC=""
+EXC_ACC=""
+INFO_EXCLUDE='官网|剩余|流量|套餐|免费|订阅|到期|过期|重置|直连|续费|应急|公告|通知|网址|客服|Expire|Traffic'
 # Subscription tags, space-padded for membership tests (" tag " match).
 SUB_TAGS=""
 collect_subtag() {
@@ -167,6 +178,18 @@ kw_arg() {
 		printf "keyword: '%s'" "$1"
 	fi
 }
+region_regex() {
+	case "$1" in
+		HK|hk) printf '%s' 'HK|Hong\s*Kong|香港|港' ;;
+		TW|tw) printf '%s' 'TW|Taiwan|台湾|台|新北|台北|彰化' ;;
+		JP|jp) printf '%s' 'JP|Japan|日本|东京|大阪|埼玉' ;;
+		SG|sg) printf '%s' 'SG|Singapore|新加坡|狮城' ;;
+		US|us) printf '%s' 'US|United\s*States|美国|美|硅谷|洛杉矶|西雅图|圣何塞' ;;
+		KR|kr) printf '%s' 'KR|Korea|韩国|首尔|韩' ;;
+		DE|de) printf '%s' 'DE|Germany|德国|法兰克福' ;;
+		UK|uk) printf '%s' 'UK|GB|Britain|英国|伦敦' ;;
+	esac
+}
 # classify a source entry: subscription tag -> subtag bucket, else name bucket
 _collect_source() {
 	local v="$(sanitize "$1")"
@@ -180,10 +203,26 @@ _collect_source() {
 		NODES_ACC="${NODES_ACC:+$NODES_ACC, }$(filter_arg "$v")"
 	fi
 }
+_collect_region() {
+	local pat="$(region_regex "$(sanitize "$1")")"
+	[ -n "$pat" ] || return 0
+	REG_ACC="${REG_ACC:+${REG_ACC}|}${pat}"
+}
 _collect_kw() {
 	local v="$(sanitize "$1")"
 	[ -n "$v" ] || return 0
 	KW_ACC="${KW_ACC:+$KW_ACC, }$(kw_arg "$v")"
+}
+_collect_exclude() {
+	local v="$(sanitize "$1")"
+	[ -n "$v" ] || return 0
+	EXC_ACC="${EXC_ACC:+${EXC_ACC} && }!name($(kw_arg "$v"))"
+}
+has_group() {
+	case " $GROUP_NAMES_SEEN " in *" $1 "*) return 0 ;; *) return 1 ;; esac
+}
+is_builtin_outbound() {
+	case "$1" in direct|block|must_direct|must_rules) return 0 ;; *) return 1 ;; esac
 }
 
 generate() {
@@ -206,21 +245,65 @@ generate() {
 	# fall back to a default group when none defined
 	if [ -z "$GROUP_BUF" ]; then
 		GROUP_BUF="    proxy {
+        filter: !name(regex: '${INFO_EXCLUDE}')
         policy: min_moving_avg
     }
 "
 		FIRST_GROUP="proxy"
+		GROUP_NAMES_SEEN=" proxy"
 	fi
 
 	# routing / dns singletons
 	local private_direct cn_direct block_ads fallback cn_up fb_up response_ttl
+	local ai_split ai_group media_split media_group tg_split tg_group steam_direct bt_direct block_quic
 	config_get_bool private_direct routing private_direct 1
 	config_get_bool cn_direct routing cn_direct 1
 	config_get_bool block_ads routing block_ads 0
+	config_get_bool ai_split routing ai_split 0
+	config_get ai_group routing ai_group "ai_service"
+	config_get_bool media_split routing media_split 0
+	config_get media_group routing media_group "streaming"
+	config_get_bool tg_split routing tg_split 0
+	config_get tg_group routing tg_group "$FIRST_GROUP"
+	config_get_bool steam_direct routing steam_direct 0
+	config_get_bool bt_direct routing bt_direct 0
+	config_get_bool block_quic routing block_quic 0
 	config_get fallback routing fallback "$FIRST_GROUP"
 	[ -n "$fallback" ] || fallback="$FIRST_GROUP"
 	fallback="$(sanitize "$fallback")"
-	config_get cn_up dns cn_upstream "udp://dns.alidns.com:53"
+	ai_group="$(sanitize "$ai_group")"
+	[ -n "$ai_group" ] || ai_group="ai_service"
+	media_group="$(sanitize "$media_group")"
+	[ -n "$media_group" ] || media_group="streaming"
+	tg_group="$(sanitize "$tg_group")"
+	[ -n "$tg_group" ] || tg_group="$fallback"
+
+	# Auto-create missing scenario groups so enabling a routing pack always validates.
+	if [ "$ai_split" = "1" ] && ! has_group "$ai_group" && ! is_builtin_outbound "$ai_group"; then
+		GROUP_BUF="${GROUP_BUF}    ${ai_group} {
+        filter: !name(regex: '${INFO_EXCLUDE}') && !name(regex: 'HK|Hong\\s*Kong|香港|港')
+        policy: min_moving_avg
+    }
+"
+		GROUP_NAMES_SEEN="$GROUP_NAMES_SEEN $ai_group"
+	fi
+	if [ "$media_split" = "1" ] && ! has_group "$media_group" && ! is_builtin_outbound "$media_group"; then
+		GROUP_BUF="${GROUP_BUF}    ${media_group} {
+        filter: !name(regex: '${INFO_EXCLUDE}')
+        policy: min_moving_avg
+    }
+"
+		GROUP_NAMES_SEEN="$GROUP_NAMES_SEEN $media_group"
+	fi
+	if [ "$tg_split" = "1" ] && ! has_group "$tg_group" && ! is_builtin_outbound "$tg_group"; then
+		GROUP_BUF="${GROUP_BUF}    ${tg_group} {
+        filter: !name(regex: '${INFO_EXCLUDE}')
+        policy: min_moving_avg
+    }
+"
+		GROUP_NAMES_SEEN="$GROUP_NAMES_SEEN $tg_group"
+	fi
+	config_get cn_up dns cn_upstream "tcp+udp://dns.alidns.com:53"
 	config_get fb_up dns fallback_upstream "tcp+udp://dns.google:53"
 	config_get response_ttl dns response_ttl "0"
 	cn_up="$(sanitize "$cn_up")"
@@ -240,6 +323,7 @@ generate() {
 		echo "    wan_interface: ${wan_interface}"
 		echo "    auto_config_kernel_parameter: true"
 		echo "    dial_mode: ${dial_mode}"
+		echo "    bootstrap_resolver: '119.29.29.29:53'"
 		echo "    tcp_check_url: 'http://cp.cloudflare.com,1.1.1.1,2606:4700:4700::1111'"
 		echo "    udp_check_dns: 'dns.google:53,8.8.8.8,2001:4860:4860::8888'"
 		echo "    check_interval: 30s"
@@ -272,8 +356,12 @@ generate() {
 		echo "        request {"
 		[ "$block_ads" = "1" ] && echo "            qname(geosite:category-ads-all) -> reject"
 		echo "            qname(suffix:googleapis.cn) -> fallbackdns"
-		echo "            qname(geosite:cn) -> cndns"
+		echo "            qname(geosite:cn, geosite:microsoft@cn, geosite:apple@cn) -> cndns"
 		echo "            fallback: fallbackdns"
+		echo "        }"
+		echo "        response {"
+		echo "            upstream(fallbackdns) && ip(geoip:cn) -> cndns"
+		echo "            fallback: accept"
 		echo "        }"
 		echo "    }"
 		echo "}"
@@ -286,6 +374,9 @@ generate() {
 
 		echo "routing {"
 		echo "    pname(NetworkManager) -> direct"
+		echo "    pname(AdGuardHome, mosdns, mihomo, sing-box, clash, frpc, xray, v2ray) -> must_direct"
+		# DSCP 4 bypasses TPROXY directly in eBPF (used by BT clients and node-speedtest.sh).
+		echo "    dscp(4) -> must_direct"
 		# multicast / broadcast direct (geoip:private doesn't cover these)
 		echo "    dip(224.0.0.0/3) -> direct"
 		echo "    dip(255.255.255.255/32) -> direct"
@@ -297,7 +388,22 @@ generate() {
 		echo "    domain(connectivitycheck.gstatic.com) -> direct"
 		echo "    domain(msftconnecttest.com) -> direct"
 		echo "    domain(suffix:googleapis.cn) -> ${fallback}"
+		if [ "$steam_direct" = "1" ] || [ "$bt_direct" = "1" ]; then
+			echo "    pname(qbittorrent, transmission-da, aria2c) -> must_direct"
+		fi
+		[ "$steam_direct" = "1" ] && echo "    domain(geosite:steam@cn, suffix:steamcontent.com) -> direct"
+		[ "$block_quic" = "1" ] && echo "    l4proto(udp) && dport(443) && !dip(geoip:cn) -> block"
+		[ "$ai_split" = "1" ] && echo "    domain(geosite:openai, suffix:chatgpt.com, suffix:oaistatic.com, suffix:oaiusercontent.com, geosite:anthropic, suffix:claude.ai, suffix:claude.com, suffix:claudeusercontent.com, suffix:clau.de, geosite:google-gemini, suffix:gemini.google.com, suffix:generativelanguage.googleapis.com, suffix:notebooklm.google, suffix:cursor.sh, suffix:cursor.com, geosite:category-ai-!cn) -> ${ai_group}"
+		[ "$media_split" = "1" ] && echo "    domain(geosite:netflix, geosite:disney, geosite:youtube, geosite:spotify, geosite:bahamut) -> ${media_group}"
+		if [ "$tg_split" = "1" ]; then
+			echo "    domain(geosite:telegram) -> ${tg_group}"
+			echo "    dip(geoip:telegram) -> ${tg_group}"
+		else
+			echo "    domain(geosite:telegram) -> ${fallback}"
+			echo "    dip(geoip:telegram) -> ${fallback}"
+		fi
 		if [ "$cn_direct" = "1" ]; then
+			echo "    domain(geosite:microsoft@cn, geosite:apple@cn) -> direct"
 			echo "    dip(geoip:cn) -> direct"
 			echo "    domain(geosite:cn) -> direct"
 		fi
@@ -321,6 +427,13 @@ generate() {
 	cat "$TMP_GEN" > "$CONFIG_DAE"
 	chmod 600 "$CONFIG_DAE"
 	rm -f "$TMP_GEN"
+
+	# Ensure /etc/init.d/dae loads the file we just generated (guards against stale paths).
+	local cur_cfg="$(uci -q get dae.config.config_file 2>/dev/null)"
+	if [ -n "$cur_cfg" ] && [ "$cur_cfg" != "$CONFIG_DAE" ]; then
+		uci -q set dae.config.config_file="$CONFIG_DAE"
+		uci -q commit dae
+	fi
 
 	if /usr/bin/pgrep -x dae >/dev/null 2>&1; then
 		"$DAE_INITD" hot_reload >/dev/null 2>&1

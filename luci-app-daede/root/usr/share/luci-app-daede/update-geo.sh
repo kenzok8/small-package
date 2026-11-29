@@ -13,11 +13,13 @@ case "$TYPE" in
 		DEF_URL="https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat"
 		URL="$(uci -q get daede.config.geoip_url)"
 		DEST="/usr/share/v2ray/geoip.dat"
+		SIBLING="/usr/share/v2ray/geosite.dat"
 		;;
 	geosite)
 		DEF_URL="https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat"
 		URL="$(uci -q get daede.config.geosite_url)"
 		DEST="/usr/share/v2ray/geosite.dat"
+		SIBLING="/usr/share/v2ray/geoip.dat"
 		;;
 	*)
 		echo "usage: $0 <geoip|geosite>" >&2
@@ -57,6 +59,54 @@ schedule_backend_reload() {
 	) </dev/null >>"$LOG" 2>&1 &
 }
 
+fetch_with_fallback() {
+	local url="$1" out="$2" max_time="$3"
+	if curl -fsSL --connect-timeout 15 --max-time "$max_time" -o "$out" "$url"; then
+		return 0
+	fi
+	case "$url" in
+		https://github.com/*)
+			echo "$(date '+%F %T') direct fetch failed, trying mirror fallback"
+			curl -fsSL --connect-timeout 15 --max-time "$max_time" -o "$out" "https://ghfast.top/${url}"
+			return $?
+			;;
+	esac
+	return 1
+}
+
+fetch_expected_sha() {
+	local sum_url="${1}.sha256sum" raw
+	case "$1" in
+		*.dat) ;;
+		*) return 0 ;;
+	esac
+	raw="$(curl -fsSL --connect-timeout 8 --max-time 20 "$sum_url" 2>/dev/null || true)"
+	if [ -z "$raw" ]; then
+		case "$sum_url" in
+			https://github.com/*)
+				raw="$(curl -fsSL --connect-timeout 8 --max-time 20 "https://ghfast.top/${sum_url}" 2>/dev/null || true)"
+				;;
+		esac
+	fi
+	printf '%s' "$raw" | awk '{print tolower($1)}' | grep -E '^[0-9a-f]{64}$' | head -n 1
+}
+
+validate_with_dae() {
+	local cand="$1" stage out
+	[ -x /usr/bin/dae ] && [ -f /etc/dae/config.dae ] || return 0
+	stage="$(mktemp -d /tmp/daede-geo-check.XXXXXX)" || return 0
+	ln -sf "$cand" "$stage/$(basename "$DEST")"
+	[ -f "$SIBLING" ] && ln -sf "$SIBLING" "$stage/$(basename "$SIBLING")"
+	out="$(DAE_LOCATION_ASSET="$stage" /usr/bin/dae validate -c /etc/dae/config.dae 2>&1)"
+	local vrc=$?
+	rm -rf "$stage"
+	if [ "$vrc" -ne 0 ]; then
+		echo "$(date '+%F %T') dae validate failed: $(printf '%s' "$out" | head -n 1)"
+		return 1
+	fi
+	return 0
+}
+
 if [ -f "$LOCK" ]; then
 	# Lock is fresh (< 5 min)? Refuse. Stale? Remove and proceed.
 	mtime=$(date -r "$LOCK" +%s 2>/dev/null || echo 0)
@@ -83,13 +133,29 @@ fi
 	mkdir -p "$(dirname "$DEST")"
 	echo "$(date '+%F %T') begin: $URL"
 
-	if ! curl -fsSL --connect-timeout 15 --max-time 240 -o "$TMP" "$URL"; then
+	expected_sha=""
+	if command -v sha256sum >/dev/null 2>&1; then
+		expected_sha="$(fetch_expected_sha "$URL")"
+	fi
+	if [ -n "$expected_sha" ] && [ -f "$DEST" ]; then
+		cur_size=$(wc -c < "$DEST" 2>/dev/null || echo 0)
+		cur_sha="$(sha256sum "$DEST" 2>/dev/null | awk '{print tolower($1)}')"
+		if [ "$cur_size" -ge 4194304 ] && [ "$cur_sha" = "$expected_sha" ]; then
+			echo "$(date '+%F %T') unchanged (SHA-256 matched), skipped write"
+			echo "$(date '+%F %T') ✓ 完成"
+			exit 0
+		fi
+	fi
+
+	if ! fetch_with_fallback "$URL" "$TMP" 240; then
 		echo "$(date '+%F %T') download failed"
 		rm -f "$TMP"
 		rc=1
 	else
 		size=$(wc -c < "$TMP" 2>/dev/null || echo 0)
 		magic=$(hexdump -n 1 -e '1/1 "%02x"' "$TMP" 2>/dev/null)
+		actual_sha=""
+		[ -n "$expected_sha" ] && actual_sha="$(sha256sum "$TMP" 2>/dev/null | awk '{print tolower($1)}')"
 		if [ "$size" -lt 4194304 ]; then
 			echo "$(date '+%F %T') file too small ($size bytes)"
 			rm -f "$TMP"
@@ -98,7 +164,15 @@ fi
 			echo "$(date '+%F %T') invalid geodata format"
 			rm -f "$TMP"
 			rc=3
+		elif [ -n "$expected_sha" ] && [ "$actual_sha" != "$expected_sha" ]; then
+			echo "$(date '+%F %T') SHA-256 mismatch (expected $expected_sha, got $actual_sha)"
+			rm -f "$TMP"
+			rc=4
+		elif ! validate_with_dae "$TMP"; then
+			rm -f "$TMP"
+			rc=5
 		else
+			[ -f "$DEST" ] && cp -p "$DEST" "${DEST}.previous" 2>/dev/null || true
 			mv "$TMP" "$DEST"
 			echo "$(date '+%F %T') updated $DEST ($size bytes)"
 			schedule_backend_reload

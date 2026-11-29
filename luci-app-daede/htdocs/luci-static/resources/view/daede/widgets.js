@@ -57,7 +57,11 @@ function toggleService(be, turnOn) {
 			if (turnOn && be.useNetns)
 				return fs.exec('/sbin/ip', ['netns', 'del', 'daens']).catch(function() {});
 		})
-		.then(function() { return execChecked(be.initd, [action]); });
+		.then(function() { return execChecked(be.initd, [action]); })
+		.then(function() {
+			if (turnOn)
+				return fs.exec('/usr/share/luci-app-daede/proxy-check.sh', ['flush-dns']).catch(function() {});
+		});
 }
 
 function waitForService(be, turnOn, attempts) {
@@ -71,37 +75,22 @@ function waitForService(be, turnOn, attempts) {
 	});
 }
 
-function renderBackendSwitcher(ctx, onSwitched, initialHint) {
+function buildBackendSegment(ctx, onSwitched, showHint) {
 	if (!ctx.installed.dae && !ctx.installed.daed)
 		return null;
 
-	const wrap = E('div', { 'class': 'dd-card dd-backend-card' }, [
-		E('h4', { 'class': 'dd-card-title' }, _('Backend')),
-		E('div', { 'class': 'dd-backend-row' }, [
-			E('span', { 'class': 'dd-backend-label' }, _('Active backend')),
-			E('div', { 'class': 'dd-backend-segment' })
-		])
-	]);
-	const segment = wrap.querySelector('.dd-backend-segment');
-	const hint = E('div', { 'class': 'dd-backend-help' }, initialHint || '');
+	const segment = E('div', { 'class': 'dd-backend-segment' });
 	let busy = false;
-
-	const showHint = function(msg) {
-		hint.textContent = msg;
-	};
 
 	const stopIfRunning = function(running) {
 		const stops = [];
-
 		['dae', 'daed'].forEach(function(name) {
 			if (running && running[name])
 				stops.push(execChecked(backend.BACKENDS[name].initd, ['stop'])
 					.then(function() { return waitForService(backend.BACKENDS[name], false, 40); }));
 		});
-
 		if (stops.length)
 			showHint(_('Stopping current backend…'));
-
 		return Promise.all(stops);
 	};
 
@@ -111,11 +100,10 @@ function renderBackendSwitcher(ctx, onSwitched, initialHint) {
 		const btn = E('button', {
 			'class': 'dd-backend-btn' + (active ? ' is-active' : ''),
 			'type': 'button',
-			'disabled': null,
 			'title': installed ? _('Switch to %s').format(name) : _('%s is not installed').format(name)
 		}, [
 			E('span', {}, name),
-			E('span', { 'class': 'dd-backend-state' }, active ? _('Active') : (installed ? '' : _('Not installed')))
+			installed ? '' : E('span', { 'class': 'dd-backend-state' }, _('Not installed'))
 		]);
 		btn.addEventListener('click', function(ev) {
 			ev.preventDefault();
@@ -125,7 +113,6 @@ function renderBackendSwitcher(ctx, onSwitched, initialHint) {
 				showHint(_('%s is not installed. Install it first, then switch backend.').format(name));
 				return;
 			}
-
 			busy = true;
 			Array.prototype.forEach.call(segment.querySelectorAll('button'), function(b) { b.disabled = true; });
 			showHint(_('Switching to %s…').format(name));
@@ -138,7 +125,7 @@ function renderBackendSwitcher(ctx, onSwitched, initialHint) {
 					showHint(message);
 					return onSwitched ? onSwitched(name, message) : null;
 				})
-				.catch(function(e) {
+				.catch(function() {
 					busy = false;
 					Array.prototype.forEach.call(segment.querySelectorAll('button'), function(b) { b.disabled = false; });
 					showHint(_('Switch failed.'));
@@ -147,27 +134,154 @@ function renderBackendSwitcher(ctx, onSwitched, initialHint) {
 		segment.appendChild(btn);
 	});
 
-	wrap.appendChild(hint);
-	return wrap;
+	return segment;
 }
 
-function renderStatusCard(ctx, listenAddr) {
+// Unified compact top bar: service status + backend switcher + quick actions + 2-target probe strip.
+function renderTopBar(ctx, listenAddr, onSwitched, initialHint) {
 	const be = ctx.backend;
 	let busy = false;
 	let lastError = '';
 	let refreshGeneration = 0;
 	const probeState = {
 		running: false,
-		text: '',
-		kind: '',
+		items: [],
+		error: '',
 		visibleUntil: 0,
 		hideTimer: null
 	};
-	const body = E('div', { 'id': 'dd-status-body' }, E('em', {}, _('Collecting data…')));
-	const card = E('div', { 'class': 'dd-card dd-status-card' }, [
-		E('h4', { 'class': 'dd-card-title' }, _('Service Status')),
-		body
+	const hint = E('div', { 'class': 'dd-topbar-hint' }, initialHint || '');
+	const showHint = function(msg) { hint.textContent = msg || ''; };
+	const segment = buildBackendSegment(ctx, onSwitched, showHint);
+
+	const body = E('div', { 'class': 'dd-topbar-body' }, E('em', {}, _('Collecting data…')));
+	const probeRow = E('div', { 'class': 'dd-probe-grid', 'style': 'display:none' });
+	const card = E('div', { 'class': 'dd-card dd-status-card dd-topbar' }, [
+		body,
+		hint,
+		probeRow
 	]);
+
+	const probeTargets = [
+		{
+			id: 'bytedance',
+			label: _('ByteDance'),
+			icon: 'data:image/svg+xml;utf8,' + encodeURIComponent(
+				'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="12" y="14" width="7" height="36" rx="3.5" fill="#3B82F6"/><rect x="23" y="20" width="7" height="30" rx="3.5" fill="#2563EB" opacity=".92"/><rect x="34" y="10" width="7" height="40" rx="3.5" fill="#2563EB" opacity=".96"/><path d="M46 25c3.3 0 6 2.7 6 6s-2.7 6-6 6h-2v-12h2z" fill="#1D4ED8"/></svg>'
+			)
+		},
+		{
+			id: 'youtube',
+			label: 'YouTube',
+			icon: 'data:image/svg+xml;utf8,' + encodeURIComponent(
+				'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="10" y="18" width="44" height="28" rx="9" fill="#FF0000"/><path d="M28 24l14 8-14 8z" fill="#FFFFFF"/></svg>'
+			)
+		}
+	];
+	const targetMap = {};
+	probeTargets.forEach(function(t) { targetMap[t.id] = t; });
+
+	const probeGrade = function(item) {
+		if (!item)
+			return { tone: 'pending', bars: 0, text: _('Testing…'), offline: false };
+		if (!item.ok)
+			return {
+				tone: 'red',
+				bars: 1,
+				text: item.code === '000' ? _('timeout') : 'HTTP ' + item.code,
+				offline: true
+			};
+		if (item.ms <= 400)
+			return { tone: 'green', bars: 4, text: item.ms + 'ms', offline: false };
+		if (item.ms <= 800)
+			return { tone: 'warn', bars: 3, text: item.ms + 'ms', offline: false };
+		return { tone: 'red', bars: 2, text: item.ms + 'ms', offline: false };
+	};
+
+	const renderSignal = function(grade) {
+		const bars = [];
+		for (let i = 0; i < 4; i++)
+			bars.push(E('i', { 'class': i < grade.bars ? 'active' : '' }));
+		return E('span', {
+			'class': 'dd-signal dd-signal-' + grade.tone + (grade.offline ? ' dd-signal-offline' : '')
+		}, bars);
+	};
+
+	const renderProbeCard = function(target, item) {
+		const grade = probeGrade(item);
+		const cls = !item ? 'is-pending' : (item.ok ? 'is-ok' : 'is-err');
+		return E('div', { 'class': 'dd-probe-card ' + cls }, [
+			E('img', { 'class': 'dd-probe-icon', 'src': target.icon, 'alt': target.label }),
+			E('span', { 'class': 'dd-probe-name' }, target.label),
+			E('span', { 'class': 'dd-probe-val dd-tone-' + grade.tone }, grade.text),
+			renderSignal(grade)
+		]);
+	};
+
+	const renderProbeGrid = function() {
+		while (probeRow.firstChild) probeRow.removeChild(probeRow.firstChild);
+		const visible = probeState.running || probeState.visibleUntil > Date.now();
+		if (!visible) {
+			probeRow.style.display = 'none';
+			return;
+		}
+		probeRow.style.display = '';
+		if (probeState.running) {
+			probeTargets.forEach(function(t) {
+				probeRow.appendChild(renderProbeCard(t, null));
+			});
+			return;
+		}
+		if (probeState.error) {
+			probeRow.appendChild(E('div', { 'class': 'dd-meta dd-err' }, probeState.error));
+			return;
+		}
+		probeState.items.forEach(function(item) {
+			const t = targetMap[item.id] || { id: item.id, label: item.id, icon: '' };
+			probeRow.appendChild(renderProbeCard(t, item));
+		});
+	};
+
+	const runProbe = function() {
+		if (probeState.running)
+			return;
+		if (probeState.hideTimer) {
+			clearTimeout(probeState.hideTimer);
+			probeState.hideTimer = null;
+		}
+		probeState.running = true;
+		probeState.items = [];
+		probeState.error = '';
+		probeState.visibleUntil = 0;
+		renderProbeGrid();
+		fs.exec('/usr/share/luci-app-daede/proxy-check.sh', ['matrix']).then(function(r) {
+			const lines = String((r && r.stdout) || '').trim().split('\n').filter(Boolean);
+			const parsed = lines.map(function(line) {
+				const id = (line.match(/\bid=(\S+)/) || [])[1] || '';
+				const ok = /\bok=1\b/.test(line);
+				const code = (line.match(/\bcode=(\S+)/) || [])[1] || '000';
+				const ms = parseInt((line.match(/\bms=(\d+)/) || [])[1] || '0', 10);
+				return id ? { id: id, ok: ok, code: code, ms: ms } : null;
+			}).filter(Boolean);
+			if (parsed.length)
+				probeState.items = parsed;
+			else
+				probeState.error = _('Connectivity check failed');
+		}).catch(function() {
+			probeState.error = _('Connectivity check failed');
+		}).finally(function() {
+			probeState.running = false;
+			probeState.visibleUntil = Date.now() + 20000;
+			refresh(true);
+			probeState.hideTimer = setTimeout(function() {
+				probeState.items = [];
+				probeState.error = '';
+				probeState.visibleUntil = 0;
+				probeState.hideTimer = null;
+				renderProbeGrid();
+			}, 20000);
+		});
+	};
 
 	const render = function(state) {
 		while (body.firstChild) body.removeChild(body.firstChild);
@@ -176,14 +290,60 @@ function renderStatusCard(ctx, listenAddr) {
 			? E('span', { 'class': 'dd-badge dd-badge-run' }, [ E('span', { 'class': 'dd-badge-dot' }), _('RUNNING') ])
 			: E('span', { 'class': 'dd-badge dd-badge-stop' }, [ E('span', { 'class': 'dd-badge-dot' }), _('STOPPED') ]);
 
-		const meta = [
-			E('span', { 'class': 'dd-meta' }, [ E('span', { 'class': 'dd-meta-label' }, _('Backend')), be.name ])
-		];
-
+		const statusGroup = [ badge ];
 		if (state.running && state.pid)
-			meta.push(E('span', { 'class': 'dd-meta' }, [ E('span', { 'class': 'dd-meta-label' }, 'PID'), state.pid ]));
+			statusGroup.push(E('span', { 'class': 'dd-meta dd-topbar-pid' }, 'PID ' + state.pid));
 
-		const swErr = E('span', { 'class': 'dd-meta dd-err', 'style': lastError ? '' : 'display:none' }, lastError);
+		const toolsGroup = [];
+		if (segment)
+			toolsGroup.push(segment);
+
+		const actionsGroup = [];
+		if (lastError)
+			actionsGroup.push(E('span', { 'class': 'dd-meta dd-err' }, lastError));
+
+		const ckBtn = E('button', { 'class': 'cbi-button dd-btn-ghost', 'type': 'button' }, _('Connectivity Check'));
+		ckBtn.disabled = probeState.running;
+		ckBtn.addEventListener('click', function(ev) { ev.preventDefault(); runProbe(); });
+		actionsGroup.push(ckBtn);
+
+		if (be.hasWebUI && state.running) {
+			const port = (listenAddr || be.defaultListen).split(':').slice(-1)[0];
+			actionsGroup.push(E('a', {
+				'class': 'cbi-button cbi-button-action',
+				'href': 'http://%s:%s'.format(window.location.hostname, port),
+				'target': '_blank',
+				'rel': 'noreferrer noopener'
+			}, _('Open WebUI')));
+		}
+		if (state.running && be.name === 'dae') {
+			const hot = E('button', { 'class': 'cbi-button dd-btn-ghost', 'type': 'button' }, _('Hot Reload'));
+			hot.addEventListener('click', function(ev) {
+				ev.preventDefault();
+				hot.disabled = true;
+				execInit(be, 'hot_reload').finally(function() { hot.disabled = false; });
+			});
+			actionsGroup.push(hot);
+		}
+		if (state.running) {
+			const restart = E('button', { 'class': 'cbi-button dd-btn-ghost', 'type': 'button' }, _('Restart'));
+			restart.addEventListener('click', function(ev) {
+				ev.preventDefault();
+				if (busy) return;
+				busy = true;
+				restart.disabled = true;
+				lastError = '';
+				restartService(be)
+					.then(function() { busy = false; return refresh(true); })
+					.catch(function(e) {
+						busy = false;
+						lastError = _('Restart failed: %s').format(e.message || e);
+						return refresh(true);
+					});
+			});
+			actionsGroup.push(restart);
+		}
+
 		const sw = E('button', { 'class': 'dd-switch' + (state.running ? ' is-on' : ''), 'type': 'button', 'aria-label': _('Toggle service') }, [
 			E('span', { 'class': 'dd-switch-knob' })
 		]);
@@ -194,20 +354,13 @@ function renderStatusCard(ctx, listenAddr) {
 			busy = true;
 			sw.disabled = true;
 			lastError = '';
-			swErr.style.display = 'none';
 			const turnOn = !state.running;
-			/* instant optimistic feedback — the start/stop chain (esp. dae's eBPF
-			   load) takes a few seconds; flip the switch and show a pending label
-			   right away instead of looking frozen */
 			sw.classList.toggle('is-on', turnOn);
 			const lbl = sw.parentNode && sw.parentNode.querySelector('.dd-switch-label');
 			if (lbl) lbl.textContent = '…';
 			toggleService(be, turnOn)
 				.then(function() { return waitForService(be, turnOn, 40); })
-				.then(function() {
-					busy = false;
-					return refresh(true);
-				})
+				.then(function() { busy = false; return refresh(true); })
 				.catch(function(e) {
 					busy = false;
 					lastError = _('Toggle failed: %s').format(e.message || e);
@@ -215,121 +368,17 @@ function renderStatusCard(ctx, listenAddr) {
 				});
 		});
 
-		/* line 1: badge + toggle (always aligned, never wraps); line 2: meta */
-		const row = E('div', { 'class': 'dd-status-row' }, [
-			badge,
-			E('span', { 'class': 'dd-grow' }),
-			swErr,
-			E('span', { 'class': 'dd-switch-wrap' }, [
-				E('span', { 'class': 'dd-switch-label' }, state.running ? 'ON' : 'OFF'),
-				sw
-			])
+		const switchWrap = E('span', { 'class': 'dd-switch-wrap dd-topbar-switch' }, [
+			E('span', { 'class': 'dd-switch-label' }, state.running ? 'ON' : 'OFF'),
+			sw
 		]);
-		body.appendChild(row);
-		if (meta.length)
-			body.appendChild(E('div', { 'class': 'dd-status-meta' }, meta));
 
-		const actions = [];
-		if (be.hasWebUI && state.running) {
-			const port = (listenAddr || be.defaultListen).split(':').slice(-1)[0];
-			actions.push(E('a', {
-				'class': 'cbi-button cbi-button-action',
-				'href': 'http://%s:%s'.format(window.location.hostname, port),
-				'target': '_blank',
-				'rel': 'noreferrer noopener'
-			}, _('Open WebUI')));
-		}
-		if (state.running) {
-			const restart = E('button', { 'class': 'cbi-button cbi-button-positive' }, _('Restart'));
-			restart.addEventListener('click', function(ev) {
-				ev.preventDefault();
-				if (busy) return;
-				busy = true;
-				restart.disabled = true;
-				lastError = '';
-				swErr.style.display = 'none';
-				restartService(be)
-					.then(function() {
-						busy = false;
-						return refresh(true);
-					})
-					.catch(function(e) {
-						busy = false;
-						lastError = _('Restart failed: %s').format(e.message || e);
-						return refresh(true);
-					});
-			});
-			actions.push(restart);
-		}
-		if (state.running && be.name === 'dae') {
-			const hot = E('button', { 'class': 'cbi-button cbi-button-action' }, _('Hot Reload'));
-			hot.addEventListener('click', function(ev) {
-				ev.preventDefault();
-				hot.disabled = true;
-				execInit(be, 'hot_reload').finally(function() { hot.disabled = false; });
-			});
-			actions.push(hot);
-		}
-		if (state.running && be.name === 'dae') {
-			const ckBtn = E('button', { 'class': 'cbi-button cbi-button-action' }, _('Test YouTube'));
-			const probeVisible = probeState.running || probeState.visibleUntil > Date.now();
-			const ckRes = E('span', {
-				'class': 'dd-meta' + (probeState.kind ? ' ' + probeState.kind : ''),
-				style: 'margin-left:8px;' + (probeVisible ? '' : 'display:none')
-			}, probeState.text);
-			ckBtn.disabled = probeState.running;
-			ckBtn.addEventListener('click', function(ev) {
-				ev.preventDefault();
-				if (probeState.running)
-					return;
-				if (probeState.hideTimer) {
-					clearTimeout(probeState.hideTimer);
-					probeState.hideTimer = null;
-				}
-				probeState.running = true;
-				probeState.text = _('Testing…');
-				probeState.kind = '';
-				probeState.visibleUntil = 0;
-				ckBtn.disabled = true;
-				ckRes.style.display = 'inline';
-				ckRes.classList.remove('dd-ok', 'dd-err');
-				ckRes.textContent = probeState.text;
-				/* actually probe YouTube through dae's transparent proxy */
-				fs.exec('/usr/share/luci-app-daede/proxy-check.sh', []).then(function(r) {
-					const out = (r && r.stdout) || '';
-					const ok = /\bok=1\b/.test(out);
-					const code = (out.match(/code=(\S+)/) || [])[1] || '000';
-					const ms = parseInt((out.match(/ms=(\d+)/) || [])[1] || '0');
-					if (ok) {
-						probeState.kind = 'dd-ok';
-						probeState.text = _('YouTube reachable · %d ms').format(ms);
-					} else {
-						probeState.kind = 'dd-err';
-						probeState.text = (code === '000')
-							? _('YouTube unreachable (timeout)')
-							: _('YouTube unreachable (HTTP %s)').format(code);
-					}
-				}).catch(function() {
-					probeState.kind = 'dd-err';
-					probeState.text = _('YouTube unreachable (timeout)');
-				}).finally(function() {
-					probeState.running = false;
-					probeState.visibleUntil = Date.now() + 8000;
-					refresh(true);
-					probeState.hideTimer = setTimeout(function() {
-						probeState.text = '';
-						probeState.kind = '';
-						probeState.visibleUntil = 0;
-						probeState.hideTimer = null;
-						refresh(true);
-					}, 8000);
-				});
-			});
-			actions.push(ckBtn);
-			actions.push(ckRes);
-		}
-		if (actions.length)
-			body.appendChild(E('div', { 'class': 'dd-actions' }, actions));
+		body.appendChild(E('div', { 'class': 'dd-topbar-row' }, [
+			E('div', { 'class': 'dd-topbar-status' }, statusGroup),
+			E('div', { 'class': 'dd-topbar-tools' }, toolsGroup.concat(actionsGroup)),
+			switchWrap
+		]));
+		renderProbeGrid();
 	};
 
 	const refresh = function(force) {
@@ -383,9 +432,7 @@ function wrapSettingsCard(title, descr, mapPromise, advTitle, advFields) {
 
 return baseclass.extend({
 
-	renderStatusCard: renderStatusCard,
-
-	renderBackendSwitcher: renderBackendSwitcher,
+	renderTopBar: renderTopBar,
 
 	wrapSettingsCard: wrapSettingsCard
 

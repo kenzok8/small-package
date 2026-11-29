@@ -58,14 +58,14 @@ return view.extend({
 				.then(function(nextRoot) {
 					const current = document.querySelector('.dd-config-page');
 					if (!current) return;
-					Array.prototype.forEach.call(current.querySelectorAll('.dd-status-card'), function(card) {
-						if (card._ddCleanup) card._ddCleanup();
+					Array.prototype.forEach.call(current.querySelectorAll('.dd-status-card, .dd-workspace'), function(node) {
+						if (node._ddCleanup) node._ddCleanup();
 					});
 					current.replaceWith(nextRoot);
 					if (self._backendHintTimer) clearTimeout(self._backendHintTimer);
 					self._backendHintTimer = setTimeout(function() {
 						self._backendHint = '';
-						const hint = document.querySelector('.dd-config-page .dd-backend-help');
+						const hint = document.querySelector('.dd-config-page .dd-topbar-hint');
 						if (hint) hint.textContent = '';
 					}, 3500);
 				});
@@ -74,16 +74,13 @@ return view.extend({
 		const listenAddr = uci.get('daed', 'config', 'listen_addr') || backend.BACKENDS.daed.defaultListen;
 		const children = [
 			E('style', {}, styles.CSS),
-			widgets.renderStatusCard(ctx, listenAddr),
-			widgets.renderBackendSwitcher(ctx, redrawBackend, self._backendHint)
+			widgets.renderTopBar(ctx, listenAddr, redrawBackend, self._backendHint)
 		].filter(function(node) { return !!node; });
 
 		if (!ctx.installed[ctx.name]) {
 			children.push(E('div', { 'class': 'dd-card dd-warning' }, _('Selected backend is not installed. Install dae or daed from the package feed first.')));
 		} else if (ctx.name === 'dae') {
-			children.push(daeView.renderDaeImportBanner());
-			children.push(daeView.renderDaeForms(ctx));
-			children.push(daeView.renderDaeEditor());
+			children.push(daeView.renderDaeWorkspace(ctx));
 		} else {
 			children.push(daedView.renderDaedSettings());
 		}

@@ -1194,3 +1194,414 @@ msgstr "确认配置操作"
 
 msgid "Continue"
 msgstr "继续"
+
+msgid "Region filter"
+msgstr "地区筛选"
+
+msgid "Optional. Keep only nodes matching the selected regions (HK/TW/JP/SG/US/KR/DE/UK)."
+msgstr "可选。仅保留匹配所选地区的节点（HK/TW/JP/SG/US/KR/DE/UK）。"
+
+msgid "Exclude filter"
+msgstr "排除过滤"
+
+msgid "Optional. Exclude nodes whose name matches these keywords or regexes — e.g. 香港 or 剩余|到期."
+msgstr "可选。排除名称包含指定关键词或正则的节点，例如 香港 或 剩余|到期。"
+
+msgid "AI services split"
+msgstr "AI 大模型分流"
+
+msgid "Route OpenAI, Claude, Gemini, and Cursor to a dedicated group (auto-creates non-HK ai_service if missing)."
+msgstr "将 OpenAI、Claude、Gemini、Cursor 分流到专用策略组（未建组时自动创建排除香港的 ai_service 组）。"
+
+msgid "AI outbound group"
+msgstr "AI 出口组"
+
+msgid "Streaming media split"
+msgstr "国际流媒体分流"
+
+msgid "Route Netflix, Disney+, YouTube, Spotify, and Bahamut to a dedicated group."
+msgstr "将 Netflix、Disney+、YouTube、Spotify、巴哈姆特分流到专用策略组。"
+
+msgid "Streaming outbound group"
+msgstr "流媒体出口组"
+
+msgid "Steam download direct"
+msgstr "Steam 下载直连"
+
+msgid "Send Steam CN CDN downloads directly without consuming proxy traffic."
+msgstr "将 Steam 国内下载 CDN 走直连，不消耗代理流量。"
+
+msgid "Block overseas QUIC (UDP 443)"
+msgstr "阻断海外 QUIC（UDP 443）"
+
+msgid "Drop non-China UDP 443 to prevent QUIC throttling and fall back to TCP."
+msgstr "阻断海外 UDP 443 流量以规避运营商 QUIC 限速并回退 TCP。"
+
+msgid "Kernel version"
+msgstr "内核版本"
+
+msgid "eBPF ready"
+msgstr "满足 eBPF 要求"
+
+msgid "dae recommends Linux 5.17+"
+msgstr "dae 建议 Linux 5.17 及以上内核"
+
+msgid "BPF filesystem"
+msgstr "BPF 文件系统"
+
+msgid "mounted"
+msgstr "已挂载"
+
+msgid "not mounted — run mount -t bpf bpf /sys/fs/bpf"
+msgstr "未挂载，可执行 mount -t bpf bpf /sys/fs/bpf"
+
+msgid "IPv4 forwarding"
+msgstr "IPv4 转发"
+
+msgid "needed for LAN/gateway transparent proxy"
+msgstr "局域网透明代理需开启（可开启 auto_config_kernel_parameter 或 sysctl）"
+
+msgid "Connectivity Check"
+msgstr "连通性检测"
+
+msgid "Baidu"
+msgstr "百度"
+
+msgid "timeout"
+msgstr "超时"
+
+msgid "Connectivity check failed"
+msgstr "连通性检测失败"
+
+msgid "Convert Clash YAML, Sing-box JSON, Base64, or share links and import selected nodes."
+msgstr "自动识别 Clash YAML、Sing-box JSON、Base64 或节点分享链接，挑选后一键导入。"
+
+msgid "1. Input Subscription"
+msgstr "1. 输入订阅内容"
+
+msgid "Or paste Clash YAML / Sing-box JSON / Base64 / share links here"
+msgstr "或在此粘贴 Clash YAML / Sing-box JSON / Base64 / 节点分享链接"
+
+msgid "Parse pasted content"
+msgstr "解析粘贴内容"
+
+msgid "Filter by region"
+msgstr "按地区筛选"
+
+msgid "All regions"
+msgstr "全部地区"
+
+msgid "Other"
+msgstr "其他"
+
+msgid "Exclude regex (e.g. 官网|倍率)"
+msgstr "排除正则（如 官网|倍率）"
+
+msgid "Traffic: %s / %s (%d%%)"
+msgstr "已用流量：%s / %s（%d%%）"
+
+msgid "Expires: %s"
+msgstr "到期时间：%s"
+
+msgid "Share links"
+msgstr "分享链接"
+
+msgid "Conversion preview is ready (%s)"
+msgstr "转换预览已就绪（%s）"
+
+msgid "Parse failed: %s"
+msgstr "解析失败：%s"
+
+msgid "Paste subscription content first"
+msgstr "请先粘贴订阅内容"
+
+msgid "No nodes to preview yet. Fetch or paste a subscription above."
+msgstr "暂无节点预览，请先在上方拉取或粘贴订阅内容。"
+
+msgid "ByteDance"
+msgstr "字节跳动"
+
+msgid "Nodes & Subscriptions"
+msgstr "节点与订阅"
+
+msgid "Strategy Groups"
+msgstr "策略组"
+
+msgid "Routing Rules"
+msgstr "分流规则"
+
+msgid "Network & System"
+msgstr "网络与系统"
+
+msgid "Advanced Editor"
+msgstr "高级编辑"
+
+msgid "Scenario Routing Packs"
+msgstr "场景分流包"
+
+msgid "Click region pills to keep only matching nodes (leave unselected for all regions)."
+msgstr "点击地区胶囊仅保留对应节点（不选则包含全部地区）。"
+
+msgid "Manual DSL Editor (/etc/dae/config.dae)"
+msgstr "手动 DSL 编辑器（/etc/dae/config.dae）"
+
+msgid "Direct DSL mode."
+msgstr "原生 DSL 模式。"
+
+msgid "Edits /etc/dae/config.dae directly and validates before saving. Saving the form tabs overwrites manual edits."
+msgstr "直接编辑 /etc/dae/config.dae 并在保存前校验。在其他标签页点保存会按表单重新生成并覆盖手动修改。"
+
+msgid "Reload from disk"
+msgstr "从磁盘重载"
+
+msgid "Reloaded from /etc/dae/config.dae"
+msgstr "已从 /etc/dae/config.dae 重新加载"
+
+msgid "You have a hand-written config.dae. Import its subscriptions and nodes into the form, or edit directly in the Advanced Editor tab."
+msgstr "检测到已有的手写 config.dae，可将其订阅和节点导入到表单，或直接切到高级编辑标签页继续编辑。"
+
+msgid "One node share link per line — ss, vmess, vless, trojan, tuic, hysteria2, anytls, socks5."
+msgstr "每行一条节点分享链接，支持 ss、vmess、vless、trojan、tuic、hysteria2、anytls、socks5。"
+
+msgid "Outbound groups. Leave source empty to use all nodes. Pick regions or keywords to filter automatically."
+msgstr "出口策略组。来源留空则使用全部节点，可按地区胶囊或关键词自动筛选。"
+
+msgid "Subscriptions and nodes that feed this group. Leave empty to use all nodes."
+msgstr "供给此策略组的订阅或手动节点，留空则使用全部节点。"
+
+msgid "Optional. Match non-region keywords or regexes — e.g. IEPL|家宽|原生."
+msgstr "可选。按非地区关键词或正则筛选，例如 IEPL|家宽|原生。"
+
+msgid "Optional. Exclude nodes matching these keywords or regexes — e.g. 剩余|到期|官网|高倍."
+msgstr "可选。排除名称匹配指定关键词或正则的节点，例如 剩余|到期|官网|高倍。"
+
+msgid "Advanced filters (keywords / exclude)"
+msgstr "高级筛选（关键词 / 排除规则）"
+
+msgid "Advanced filters (keywords / exclude) · %d"
+msgstr "高级筛选（关键词 / 排除规则）· 已配 %d 项"
+
+msgid "Config Editor"
+msgstr "配置编辑"
+
+msgid "Edits /etc/dae/config.dae directly and validates before saving."
+msgstr "直接编辑 /etc/dae/config.dae，保存前自动校验。"
+
+msgid "Outbound group"
+msgstr "出口组"
+
+msgid "Telegram split"
+msgstr "Telegram 分流"
+
+msgid "Telegram domains & IPs"
+msgstr "Telegram 域名与 IP"
+
+msgid "Steam CN CDN direct"
+msgstr "Steam 国内 CDN 直连"
+
+msgid "BT / P2P direct"
+msgstr "BT / 下载直连"
+
+msgid "Block overseas QUIC"
+msgstr "阻断海外 QUIC"
+
+msgid "Drop UDP 443, fall back to TCP"
+msgstr "禁用海外 UDP 443，回退 TCP"
+
+msgid "Custom rules · %d"
+msgstr "自定义规则 · 已配 %d 条"
+
+msgid "Test All Latency"
+msgstr "测试全部延迟"
+
+msgid "Batch Import / Convert"
+msgstr "批量导入 / 转换"
+
+msgid "Node Latency Test"
+msgstr "节点延迟测速"
+
+msgid "Retest"
+msgstr "重新测速"
+
+msgid "Hide"
+msgstr "收起"
+
+msgid "Reachable only"
+msgstr "仅看可用"
+
+msgid "Search node…"
+msgstr "搜索节点…"
+
+msgid "Testing all nodes…"
+msgstr "正在测速…"
+
+msgid "Probing TCP latency concurrently…"
+msgstr "正在并发探测节点 TCP 延迟…"
+
+msgid "Reachable %d / %d"
+msgstr "可用 %d / %d"
+
+msgid "No enabled nodes found."
+msgstr "未检测到已启用的节点。"
+
+msgid "No matching nodes."
+msgstr "无匹配节点。"
+
+msgid "Speedtest failed"
+msgstr "测速失败"
+
+msgid "manual"
+msgstr "手动"
+
+msgid "System"
+msgstr "系统"
+
+msgid "Edit"
+msgstr "编辑"
+
+msgid "Latency Test"
+msgstr "测速"
+
+msgid "Refresh"
+msgstr "更新"
+
+msgid "Add single node manually"
+msgstr "手动添加单节点"
+
+msgid "Save only"
+msgstr "仅保存"
+
+msgid "Default outbound"
+msgstr "默认出口"
+
+msgid "Gaming & downloads direct"
+msgstr "游戏与下载直连"
+
+msgid "Steam CN CDN and BT/P2P downloads bypass proxy"
+msgstr "Steam 国内 CDN 与 BT 下载直连"
+
+msgid "Leave empty to use all nodes."
+msgstr "留空则使用全部节点。"
+
+msgid "Optional. Exclude nodes matching these keywords or regexes — e.g. 高倍|3x|慢速."
+msgstr "可选。排除名称匹配指定关键词或正则的节点，例如 高倍|3x|慢速。"
+
+msgid "Evaluated before fallback, e.g. dip(geoip:jp) -> proxy."
+msgstr "在默认出口前生效，例如 dip(geoip:jp) -> proxy。"
+
+msgid "0 keeps dae default behavior."
+msgstr "0 表示保持 dae 默认。"
+
+msgid "Usually br-lan."
+msgstr "通常为 br-lan。"
+
+msgid "auto detects by default route; set manually on multi-WAN."
+msgstr "auto 自动识别默认路由，多 WAN 可手动指定。"
+
+msgid "INFO for daily use; DEBUG/TRACE for troubleshooting only."
+msgstr "日常建议 INFO，排障时再开 DEBUG / TRACE。"
+
+msgid "Kernel & BTF"
+msgstr "内核与 BTF"
+
+msgid "Warn & Error"
+msgstr "警告与错误"
+
+msgid "Debug / Trace"
+msgstr "调试 (DEBUG/TRACE)"
+
+msgid "Overview"
+msgstr "概览"
+
+msgid "%d enabled"
+msgstr "%d 个已启用"
+
+msgid "No subscriptions yet"
+msgstr "尚未添加订阅"
+
+msgid "Collapse"
+msgstr "收起"
+
+msgid "Manage"
+msgstr "管理"
+
+msgid "Media"
+msgstr "流媒体"
+
+msgid "Direct"
+msgstr "直连"
+
+msgid "Base rules"
+msgstr "基础分流"
+
+msgid "Default"
+msgstr "默认"
+
+msgid "Latency"
+msgstr "延迟"
+
+msgid "Tap to test"
+msgstr "点击测速"
+
+msgid "TCP latency"
+msgstr "并发握手测速"
+
+msgid "Best %dms"
+msgstr "最快 %dms"
+
+msgid "No reachable nodes"
+msgstr "暂无可用节点"
+
+msgid "+%d manual"
+msgstr "+%d 手动节点"
+
+msgid "Protected"
+msgstr "已隐私折叠"
+
+msgid "Add below"
+msgstr "下方添加"
+
+msgid "Import subscription"
+msgstr "导入订阅"
+
+msgid "Enter a subscription name"
+msgstr "请输入订阅名称"
+
+msgid "dae subscription names may only contain letters, numbers, underscores, and hyphens, and must start with a letter or underscore."
+msgstr "dae 订阅名称只能包含字母、数字、下划线和连字符，且必须以字母或下划线开头。"
+
+msgid "Replace subscription \"%s\" with %d selected nodes?"
+msgstr "用已选的 %d 个节点替换订阅 \"%s\"？"
+
+msgid "Importing subscription…"
+msgstr "正在导入订阅…"
+
+msgid "Subscription imported: added %d, reused %d, failed %d"
+msgstr "订阅已导入：新增 %d，复用 %d，失败 %d"
+
+msgid "Subscription import failed: %s"
+msgstr "订阅导入失败：%s"
+
+msgid "Subscription \"%s\" already exists on %s. Select nodes above to update it."
+msgstr "%s 中已有订阅 \"%s\"，勾选上方节点即可更新。"
+
+msgid "Update subscription \"%s\" with %d selected nodes (default strategy groups will use it automatically)."
+msgstr "将更新订阅 \"%s\"（%d 个节点），默认策略组会自动包含。"
+
+msgid "Import %d selected nodes as subscription \"%s\" (default strategy groups will use it automatically)."
+msgstr "将把 %d 个已选节点导入为订阅 \"%s\"，默认策略组会自动包含。"
+
+msgid "Default group"
+msgstr "默认策略组"
+
+msgid "AI split · excludes HK"
+msgstr "AI 分流 · 自动排除香港"
+
+msgid "Streaming split"
+msgstr "流媒体分流"
+
+msgid "Customize"
+msgstr "自定义"
+
+msgid "Auto-generated by routing rules (already active in config; click Customize to edit filters):"
+msgstr "由分流规则自动生成的策略组（已在配置中生效，点自定义可调整地区或策略）："

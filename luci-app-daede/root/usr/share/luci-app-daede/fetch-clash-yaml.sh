@@ -29,7 +29,13 @@ URL="${1:-}"
 UA_MODE="${2:-auto}"
 OUTPUT_MODE="${3:-stdout}"
 MAX_BYTES=5242880
-FETCH_BIN="${DAEDE_FETCH_BIN:-uclient-fetch}"
+if [ -n "${DAEDE_FETCH_BIN:-}" ]; then
+	FETCH_BIN="$DAEDE_FETCH_BIN"
+elif command -v curl >/dev/null 2>&1; then
+	FETCH_BIN="curl"
+else
+	FETCH_BIN="uclient-fetch"
+fi
 
 case "$URL" in
 	http://*|https://*) ;;
@@ -41,14 +47,14 @@ esac
 
 TMP="$(mktemp /tmp/daede-clash-yaml.XXXXXX)"
 FIRST="$(mktemp /tmp/daede-clash-yaml-first.XXXXXX)"
+HDR="$(mktemp /tmp/daede-clash-yaml-hdr.XXXXXX)"
+FIRST_HDR="$(mktemp /tmp/daede-clash-yaml-fhdr.XXXXXX)"
 ERR="$(mktemp /tmp/daede-clash-yaml-error.XXXXXX)"
-trap 'rm -f "$TMP" "$FIRST" "$ERR"' EXIT INT TERM
-chmod 600 "$TMP"
-chmod 600 "$FIRST"
-chmod 600 "$ERR"
+trap 'rm -f "$TMP" "$FIRST" "$HDR" "$FIRST_HDR" "$ERR"' EXIT INT TERM
+chmod 600 "$TMP" "$FIRST" "$HDR" "$FIRST_HDR" "$ERR"
 
 case "$UA_MODE" in
-	auto|browser|ClashMeta|clash-verge/v2.4.2|ClashForWindows/0.20.39|Clash) ;;
+	auto|browser|clash.meta|sing-box|v2rayN/6.45|Shadowrocket/2024|dae|ClashMeta|clash-verge/v2.4.2|ClashForWindows/0.20.39|Clash) ;;
 	*)
 		echo "Unsupported subscription User-Agent" >&2
 		exit 2
@@ -65,8 +71,14 @@ esac
 
 LAST_ERROR="Failed to fetch subscription"
 
+extract_userinfo() {
+	local hdr_file="$1"
+	[ -s "$hdr_file" ] || return 0
+	awk -F: 'tolower($1)=="subscription-userinfo"{sub(/^[^:]*:[ \t]*/,""); gsub(/[\r\n\t]/,""); print; exit}' "$hdr_file" 2>/dev/null || true
+}
+
 emit_result() {
-	local source="$1" result token size
+	local source="$1" hdr_file="$2" result token size userinfo
 	if [ "$OUTPUT_MODE" = "stdout" ]; then
 		cat "$source"
 		return
@@ -80,7 +92,12 @@ emit_result() {
 	cp "$source" "$result"
 	token="${result##*.}"
 	size="$(wc -c <"$result" | tr -d ' ')"
-	printf '%s\t%s\n' "$token" "$size"
+	userinfo="$(extract_userinfo "$hdr_file")"
+	if [ -n "$userinfo" ]; then
+		printf '%s\t%s\t%s\n' "$token" "$size" "$userinfo"
+	else
+		printf '%s\t%s\n' "$token" "$size"
+	fi
 }
 
 fetch_one() {
@@ -89,12 +106,22 @@ fetch_one() {
 		ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
 	fi
 	: >"$TMP"
+	: >"$HDR"
 	: >"$ERR"
-	if ! "$FETCH_BIN" -q -T 20 -U "$ua" -O "$TMP" "$URL" 2>"$ERR"; then
-		response_error="$(head -c 512 "$TMP" | tr '\r\n\t' '   ')"
-		LAST_ERROR="${response_error:-$(cat "$ERR")}"
-		[ -n "$LAST_ERROR" ] || LAST_ERROR="Failed to fetch subscription"
-		return 1
+	if [ "$FETCH_BIN" = "curl" ]; then
+		if ! curl -fsSL --connect-timeout 10 --max-time 25 -A "$ua" -D "$HDR" -o "$TMP" "$URL" 2>"$ERR"; then
+			response_error="$(head -c 512 "$TMP" | tr '\r\n\t' '   ')"
+			LAST_ERROR="${response_error:-$(cat "$ERR")}"
+			[ -n "$LAST_ERROR" ] || LAST_ERROR="Failed to fetch subscription"
+			return 1
+		fi
+	else
+		if ! "$FETCH_BIN" -q -T 20 -U "$ua" -O "$TMP" "$URL" 2>"$ERR"; then
+			response_error="$(head -c 512 "$TMP" | tr '\r\n\t' '   ')"
+			LAST_ERROR="${response_error:-$(cat "$ERR")}"
+			[ -n "$LAST_ERROR" ] || LAST_ERROR="Failed to fetch subscription"
+			return 1
+		fi
 	fi
 
 	size="$(wc -c <"$TMP" | tr -d ' ')"
@@ -110,22 +137,25 @@ fetch_one() {
 }
 
 if [ "$UA_MODE" = "auto" ]; then
-	for ua in ClashMeta clash-verge/v2.4.2 ClashForWindows/0.20.39 Clash browser; do
+	for ua in clash.meta ClashMeta sing-box v2rayN/6.45 Shadowrocket/2024 browser; do
 		if fetch_one "$ua"; then
-			[ -s "$FIRST" ] || cp "$TMP" "$FIRST"
-			if grep -Eq '^[[:space:]]*proxies[[:space:]]*:' "$TMP"; then
-				emit_result "$TMP"
+			if [ ! -s "$FIRST" ]; then
+				cp "$TMP" "$FIRST"
+				cp "$HDR" "$FIRST_HDR"
+			fi
+			if grep -Eq '^[[:space:]]*proxies[[:space:]]*:|"outbounds"[[:space:]]*:|^(ss|ssr|vmess|vless|trojan|hysteria2|hy2|tuic|anytls|socks5)://' "$TMP"; then
+				emit_result "$TMP" "$HDR"
 				exit 0
 			fi
 		fi
 	done
 	if [ -s "$FIRST" ]; then
-		emit_result "$FIRST"
+		emit_result "$FIRST" "$FIRST_HDR"
 		exit 0
 	fi
 else
 	if fetch_one "$UA_MODE"; then
-		emit_result "$TMP"
+		emit_result "$TMP" "$HDR"
 		exit 0
 	fi
 fi

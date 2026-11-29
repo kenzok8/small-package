@@ -31,7 +31,11 @@
 				"/usr/share/luci-app-daede/pkg-info.sh daed": [ "exec" ],
 				"/usr/share/luci-app-daede/pkg-info.sh luci-app-daede": [ "exec" ],
 				"/usr/share/luci-app-daede/refresh-index.sh": [ "exec" ],
-				"/usr/share/luci-app-daede/proxy-check.sh": [ "exec" ]
+				"/usr/share/luci-app-daede/proxy-check.sh": [ "exec" ],
+				"/usr/share/luci-app-daede/proxy-check.sh matrix": [ "exec" ],
+				"/usr/share/luci-app-daede/proxy-check.sh flush-dns": [ "exec" ],
+				"/usr/share/luci-app-daede/node-speedtest.sh": [ "exec" ],
+				"/usr/share/luci-app-daede/sys-health.sh": [ "exec" ]
 			},
 			"ubus": {
 				"service": [ "list" ]
