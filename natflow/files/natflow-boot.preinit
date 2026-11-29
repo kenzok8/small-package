@@ -3,21 +3,29 @@
 
 do_pre_kmodload()
 {
-	test -e /etc/modules.d/mt7996e && {
-		# WED must attach during probe; setting wed_enable later is too late.
-		grep -q wed_enable=Y < /etc/modules.d/mt7996e ||
-			sed -i '/^[[:space:]]*mt7996e\([[:space:]]\|$\)/ {
+	# WED must attach during probe; setting wed_enable later is too late.
+	local wed_enable=N module file
+	if [ "$(uci -q get natflow.main.enabled)" = 1 ] &&
+	   [ "$(uci -q get natflow.main.hwnat)" = 1 ] &&
+	   [ "$(uci -q get natflow.main.hwnat_wed)" = 1 ]; then
+		wed_enable=Y
+	fi
+
+	for module in mt7996e mt7915e; do
+		file=/etc/modules.d/$module
+		[ -f "$file" ] || continue
+		grep -q "^[[:space:]]*$module .*wed_enable=$wed_enable\([[:space:]]\|$\)" "$file" ||
+			sed -i "/^[[:space:]]*$module\([[:space:]]\|$\)/ {
 				s/[[:space:]]wed_enable=[^[:space:]]*//g
-				s/$/ wed_enable=Y/
-			}' /etc/modules.d/mt7996e
-	}
+				s/[[:space:]]*$/ wed_enable=$wed_enable/
+			}" "$file"
+	done
 	test -e /etc/modules.d/mt7915e && {
-		grep -q wed_enable=Y < /etc/modules.d/mt7915e || echo mt7915e wed_enable=Y >/etc/modules.d/mt7915e
 		. /lib/functions/system.sh
 		case "$(board_name)" in
 		zyxel,ex5700-telenor)
 			grep -q enable_6ghz=Y < /etc/modules.d/mt7915e || {
-				echo mt7915e wed_enable=Y enable_6ghz=Y >/etc/modules.d/mt7915e
+				echo "mt7915e wed_enable=$wed_enable enable_6ghz=Y" >/etc/modules.d/mt7915e
 				uci set wireless.radio1.band='6g'
 				uci commit wireless
 			}

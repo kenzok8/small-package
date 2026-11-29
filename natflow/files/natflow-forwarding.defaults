@@ -1,0 +1,17 @@
+#!/bin/sh
+
+test -e /etc/config/natflow || touch /etc/config/natflow || exit 1
+[ -z "$(uci -q changes natflow)" ] || exit 1
+changed=0
+if ! uci -q get natflow.main >/dev/null; then
+	uci set natflow.main=natflow || exit 1
+	changed=1
+fi
+
+for option in enabled hwnat hwnat_wed; do
+	if ! uci -q get "natflow.main.$option" >/dev/null; then
+		uci set "natflow.main.$option=0" || exit 1
+		changed=1
+	fi
+done
+[ "$changed" = 0 ] || uci commit natflow

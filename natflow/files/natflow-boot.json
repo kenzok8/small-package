@@ -1,0 +1,4 @@
+{
+	"config": "natflow",
+	"init": "natflow-boot"
+}

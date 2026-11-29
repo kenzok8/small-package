@@ -835,7 +835,8 @@ EOF
 apply_rules() {
 	generate_rules
 	ensure_firewall_include clash_fw4_sets "$SETS_RULES" '' table-pre
-	ensure_firewall_include clash_fw4_dstnat "$DSTNAT_RULES" dstnat
+	# chain-append：让 fw4 自己的 DNAT（端口转发）先跑，否则 WAN 入站会被 TCP Redirect 抢走
+	ensure_firewall_include clash_fw4_dstnat "$DSTNAT_RULES" dstnat chain-append
 	remove_firewall_include clash_fw4_output
 	if [ -s "$MANGLE_RULES" ]; then
 		_route_table_dec="$((PROXY_ROUTE_TABLE))"
