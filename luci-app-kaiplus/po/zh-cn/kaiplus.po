@@ -129,3 +129,48 @@ msgstr "应用入口可用。"
 
 msgid "Application entry is unavailable. Check the shared application entry service."
 msgstr "应用入口不可用，请检查共享应用入口服务。"
+
+msgid "A CLASSIC KAI compatibility update is available."
+msgstr "经典版 KAI 有兼容性更新可用。"
+
+msgid "Choose a persistent storage directory and save it first."
+msgstr "请先选择持久存储目录并保存。"
+
+msgid "Install the latest compatible CLASSIC KAI release"
+msgstr "安装最新兼容的经典版 KAI"
+
+msgid "Managed skills need attention:"
+msgstr "托管技能需要处理："
+
+msgid "Open official OpenCode setup"
+msgstr "打开官方 OpenCode 设置"
+
+msgid "Open runtime environment settings"
+msgstr "打开运行时环境设置"
+
+msgid "The managed iStoreOS skills are not ready. Reinstall or repair CLASSIC KAI from iStore."
+msgstr "托管的 iStoreOS 技能尚未就绪，请通过 iStore 重新安装或修复经典版 KAI。"
+
+msgid "The managed iStoreOS skills need repair. Reinstall CLASSIC KAI from iStore to restore them."
+msgstr "托管的 iStoreOS 技能需要修复，请通过 iStore 重新安装经典版 KAI。"
+
+msgid "The mise runtime is not configured. Select and save a persistent runtime storage directory before starting CLASSIC KAI."
+msgstr "尚未配置运行时环境，请先选择并保存持久存储目录，再启动经典版 KAI。"
+
+msgid "The official OpenCode release is not installed. Complete OpenCode setup before starting CLASSIC KAI."
+msgstr "尚未安装官方 OpenCode 运行时，请先完成 OpenCode 设置，再启动经典版 KAI。"
+
+msgid "The runtime storage is configured, but OpenCode still needs attention."
+msgstr "已配置运行时存储，但 OpenCode 仍需要处理。"
+
+msgid "The shared mise runtime is not ready. Check the runtime environment before starting CLASSIC KAI."
+msgstr "共享运行时环境尚未就绪，请先检查运行时环境，再启动经典版 KAI。"
+
+msgid "Update CLASSIC KAI"
+msgstr "更新经典版 KAI"
+
+msgid "mise runtime setup is required."
+msgstr "需要配置运行时环境。"
+
+msgid "the required version"
+msgstr "所需版本"

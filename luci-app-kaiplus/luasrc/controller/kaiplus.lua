@@ -91,7 +91,8 @@ local function classic_package_task(action)
 		return
 	end
 
-	local installed = require("luci.model.kaiplus.classic").installed()
+	local classic = require "luci.model.kaiplus.classic"
+	local installed = classic.installed()
 	if action == "install" and installed then
 		write_json({ ok = true, installed = true })
 		return
@@ -119,6 +120,10 @@ local function classic_package_task(action)
 	local running = type(status) == "table" and status.running
 	if running == true or running == 1 or running == "1" or running == "true" then
 		write_json({ ok = true, busy = true, task_id = task_id })
+		return
+	end
+	if action == "update" and not classic.status().needs_update then
+		write_json({ ok = true, current = true })
 		return
 	end
 

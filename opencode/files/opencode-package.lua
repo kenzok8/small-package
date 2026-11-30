@@ -39,22 +39,31 @@ function M.current(base)
  return path,receipt
 end
 
-function M.launch(base,dir,args)
-	local entry=M.entry(base,dir);local orchestrator_home=R.orchestrator_home()
-	local home=orchestrator_home or R.home(base)
-	if n.getuid()==0 and not orchestrator_home then
+function M.launch(base,dir,args,provider)
+	local entry=M.entry(base,dir);local orchestrator_home=not provider and R.orchestrator_home()or nil
+	local home=provider and provider.home or orchestrator_home or R.home(base)
+	if n.getuid()==0 and not orchestrator_home and not provider then
   local argv={'/usr/bin/su','-s','/bin/sh','-c','exec /usr/libexec/opencode-runtime release "$@"','opencode','--','sh',base,dir}
   for _,value in ipairs(args or{})do argv[#argv+1]=value end
   n.exec(unpack(argv));R.need(false,'Cannot lower privileges for OpenCode')
  end
-	if not orchestrator_home then
+	if not orchestrator_home and not provider then
 		local uid=R.account();R.need(n.getuid()==uid,'OpenCode must run as its dedicated account')
 	end
- n.setenv('HOME',home);n.setenv('XDG_CONFIG_HOME',home..'/.config');n.setenv('XDG_CACHE_HOME',home..'/.cache')
- n.setenv('XDG_DATA_HOME',home..'/.local/share');n.setenv('XDG_STATE_HOME',home..'/.local/state')
-	n.setenv('USER',orchestrator_home and'root'or'opencode');n.setenv('LOGNAME',orchestrator_home and'root'or'opencode')
+ n.setenv('HOME',home);n.setenv('XDG_CONFIG_HOME',provider and provider.config or home..'/.config')
+ n.setenv('XDG_CACHE_HOME',provider and provider.cache or home..'/.cache')
+ n.setenv('XDG_DATA_HOME',provider and provider.data or home..'/.local/share')
+ n.setenv('XDG_STATE_HOME',provider and provider.state or home..'/.local/state')
+	local user=(orchestrator_home or provider)and'root'or'opencode'
+	n.setenv('USER',user);n.setenv('LOGNAME',user)
+	if provider then R.need(n.chdir(provider.workspace),'Cannot enter provider workspace')end
  local argv={entry};for _,value in ipairs(args or{})do argv[#argv+1]=value end
  n.exec(unpack(argv));R.need(false,'Cannot execute OpenCode')
+end
+
+function M.provider(profile,workspace,args)
+ local base=R.base('');local provider=R.provider_profile(profile,workspace,false)
+ return M.launch(base,M.current(base),args,provider)
 end
 
 function M.terminal(base,workspace_value)

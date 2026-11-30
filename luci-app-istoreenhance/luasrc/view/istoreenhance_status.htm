@@ -14,6 +14,9 @@
 				{
 					tb.innerHTML = '<br/><em style=\"color:red\"><%:The KSpeeder service is not running.%></em>';
 				}
+                if (st.running && st.gateway_failed) {
+                    tb.innerHTML += '<br/><em style="color:#b45309"><%:Gateway initialization failed. Local acceleration remains available; check the gateway key and DNS settings.%></em>';
+                }
 			}
 		}
 	);

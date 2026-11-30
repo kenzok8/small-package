@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 2,
+  "kind": "kai-agent-core",
+  "platform": "istoreos",
+  "consumer": "opencode",
+  "version": "0.0.30",
+  "instructionsCommit": "6e7d6ce3f4f075a8d126b4863fc57a1d018c421f",
+  "skillsDistribution": "managed-kai-skills"
+}

@@ -89,6 +89,30 @@ function M.orchestrator_home()
 	return home
 end
 
+local function provider_dir(path,mode,create)
+ c.path(path);M.directory(path)
+ local st=fs.lstat(path)
+ if not st and create then s.mkdir(path,mode);st=fs.lstat(path)end
+ M.need(st and st.type=='dir'and st.uid==0,'Provider directory must exist and belong to root: '..path)
+ local group_write=math.floor((math.floor(st.modedec/10)%10)/2)%2==1
+ local other_write=math.floor((st.modedec%10)/2)%2==1
+ M.need(not group_write and not other_write,'Provider directory is writable by another account: '..path)
+ if create then M.need(fs.chmod(path,string.format('%o',mode)),'Cannot protect provider directory: '..path)end
+ return path
+end
+
+-- Trusted system providers reuse the verified OpenCode release without sharing
+-- the interactive OpenCode account's HOME, XDG state, or working directory.
+function M.provider_profile(root,workspace,create)
+ M.need(n.getuid()==0,'Trusted OpenCode providers require administrator privileges')
+ provider_dir(root,493,create)
+ local result={root=root,workspace=provider_dir(workspace,493,create)}
+ for name,mode in pairs({home=448,config=448,cache=448,data=448,state=448})do
+  result[name]=provider_dir(root..'/'..name,mode,create)
+ end
+ return result
+end
+
 function M.file(path)
  local st=fs.lstat(path)
  M.need(st and st.type=='reg'and st.uid==0 and math.floor((math.floor(st.modedec/10)%10)/2)%2==0 and math.floor((st.modedec%10)/2)%2==0,'Missing or unsafe managed file: '..path)

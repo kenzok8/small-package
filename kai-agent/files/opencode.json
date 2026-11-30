@@ -1,0 +1,26 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "share": "disabled",
+  "autoupdate": false,
+  "formatter": false,
+  "instructions": [
+    "/usr/share/kai/agent/agents/*.md"
+  ],
+  "permission": {
+    "bash": {
+      "*": "ask",
+      "rm *": "deny"
+    },
+    "edit": "ask",
+    "websearch": "allow",
+    "external_directory": "ask"
+  },
+  "agent": {
+    "build": {
+      "permission": {
+        "bash": "ask",
+        "edit": "ask"
+      }
+    }
+  }
+}

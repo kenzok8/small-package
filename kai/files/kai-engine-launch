@@ -2,12 +2,13 @@
 set -eu
 
 if [ "$#" -ne 1 ] || [ -z "$1" ]; then
-	echo "usage: kai-session-launch WORKING_DIRECTORY" >&2
+	echo "usage: kai-engine-launch DATA_DIRECTORY" >&2
 	exit 2
 fi
 
-cd "$1"
+data_dir="$1"
+workspace="${data_dir}/cwd"
 OPENCODE_PASSWORD="$(cat "${KAI_ENGINE_PASSWORD_FILE:?missing KAI engine credential file}")"
 [ -n "$OPENCODE_PASSWORD" ] || exit 1
 export OPENCODE_PASSWORD
-exec /usr/sbin/kai_session serve --port 8196 --hostname 127.0.0.1
+exec /usr/libexec/opencode-runtime provider-exec "$data_dir" "$workspace" serve --port 8196 --hostname 127.0.0.1

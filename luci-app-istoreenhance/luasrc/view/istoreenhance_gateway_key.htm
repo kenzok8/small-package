@@ -1,0 +1,15 @@
+<%
+local fs = require "nixio.fs"
+local uci = require("luci.model.uci").cursor()
+local enabled = uci:get_first("istoreenhance", "istoreenhance", "gateway_mode") == "1"
+local key = enabled and (fs.readfile("/etc/kspeeder/gateway.key") or ""):match("^%s*([0-9a-fA-F]+)%s*$") or ""
+if not key or #key ~= 64 then key = "" end
+%>
+<%+cbi/valueheader%>
+<% if key ~= "" then %>
+<input type="password" readonly="readonly" autocomplete="off" value="<%=pcdata(key)%>" style="width: 38em; max-width: 100%;" id="kspeeder-gateway-key" />
+<button type="button" class="cbi-button" onclick="var f=document.getElementById('kspeeder-gateway-key');f.type=f.type==='password'?'text':'password';"><%:Show / hide%></button>
+<% else %>
+<span><%:Enable gateway mode and save/apply first.%></span>
+<% end %>
+<%+cbi/valuefooter%>

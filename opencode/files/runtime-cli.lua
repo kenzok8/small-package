@@ -9,6 +9,9 @@ local ok,value=pcall(function()
  local action,base=arg[1],arg[2]
  if action=='status'then admin();return C.status(base)
  elseif action=='provider-status'then admin();return C.provider_status(base)
+ elseif action=='provider-contract'then admin();return {schema_version=1,actions={'provider-prepare','provider-exec'},identity='caller'}
+ elseif action=='provider-prepare'then admin();return R.provider_profile(base,arg[3],true)
+ elseif action=='provider-exec'then admin();return C.provider(base,arg[3],rest(4))
  elseif action=='prepare'then admin();return {data_dir=R.prepare(base)}
  elseif action=='install'then admin();return C.install(base)
  elseif action=='recover'then admin();return C.recover(base)

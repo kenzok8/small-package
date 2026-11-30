@@ -1,30 +1,276 @@
 #!/bin/sh
 set -eu
 
+VERSION_FILE="/usr/share/kaiplus/classic-version"
+PACKAGE_INSTALLER="/bin/is-opkg"
+CLASSIC_PACKAGES="kai app-meta-opencode opencode luci-app-opencode luci-app-mise mise-runtime kai-runtime-tools kai-agent"
+
+fail() {
+	echo "[KaiPlus] $*" >&2
+	exit 1
+}
+
+using_apk() {
+	[ -s /etc/apk/arch ]
+}
+
+package_manager() {
+	if using_apk; then
+		printf '%s\n' apk
+	else
+		printf '%s\n' opkg
+	fi
+}
+
+canonical_required_version() {
+	local version
+	version="$(sed -n '1{s/[[:space:]]//g;p;q;}' "$VERSION_FILE" 2>/dev/null || true)"
+	case "$version" in
+		''|*[!0-9A-Za-z.+_~-]*) fail "The CLASSIC KAI internal version is missing or invalid." ;;
+	esac
+	printf '%s\n' "$version"
+}
+
+required_version() {
+	local version
+	version="$(canonical_required_version)"
+	if using_apk; then
+		printf '%s\n' "$version" | sed 's/-\([0-9][0-9]*\)$/-r\1/'
+	else
+		printf '%s\n' "$version"
+	fi
+}
+
+opencode_required_version() {
+	if using_apk; then
+		printf '%s\n' '2.4.1-r5'
+	else
+		printf '%s\n' '2.4.1-5'
+	fi
+}
+
+installed_package_version() {
+	local package
+	package="$1"
+	if using_apk; then
+		apk query --installed --fields version "$package" 2>/dev/null |
+			sed -n 's/^Version: //p' | head -n 1
+	else
+		sed -n 's/^Version: //p' "/usr/lib/opkg/info/${package}.control" 2>/dev/null | head -n 1
+	fi
+}
+
+active_agent_version() {
+	local target manifest version
+	target="$(readlink -f /usr/share/kai/agent 2>/dev/null || true)"
+	manifest="${target}/manifest.json"
+	[ -f "$manifest" ] || return 0
+	if command -v jsonfilter >/dev/null 2>&1; then
+		version="$(jsonfilter -i "$manifest" -e '@.version' 2>/dev/null || true)"
+	elif command -v jq >/dev/null 2>&1; then
+		version="$(jq -r '.version // empty' "$manifest" 2>/dev/null || true)"
+	else
+		version=""
+	fi
+	case "$version" in
+		''|*[!0-9A-Za-z.+_~-]*) return 0 ;;
+	esac
+	if using_apk; then
+		printf '%s-r0\n' "$version"
+	else
+		printf '%s-0\n' "$version"
+	fi
+}
+
+installed_classic_version() {
+	local version
+	version="$(installed_package_version kai || true)"
+	if [ -n "$version" ]; then
+		printf '%s\n' "$version"
+	else
+		active_agent_version
+	fi
+}
+
+version_is_less() {
+	local current required
+	current="$1"
+	required="$2"
+	if using_apk; then
+		[ "$(apk version -t "$current" "$required" 2>/dev/null || true)" = '<' ]
+	else
+		opkg compare-versions "$current" '<<' "$required"
+	fi
+}
+
+version_is_at_least() {
+	local current required comparison
+	current="$1"
+	required="$2"
+	if using_apk; then
+		comparison="$(apk version -t "$current" "$required" 2>/dev/null || true)"
+		[ "$comparison" = '=' ] || [ "$comparison" = '>' ]
+	else
+		opkg compare-versions "$current" '>=' "$required"
+	fi
+}
+
+version_status() {
+	local manager required installed source needs_update
+	manager="$(package_manager)"
+	required="$(required_version)"
+	installed="$(installed_classic_version || true)"
+	source=none
+	needs_update=false
+	if [ -n "$(installed_package_version kai || true)" ]; then
+		source=package
+	elif [ -n "$installed" ]; then
+		source=agent
+	fi
+	if [ -n "$installed" ] && version_is_less "$installed" "$required"; then
+		needs_update=true
+	fi
+	printf '{"manager":"%s","required":"%s","installed":"%s","source":"%s","needs_update":%s}\n' \
+		"$manager" "$required" "$installed" "$source" "$needs_update"
+}
+
+available_package_version() {
+	local package
+	package="$1"
+	"$PACKAGE_INSTALLER" info "$package" 2>/dev/null | sed -n 's/^Version: //p' | tail -n 1
+}
+
+require_feed_package() {
+	local package minimum available
+	package="$1"
+	minimum="${2:-}"
+	available="$(available_package_version "$package" || true)"
+	[ -n "$available" ] || fail "The current iStore feed does not provide ${package}; no packages were installed."
+	if [ -n "$minimum" ] && ! version_is_at_least "$available" "$minimum"; then
+		fail "The current iStore feed provides ${package} ${available}, older than required ${minimum}; no packages were installed."
+	fi
+}
+
+validate_feed() {
+	local required package
+	required="$(required_version)"
+	for package in $CLASSIC_PACKAGES; do
+		case "$package" in
+			kai|kai-agent) require_feed_package "$package" "$required" ;;
+			opencode) require_feed_package "$package" "$(opencode_required_version)" ;;
+			*) require_feed_package "$package" ;;
+		esac
+	done
+}
+
+refresh_and_validate_feed() {
+	echo "[KaiPlus] Refreshing the iStore package feed..."
+	"$PACKAGE_INSTALLER" update
+	validate_feed
+}
+
+require_mise_runtime() {
+	local runtime_root runtime_status runtime_online runtime_error
+	runtime_root="$(uci -q get mise.main.storage_root 2>/dev/null || true)"
+	[ -n "$runtime_root" ] ||
+		fail "Configure persistent runtime storage in Runtime Environments before installing CLASSIC KAI; no packages were installed."
+	[ -x /usr/sbin/mise-runtime ] ||
+		fail "Runtime Environments support is unavailable; install or repair luci-app-mise before installing CLASSIC KAI."
+	runtime_status="$(printf '%s\n' '{"op":"read"}' |
+		MISE_RUNTIME_ROOT="$runtime_root" /usr/sbin/mise-runtime request 2>&1)" ||
+		fail "Cannot validate the configured mise runtime: ${runtime_status}"
+	runtime_online="$(printf '%s\n' "$runtime_status" | jsonfilter -e '@.value.online' 2>/dev/null || true)"
+	if [ "$runtime_online" != true ]; then
+		runtime_error="$(printf '%s\n' "$runtime_status" | jsonfilter -e '@.value.storage_error' 2>/dev/null || true)"
+		[ -n "$runtime_error" ] || runtime_error="the persistent runtime storage is not ready"
+		fail "The configured mise runtime is unavailable: ${runtime_error}. Open Runtime Environments and save a valid persistent storage directory; no packages were installed."
+	fi
+}
+
+install_latest_packages() {
+	local installed required
+	echo "[KaiPlus] Installing the latest compatible CLASSIC KAI packages..."
+	"$PACKAGE_INSTALLER" install $CLASSIC_PACKAGES
+	installed="$(installed_package_version kai || true)"
+	required="$(required_version)"
+	[ -n "$installed" ] || fail "CLASSIC KAI package installation completed without an installed kai package."
+	version_is_at_least "$installed" "$required" ||
+		fail "Installed CLASSIC KAI ${installed} is older than required ${required}."
+}
+
+ensure_data_dir() {
+	local data_dir config_root
+	data_dir="$(uci -q get 'kai.@kai[0].data_dir' || true)"
+	if [ -z "$data_dir" ]; then
+		config_root="$(uci -q get 'quickstart.@main[0].conf_dir' || true)"
+		[ -n "$config_root" ] || config_root=/root/Configs
+		data_dir="${config_root%/}/KAI"
+		case "$data_dir" in /*/*) ;; *) echo "[KaiPlus] Cannot choose a safe CLASSIC KAI data directory." >&2; return 1 ;; esac
+		uci set "kai.@kai[0].data_dir=$data_dir"
+		uci commit kai
+	fi
+}
+
+install_skills() {
+	ensure_data_dir
+	echo "[KaiPlus] Installing the managed iStoreOS skills for CLASSIC KAI..."
+	/usr/libexec/kai-skills-classic install
+}
+
+update_skills() {
+	ensure_data_dir
+	if /usr/libexec/kai-skills-classic status >/dev/null 2>&1; then
+		echo "[KaiPlus] Updating the managed iStoreOS skills for CLASSIC KAI..."
+		/usr/libexec/kai-skills-classic upgrade
+	else
+		install_skills
+	fi
+}
+
 case "${1:-}" in
+	version-status)
+		version_status
+		;;
 	install)
 		echo "[KaiPlus] Installing classic KAI..."
-		/bin/is-opkg install kai
-		echo "[KaiPlus] Classic KAI installed successfully."
+		require_mise_runtime
+		refresh_and_validate_feed
+		install_latest_packages
+		if ! /usr/libexec/opencode-runtime installed >/dev/null 2>&1; then
+			echo "[KaiPlus] Installing the official OpenCode runtime release..."
+			/usr/libexec/opencode-runtime install
+		fi
+		install_skills
+		echo "[KaiPlus] Classic KAI packages and managed skills installed successfully."
 		;;
 	update)
+		installed="$(installed_classic_version || true)"
+		required="$(required_version)"
+		if [ -n "$installed" ] && ! version_is_less "$installed" "$required"; then
+			echo "[KaiPlus] CLASSIC KAI ${installed} already meets internal version ${required}; no update is needed."
+			exit 0
+		fi
+		require_mise_runtime
 		was_running=0
 		if pidof kai_bin >/dev/null 2>&1; then
 			was_running=1
 		fi
-		echo "[KaiPlus] Refreshing the iStore package feed..."
-		/bin/is-opkg update
-		echo "[KaiPlus] Updating classic KAI and its runtime engine..."
-		/bin/is-opkg upgrade kai kai_session
+		refresh_and_validate_feed
+		install_latest_packages
+		if ! /usr/libexec/opencode-runtime installed >/dev/null 2>&1; then
+			echo "[KaiPlus] Installing the official OpenCode runtime release..."
+			/usr/libexec/opencode-runtime install
+		fi
+		update_skills
 		if [ "$was_running" = 1 ] && [ "$(uci -q get kai.@kai[0].enabled || true)" = 1 ]; then
 			/etc/init.d/kai restart
 		else
 			/etc/init.d/kai stop
 		fi
-		echo "[KaiPlus] Classic KAI package update completed."
+		echo "[KaiPlus] Classic KAI package and skills update completed."
 		;;
 	*)
-		echo "Usage: kaiplus-classic {install|update}" >&2
+		echo "Usage: kaiplus-classic {version-status|install|update}" >&2
 		exit 2
 		;;
 esac

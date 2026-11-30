@@ -1,4 +1,15 @@
-msgid "KSpeeder
+msgid ""
+msgstr ""
+"Project-Id-Version: luci-app-istoreenhance\n"
+"PO-Revision-Date: 2026-11-27 00:00+0000\n"
+"Last-Translator: iStoreOS Team\n"
+"Language-Team: Chinese (Simplified)\n"
+"Language: zh_CN\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "KSpeeder"
 msgstr "KSpeeder"
 
 msgid "Running state"
@@ -25,3 +36,48 @@ msgstr "服务状态"
 msgid "Collecting data..."
 msgstr "收集数据..."
 
+msgid "Gateway mode"
+msgstr "网关模式"
+
+msgid "Resolve KSpeeder gateway domains to this router's LAN IP through dnsmasq. Enable this only when KSpeeder runs on the router."
+msgstr "通过 dnsmasq 将 KSpeeder 网关域名解析到本路由器的 LAN IP。仅当 KSpeeder 运行在本路由器上时启用。"
+
+msgid "Gateway DNS domains"
+msgstr "网关 DNS 域名"
+
+msgid "The complete gateway and client loopback domain catalog is shown in the KSpeeder management page."
+msgstr "完整的网关域名和客户端回环域名目录将在 KSpeeder 管理页面中展示。"
+
+msgid "View domains in KSpeeder"
+msgstr "在 KSpeeder 中查看域名"
+
+msgid "For a remote KSpeeder, open http://KSpeeder node IP:5003/#/gateway-dns on that node."
+msgstr "如果 KSpeeder 运行在其他机器上，请打开 http://KSpeeder节点IP:5003/#/gateway-dns。"
+
+
+msgid "Allow explicitly paired clients to use this router as a KSpeeder gateway. Clients remain local until configured with the gateway key; LAN DNS is unchanged."
+msgstr "允许已明确配对的客户端使用此路由器作为 KSpeeder 网关。客户端默认保持 local，配置网关密钥后才切换；不会修改局域网 DNS。"
+
+msgid "Gateway authentication key"
+msgstr "网关认证密钥"
+
+msgid "Enable gateway mode and save/apply to generate a key. On each client run ks-cli gateway use gateway --address ROUTER_IP:PORT and enter this key. Copy it only through a trusted router management connection."
+msgstr "启用网关模式并保存应用后生成密钥。在客户端运行 ks-cli gateway use gateway --address 路由器IP:端口，按提示输入密钥。请通过可信的 HTTPS 或 SSH 路由器管理连接复制密钥。"
+
+msgid "Show / hide"
+msgstr "显示 / 隐藏"
+
+msgid "Enable gateway mode and save/apply first."
+msgstr "请先启用网关模式并保存应用。"
+
+msgid "Resolve KSpeeder gateway domains to this router LAN IP and allow explicit client pairing. Use only on a trusted home or office LAN; do not expose gateway or management ports to the public Internet."
+msgstr "通过 dnsmasq 将网关域名解析到本路由器 LAN IP，并允许客户端显式配对。仅用于可信家庭／办公局域网，不建议在公网开启 gateway，请勿将网关端口或管理端口映射到公网。"
+
+msgid "Enable gateway mode and save/apply to generate a key. Run ks-cli gateway use gateway --address ROUTER_IP:PORT and enter this key once. The client remembers the IP and port; changing them requires pairing again. The key authorizes pairing only, not every LAN request."
+msgstr "开启网关模式并保存应用后生成密钥。客户端执行 ks-cli gateway use gateway --address 路由器IP:端口，输入一次相同密钥即可。客户端固定使用该 IP 和端口，变更后需要重新配对。密钥仅用于配对，不对所有局域网请求进行鉴权。"
+
+msgid "Enable gateway mode and save/apply to generate a key. Run ks-cli gateway use gateway --address ROUTER_IP:ADMIN_PORT (default 5003) and enter this key once. The HTTPS port is discovered automatically. Pairing succeeds only when the key and local DNS match this router IP. The key authorizes pairing only, not every LAN request."
+msgstr "开启网关模式并保存应用后生成密钥。客户端执行 ks-cli gateway use gateway --address 路由器IP:管理端口（默认 5003），输入相同密钥；HTTPS 业务端口自动读取。密钥验证及客户端本机 DNS 解析均匹配路由器 IP 后才配对成功。密钥仅用于配对，不对所有局域网请求进行鉴权。"
+
+msgid "Gateway initialization failed. Local acceleration remains available; check the gateway key and DNS settings."
+msgstr "网关初始化失败。本机加速仍可使用，请检查网关密钥和 DNS 设置。"

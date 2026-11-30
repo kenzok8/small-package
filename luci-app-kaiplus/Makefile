@@ -7,10 +7,10 @@
 include $(TOPDIR)/rules.mk
 
 LUCI_TITLE:=KaiPlus
-PKG_VERSION:=1.0.11-r5
+PKG_VERSION:=1.0.11-r8
 PKG_RELEASE:=
-LUCI_DEPENDS:=+kaiplus +luci-compat +luci-lib-taskd +luci-lib-linkeaseauth +linkease-app-entry
-LUCI_EXTRA_DEPENDS:=luci-lib-linkeaseauth (>=1.2.1-r5)
+LUCI_DEPENDS:=+kaiplus +luci-compat +luci-lib-taskd +luci-lib-linkeaseauth +linkease-app-entry +luci-app-mise +jsonfilter
+LUCI_EXTRA_DEPENDS:=luci-lib-linkeaseauth (>=1.2.1-r5), mise-runtime (>=0.1.1-$(if $(CONFIG_USE_APK),r)2)
 LUCI_MINIFY_CSS:=0
 LUCI_MINIFY_JS:=0
 
