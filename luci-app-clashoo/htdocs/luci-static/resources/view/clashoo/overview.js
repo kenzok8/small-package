@@ -625,7 +625,7 @@ return view.extend({
           self._showCoreSwitchHint(_("Smart core not detected; updating the model will not install the core. Download the Smart build from the System page."));
           throw { soft: true };
         }
-        if (r && r.success === false && r.error === 'singbox_core_missing') {
+        if (r && r.success === false && (r.error === 'singbox_core_missing' || r.error === 'singbox_stable_missing' || r.error === 'singbox_alpha_missing')) {
           self._showCoreSwitchHint(_("sing-box core not detected; download sing-box from the System page"));
           throw { soft: true };
         }
