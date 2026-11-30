@@ -1,3 +1,3 @@
-# GitHub release: changeguard-runtime-v0.3.5
-CHANGEGUARD_HASH_x86_64:=6615ba94d3e06c1d5420f9db59d403a0be0edb5e2ff30ee3e752259326a8a983
-CHANGEGUARD_HASH_aarch64:=2e973a7b1f80f77b8cd3b68224f03a80a9f4cd513f2a713c29e7d53caad545c7
+# GitHub release: changeguard-runtime-v0.3.6
+CHANGEGUARD_HASH_x86_64:=e4e9fe5f9cbd321ae1d95686a8aaf7cc5b07a177e6d63a5a4d0b54f2fdacc42a
+CHANGEGUARD_HASH_aarch64:=96bb2103ebb3fa0fa08d2b5ee06151102a5aeed655a266ae6743f9ef1d610411

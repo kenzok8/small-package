@@ -1,2 +1,2 @@
 #!/bin/sh
-exec /usr/libexec/changeguard-package run "$@"
+exec /usr/sbin/changeguard_bin "$@"

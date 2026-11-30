@@ -669,7 +669,7 @@ extract_archive() {
 	[ "$(size_of "$stage/manifest.tsv")" -le 1048576 ] || return 1
 	awk -F '\t' '
 		NR==1 { if (NF!=2 || $1!="format" || $2!="1") exit 1; next }
-		NR==2 { if (NF!=2 || $1!="core_commit" || length($2)!=40 || $2 !~ /^[0-9a-f]+$/) exit 1; next }
+		NR==2 { if (NF!=2 || $1!="core_commit" || ($2!="unknown" && (length($2)!=40 || $2 !~ /^[0-9a-f]+$/))) exit 1; next }
 		NR==3 { if (NF!=2 || $1!="state" || ($2!="present" && $2!="absent")) exit 1; next }
 		$1=="file" {
 			if (NF!=4) exit 1
@@ -684,7 +684,12 @@ extract_archive() {
 		END { if (NR<4 || count<3 || count>512 || total>133169152) exit 1 }
 	' "$stage/manifest.tsv" || return 1
 	manifest_commit=$(sed -n '2s/^core_commit\t//p' "$stage/manifest.tsv")
-	[ -n "$manifest_commit" ] && [ "$manifest_commit" = "$(core_commit)" ] || return 2
+	# A manifest may carry "unknown" when the backing device had no
+	# provenance.json; only enforce the match when both sides are real commits.
+	current_commit=$(core_commit)
+	if [ -n "$manifest_commit" ] && [ "$manifest_commit" != unknown ] && [ -n "$current_commit" ] && [ "$current_commit" != unknown ]; then
+		[ "$manifest_commit" = "$current_commit" ] || return 2
+	fi
 	archive_state=$(sed -n '3s/^state\t//p' "$stage/manifest.tsv")
 	while IFS="$(printf '\t')" read -r kind relpath expected_size expected_sha; do
 		[ "$kind" = file ] || continue
@@ -867,7 +872,12 @@ make_manifest() {
 	state=$2
 	manifest=$3
 	commit=$(core_commit)
-	case "$commit" in [0-9a-f][0-9a-f]*) [ "${#commit}" -eq 40 ] || return 1 ;; *) return 1 ;; esac
+	# Feed builds ship no provenance.json, so core_commit can be empty;
+	# record that instead of failing the whole backup.
+	case "$commit" in
+		[0-9a-f][0-9a-f]*) [ "${#commit}" -eq 40 ] || commit=unknown ;;
+		*) commit=unknown ;;
+	esac
 	{
 		printf 'format\t1\ncore_commit\t%s\nstate\t%s\n' "$commit" "$state"
 		while IFS= read -r relpath; do
