@@ -11,12 +11,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=ssocks
-PKG_VERSION:=0.0.17
+PKG_VERSION:=0.0.18
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/kenzok8/ssocks/tar.gz/$(PKG_VERSION)?
-PKG_HASH:=2249f7b51a3e99b269d4bf5f65124707ea250cc633906ac06384af49b5582057
+PKG_HASH:=5de8ef81c358bc641a5779fccd869d1ed66dea149a9501f452c159f765ea1cd6
 
 PKG_LICENSE:=MIT
 PKG_MAINTAINER:=Tianling Shen <cnsztl@immortalwrt.org>

@@ -15,6 +15,7 @@ const UPDATE_PKG = '/usr/share/luci-app-honk/update-pkg.sh';
 const REFRESH_INDEX = '/usr/share/luci-app-honk/refresh-index.sh';
 const UPDATE_GEO = '/usr/share/luci-app-honk/update-geo.sh';
 const GEO_CRON = '/usr/share/luci-app-honk/geo-cron.sh';
+const SYS_HEALTH = '/usr/share/luci-app-honk/sys-health.sh';
 const PKGS = [ 'honk', 'luci-app-honk' ];
 const PKG_NAMES = { honk: 'Honk', 'luci-app-honk': 'luci-app-honk' };
 
@@ -524,15 +525,123 @@ return view.extend({
 		backupSection.appendChild(E('div', { 'class': 'honk-actions' }, [ exportBtn, importBtn, restoreCfgBtn, resetAdminBtn ]));
 		backupSection.appendChild(backupMessage);
 
-		/* --- System check and repair card --- */
+		/* --- System check and repair card (merged with 6-card System Health) --- */
 		const health = E('section', { 'class': 'honk-card' });
+		const healthGrid = E('div', { 'class': 'honk-health-grid' });
+		const healthMeta = E('span', { 'class': 'honk-note' }, '');
 		const healthMessage = E('p', { 'class': 'honk-status-msg', 'role': 'status' }, '');
+		const healthBody = E('div', { 'id': 'honk-health-body' });
+		const healthFoldKey = 'honk.maintenance.health.open';
+		const healthFold = E('button', {
+			'type': 'button',
+			'class': 'cbi-button honk-btn-subtle',
+			'aria-expanded': 'true',
+			'aria-controls': 'honk-health-body'
+		}, _('Collapse'));
+
+		/* keep open, remember only explicit user toggles */
+		function setHealthOpen(open, remember) {
+			healthFold.setAttribute('aria-expanded', open ? 'true' : 'false');
+			healthFold.textContent = open ? _('Collapse') : _('Expand');
+			healthBody.hidden = !open;
+			if (!remember)
+				return;
+			try { window.localStorage.setItem(healthFoldKey, open ? '1' : '0'); } catch (e) {}
+		}
+
+		healthFold.addEventListener('click', function(ev) {
+			ev.preventDefault();
+			setHealthOpen(healthFold.getAttribute('aria-expanded') !== 'true', true);
+		});
+
+		try {
+			if (window.localStorage.getItem(healthFoldKey) === '0')
+				setHealthOpen(false, false);
+		} catch (e) {}
+
+		function parseKv(text) {
+			const out = {};
+			String(text || '').split('\n').forEach(function(line) {
+				const idx = line.indexOf('=');
+				if (idx > 0)
+					out[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
+			});
+			return out;
+		}
+
+		function renderHealthGrid(info) {
+			while (healthGrid.firstChild) healthGrid.removeChild(healthGrid.firstChild);
+			const d = info || {};
+			const kOk = d.kernel_ok === '1';
+			const btfOk = d.btf_ok === '1';
+			const bpfOk = d.bpffs === '1';
+			const nfqOk = d.nfqueue === '1';
+			const fwdOk = d.ip_forward === '1';
+			const hasConflict = !!(d.conflicts && d.conflicts.length);
+
+			const items = [
+				{
+					label: _('Kernel & channel'),
+					value: d.kernel ? '%s (%s)'.format(d.kernel, d.core_lane === 'linux66' ? _('6.6 compat') : _('6.12 stable')) : '—',
+					state: !d.kernel ? 'neutral' : (kOk ? 'ok' : 'err')
+				},
+				{
+					label: 'BTF',
+					value: !d.kernel ? '—' : (btfOk ? (d.btf_source === 'external' ? _('External BTF') : _('Kernel BTF')) : _('Missing')),
+					state: !d.kernel ? 'neutral' : (btfOk ? 'ok' : 'warn')
+				},
+				{
+					label: 'bpffs',
+					value: !d.kernel ? '—' : (bpfOk ? _('Mounted') : _('Not mounted')),
+					state: !d.kernel ? 'neutral' : (bpfOk ? 'ok' : 'err')
+				},
+				{
+					label: 'NFQUEUE',
+					value: !d.kernel ? '—' : (nfqOk ? _('Available') : _('Missing kmod-nft-queue')),
+					state: !d.kernel ? 'neutral' : (nfqOk ? 'ok' : 'warn')
+				},
+				{
+					label: _('IPv4 forward'),
+					value: !d.kernel ? '—' : (fwdOk ? _('Enabled') : _('Disabled')),
+					state: !d.kernel ? 'neutral' : (fwdOk ? 'ok' : 'warn')
+				},
+				{
+					label: _('Proxy conflicts'),
+					value: !d.kernel ? '—' : (hasConflict ? d.conflicts : _('None')),
+					state: !d.kernel ? 'neutral' : (hasConflict ? 'warn' : 'ok')
+				}
+			];
+
+			items.forEach(function(it) {
+				healthGrid.appendChild(E('div', { 'class': 'honk-health-item is-' + it.state }, [
+					E('div', { 'class': 'honk-health-k' }, [
+						E('span', { 'class': 'honk-health-dot' }),
+						E('span', {}, it.label)
+					]),
+					E('div', { 'class': 'honk-health-v' }, it.value)
+				]));
+			});
+		}
+
+		function refreshHealth() {
+			return fs.exec(SYS_HEALTH).then(function(res) {
+				renderHealthGrid(parseKv(res && res.stdout));
+			}).catch(function() {
+				renderHealthGrid({});
+			});
+		}
+
 		const check = E('button', { 'class': 'cbi-button cbi-button-action' }, _('Run system check'));
 		check.addEventListener('click', function(ev) {
 			ev.preventDefault();
+			setHealthOpen(true, false);
 			check.disabled = true;
 			healthMessage.textContent = _('Checking…');
-			honk.check().then(function(result) {
+			Promise.all([
+				refreshHealth(),
+				honk.check()
+			]).then(function(results) {
+				const result = results[1];
 				if (result && result.ok === true) {
 					healthMessage.textContent = _('System check passed.');
 				}
@@ -542,7 +651,7 @@ return view.extend({
 				else {
 					healthMessage.textContent = _('The backend did not confirm the check.');
 				}
-			}).catch(function(error) {
+			}).catch(function() {
 				healthMessage.textContent = _('System check failed.');
 			}).finally(function() { check.disabled = false; });
 		});
@@ -551,6 +660,7 @@ return view.extend({
 		writeControls.push(repair);
 		repair.addEventListener('click', function(ev) {
 			ev.preventDefault();
+			setHealthOpen(true, false);
 			repair.disabled = true;
 			repairMessage.textContent = _('Validating…');
 			honk.repair().then(honk.ensureOk).then(function(result) {
@@ -561,12 +671,20 @@ return view.extend({
 				repairMessage.textContent = honk.errorMessage(error, _('Configuration check failed.'));
 			}).finally(function() { repair.disabled = recoveryRequired; });
 		});
-		health.appendChild(E('h3', { 'class': 'honk-card-title' }, _('System check and configuration validation')));
-		health.appendChild(E('p', { 'class': 'honk-note' }, _('Checks Honk system components and reports detected issues.')));
-		health.appendChild(E('div', { 'class': 'honk-actions' }, [ check, repair ]));
-		health.appendChild(healthMessage);
-		health.appendChild(repairMessage);
-		health.appendChild(E('p', { 'class': 'honk-note' }, _('Validates the configuration and reports the result. No files are rewritten.')));
+		health.appendChild(E('div', { 'class': 'honk-card-head' }, [
+			E('div', {}, [
+				E('h3', { 'class': 'honk-card-title' }, _('System check and configuration validation')),
+				healthMeta
+			]),
+			E('div', { 'class': 'honk-actions' }, [ check, repair, healthFold ])
+		]));
+		healthBody.appendChild(healthGrid);
+		healthBody.appendChild(healthMessage);
+		healthBody.appendChild(repairMessage);
+		healthBody.appendChild(E('p', { 'class': 'honk-note' }, _('Checks Honk system components and validates configuration without rewriting files.')));
+		health.appendChild(healthBody);
+		renderHealthGrid({});
+		refreshHealth();
 
 		page.appendChild(E('div', { 'class': 'honk-header' }, [
 			E('img', { 'class': 'honk-header-logo', 'src': L.resource('view/honk/logo.png'), 'alt': '' }),
@@ -592,6 +710,12 @@ return view.extend({
 		poll.add(refreshPkgs, 15);
 
 		honk.status().then(function(result) {
+			if (result && (result.core_version || result.doona_version)) {
+				const parts = [];
+				if (result.core_version) parts.push(_('Core version') + ' ' + result.core_version);
+				if (result.doona_version) parts.push(_('Doona version') + ' ' + result.doona_version);
+				healthMeta.textContent = parts.join(' · ');
+			}
 			const errors = Array.isArray(result && result.errors) ? result.errors : [];
 			const recoveryToken = errors.indexOf('update_recovery_required') >= 0 ? 'update_recovery_required' :
 				errors.indexOf('maintenance_recovery_required') >= 0 ? 'maintenance_recovery_required' : null;

@@ -1204,3 +1204,444 @@ html[data-darkmode="true"] .honk-page .honk-log-output {
 		max-height: 60vh;
 	}
 }
+
+
+/* ---------- Status card polish & connectivity probe strip ---------- */
+
+.honk-page .honk-status-head-left {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+
+.honk-page .honk-status-head-left .honk-card-title {
+	margin: 0;
+}
+
+.honk-page .honk-btn-primary {
+	background: var(--hk-accent, #0a84ff) !important;
+	border-color: var(--hk-accent, #0a84ff) !important;
+	color: #fff !important;
+	font-weight: 600 !important;
+}
+
+.honk-page .honk-btn-primary:hover:not(:disabled) {
+	filter: brightness(1.08);
+}
+
+.honk-page .honk-btn-stop {
+	background: rgba(255, 69, 58, 0.12) !important;
+	border-color: rgba(255, 69, 58, 0.42) !important;
+	color: #ff6961 !important;
+	font-weight: 600 !important;
+}
+
+.honk-page .honk-btn-stop:hover:not(:disabled) {
+	background: rgba(255, 69, 58, 0.2) !important;
+}
+
+.honk-page .honk-btn-ext,
+.honk-page .honk-btn-subtle {
+	background: rgba(128, 128, 128, 0.08) !important;
+	border-color: rgba(128, 128, 128, 0.24) !important;
+	color: inherit !important;
+}
+
+.honk-page .honk-btn-ext:hover:not(:disabled),
+.honk-page .honk-btn-subtle:hover:not(:disabled) {
+	background: rgba(128, 128, 128, 0.16) !important;
+	border-color: rgba(128, 128, 128, 0.38) !important;
+}
+
+.honk-page .honk-ext-arrow {
+	font-size: 11px;
+	opacity: 0.65;
+}
+
+.honk-page .honk-probe-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 10px;
+	margin-top: 14px;
+	padding-top: 14px;
+	border-top: 1px dashed rgba(128, 128, 128, 0.2);
+}
+
+.honk-page .honk-probe-card {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 9px 14px;
+	border-radius: 10px;
+	border: 1px solid rgba(128, 128, 128, 0.18);
+	background: rgba(128, 128, 128, 0.04);
+	font-size: 13px;
+	min-width: 0;
+}
+
+.honk-page .honk-probe-card.is-ok {
+	border-color: rgba(48, 209, 88, 0.34);
+	background: rgba(48, 209, 88, 0.05);
+}
+
+.honk-page .honk-probe-card.is-err {
+	border-color: rgba(255, 69, 58, 0.34);
+	background: rgba(255, 69, 58, 0.05);
+}
+
+.honk-page .honk-probe-icon {
+	width: 18px;
+	height: 18px;
+	flex: 0 0 18px;
+	display: block;
+}
+
+.honk-page .honk-probe-name {
+	flex: 1 1 auto;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-weight: 500;
+}
+
+.honk-page .honk-probe-val {
+	flex: 0 0 auto;
+	font-size: 12px;
+	font-weight: 600;
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+	font-variant-numeric: tabular-nums;
+}
+
+.honk-page .honk-tone-green { color: #30d158; }
+.honk-page .honk-tone-warn { color: #ff9f0a; }
+.honk-page .honk-tone-red { color: #ff6961; }
+.honk-page .honk-tone-udp { color: var(--hk-accent, #0a84ff); }
+.honk-page .honk-tone-pending { opacity: 0.6; }
+
+.honk-page .honk-signal {
+	display: inline-flex;
+	align-items: flex-end;
+	gap: 2px;
+	flex: 0 0 auto;
+	height: 14px;
+}
+
+.honk-page .honk-signal i {
+	display: block;
+	width: 3.5px;
+	border-radius: 2px;
+	background: rgba(128, 128, 128, 0.24);
+}
+
+.honk-page .honk-signal i:nth-child(1) { height: 5px; }
+.honk-page .honk-signal i:nth-child(2) { height: 8px; }
+.honk-page .honk-signal i:nth-child(3) { height: 11px; }
+.honk-page .honk-signal i:nth-child(4) { height: 14px; }
+
+.honk-page .honk-signal-green i.active { background: #30d158; }
+.honk-page .honk-signal-warn i.active { background: #ff9f0a; }
+.honk-page .honk-signal-red i.active { background: #ff6961; }
+.honk-page .honk-signal-offline { opacity: 0.78; }
+
+/* ---------- Configuration hero 4-card overview & speedtest drawer ---------- */
+
+.honk-page .honk-hero-top {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 12px;
+	flex-wrap: wrap;
+	margin-bottom: 14px;
+}
+
+.honk-page .honk-hero-top .honk-hero-points {
+	margin: 4px 0 0;
+}
+
+.honk-page .honk-hero-top .honk-hero-details {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.honk-page .honk-ov-grid {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 10px;
+}
+
+.honk-page .honk-ov-item {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 4px;
+	width: 100% !important;
+	height: auto !important;
+	min-height: 0 !important;
+	padding: 12px 14px !important;
+	margin: 0 !important;
+	border: 1px solid rgba(128, 128, 128, 0.18) !important;
+	border-radius: 10px !important;
+	background: rgba(128, 128, 128, 0.04) !important;
+	color: inherit !important;
+	text-align: left;
+	box-shadow: none !important;
+	cursor: pointer;
+	transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.honk-page .honk-ov-item:hover {
+	border-color: rgba(10, 132, 255, 0.45) !important;
+	background: rgba(10, 132, 255, 0.06) !important;
+}
+
+.honk-page .honk-ov-label {
+	font-size: 11.5px;
+	font-weight: 500;
+	opacity: 0.6;
+	line-height: 1.3;
+}
+
+.honk-page .honk-ov-val {
+	font-size: 18px;
+	font-weight: 700;
+	line-height: 1.25;
+	letter-spacing: -0.3px;
+	font-variant-numeric: tabular-nums;
+}
+
+.honk-page .honk-ov-sub {
+	font-size: 11.5px;
+	opacity: 0.56;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	max-width: 100%;
+	line-height: 1.3;
+}
+
+.honk-page .honk-speed-drawer {
+	margin-top: 12px;
+	padding-top: 12px;
+	border-top: 1px dashed rgba(128, 128, 128, 0.2);
+}
+
+.honk-page .honk-speed-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	flex-wrap: wrap;
+	margin-bottom: 10px;
+}
+
+.honk-page .honk-speed-title-wrap {
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+	font-size: 13px;
+}
+
+.honk-page .honk-speed-filters {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	margin-bottom: 8px;
+}
+
+.honk-page .honk-pill-btn {
+	display: inline-flex !important;
+	align-items: center !important;
+	height: 26px !important;
+	min-height: 26px !important;
+	padding: 0 10px !important;
+	border-radius: 999px !important;
+	border: 1px solid rgba(128, 128, 128, 0.26) !important;
+	background: transparent !important;
+	color: inherit !important;
+	font-size: 11.5px !important;
+	line-height: 1 !important;
+	cursor: pointer;
+	box-shadow: none !important;
+}
+
+.honk-page .honk-pill-btn.is-active {
+	border-color: var(--hk-accent, #0a84ff) !important;
+	background: rgba(10, 132, 255, 0.16) !important;
+	color: var(--hk-accent, #0a84ff) !important;
+	font-weight: 600;
+}
+
+.honk-page .honk-speed-search {
+	margin-left: auto;
+	min-width: 140px;
+	max-width: 210px;
+	height: 26px !important;
+	min-height: 26px !important;
+	padding: 2px 9px !important;
+	border: 1px solid rgba(128, 128, 128, 0.26) !important;
+	border-radius: 6px !important;
+	background: transparent !important;
+	color: inherit !important;
+	font-size: 12px !important;
+}
+
+.honk-page .honk-speed-list {
+	max-height: 280px;
+	overflow: auto;
+	border: 1px solid rgba(128, 128, 128, 0.16);
+	border-radius: 10px;
+}
+
+.honk-page .honk-speed-empty {
+	padding: 18px 12px;
+	text-align: center;
+	font-size: 12px;
+	opacity: 0.6;
+}
+
+.honk-page .honk-speed-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 7px 12px;
+	border-bottom: 1px solid rgba(128, 128, 128, 0.1);
+	font-size: 12.5px;
+}
+
+.honk-page .honk-speed-row:last-child {
+	border-bottom: 0;
+}
+
+.honk-page .honk-reg-tag {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 28px;
+	padding: 1px 6px;
+	border-radius: 5px;
+	font-size: 10.5px;
+	font-weight: 600;
+	background: rgba(10, 132, 255, 0.14);
+	color: var(--hk-accent, #0a84ff);
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.honk-page .honk-reg-empty {
+	display: inline-block;
+	width: 28px;
+	flex: 0 0 28px;
+}
+
+.honk-page .honk-speed-name {
+	flex: 1 1 auto;
+	min-width: 0;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-weight: 500;
+}
+
+.honk-page .honk-speed-meta {
+	flex: 0 0 auto;
+	font-size: 11px;
+	opacity: 0.54;
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.honk-page .honk-speed-lat {
+	flex: 0 0 auto;
+	min-width: 54px;
+	text-align: right;
+	font-size: 12px;
+	font-weight: 600;
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+	font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Maintenance 6-card calm System Health grid ---------- */
+
+.honk-page .honk-health-grid {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 10px;
+	margin: 12px 0;
+}
+
+.honk-page .honk-health-item {
+	padding: 10px 13px;
+	border-radius: 10px;
+	border: 1px solid rgba(128, 128, 128, 0.18);
+	background: rgba(128, 128, 128, 0.035);
+}
+
+/* Quiet neutral when healthy; only highlight warnings/errors. */
+.honk-page .honk-health-item.is-warn {
+	border-color: rgba(255, 159, 10, 0.42);
+	background: rgba(255, 159, 10, 0.05);
+}
+
+.honk-page .honk-health-item.is-err {
+	border-color: rgba(255, 69, 58, 0.42);
+	background: rgba(255, 69, 58, 0.05);
+}
+
+.honk-page .honk-health-k {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 11.5px;
+	opacity: 0.62;
+}
+
+.honk-page .honk-health-dot {
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: rgba(128, 128, 128, 0.45);
+	flex: 0 0 6px;
+}
+
+.honk-page .honk-health-item.is-ok .honk-health-dot {
+	background: #30d158;
+}
+
+.honk-page .honk-health-item.is-warn .honk-health-dot {
+	background: #ff9f0a;
+}
+
+.honk-page .honk-health-item.is-err .honk-health-dot {
+	background: #ff453a;
+}
+
+.honk-page .honk-health-v {
+	margin-top: 4px;
+	font-size: 13px;
+	font-weight: 600;
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+@media (max-width: 640px) {
+	.honk-page .honk-ov-grid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 8px;
+	}
+
+	.honk-page .honk-health-grid,
+	.honk-page .honk-probe-grid {
+		grid-template-columns: 1fr;
+	}
+
+	.honk-page .honk-speed-search {
+		margin-left: 0;
+		width: 100%;
+		max-width: none;
+	}
+
+	.honk-page .honk-speed-meta {
+		display: none;
+	}
+}

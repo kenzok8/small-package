@@ -127,6 +127,7 @@ msgid "apk/opkg has no record of this Carbon install (for example, it was copied
 msgstr "apk/opkg không có bản ghi về lần cài Carbon này (ví dụ do carbon-install.sh cũ sao chép tệp). Hãy chạy carbon-install.sh mới nhất một lần, hoặc cài gói APK/IPK, để bật cập nhật trực tuyến."
 
 #: htdocs/luci-static/carbon/carbon.js
+#: htdocs/luci-static/resources/view/system/carbon-update.js
 msgid "Appearance"
 msgstr "Giao diện"
 
@@ -180,10 +181,6 @@ msgstr "Kiểm tra bản Carbon ổn định mới nhất."
 #: htdocs/luci-static/resources/view/system/carbon-update.js
 msgid "Checking for updates…"
 msgstr "Đang kiểm tra cập nhật…"
-
-#: htdocs/luci-static/resources/view/system/carbon-update.js
-msgid "Choose a valid traffic source."
-msgstr "Hãy chọn nguồn dữ liệu lưu lượng hợp lệ."
 
 #: htdocs/luci-static/resources/view/system/carbon-update.js
 msgid "Choose which pages appear in the Simple sidebar and arrange their order. Saved on this router across devices and firmware upgrades."
@@ -258,6 +255,7 @@ msgid "Current logo"
 msgstr "Logo hiện tại"
 
 #: htdocs/luci-static/carbon/carbon.js
+#: htdocs/luci-static/resources/view/system/carbon-update.js
 msgid "Customize"
 msgstr "Tùy chỉnh"
 
@@ -307,7 +305,6 @@ msgid "Details"
 msgstr "Chi tiết"
 
 #: htdocs/luci-static/carbon/carbon.js
-#: htdocs/luci-static/resources/view/system/carbon-update.js
 msgid "Device speeds"
 msgstr "Tốc độ thiết bị"
 
@@ -456,6 +453,10 @@ msgstr "Internet và mạng"
 msgid "Invalid dashboard layout."
 msgstr "Bố cục bảng điều khiển không hợp lệ."
 
+#: htdocs/luci-static/resources/view/system/carbon-update.js
+msgid "Invalid homepage setting."
+msgstr "Cài đặt trang chủ không hợp lệ."
+
 #: htdocs/luci-static/carbon/carbon.js
 #: htdocs/luci-static/resources/view/system/carbon-update.js
 msgid "Invalid simple menu configuration."
@@ -541,10 +542,6 @@ msgstr "Bộ nhớ"
 msgid "Menu"
 msgstr "Menu"
 
-#: htdocs/luci-static/resources/view/system/carbon-update.js
-msgid "Mirror prefix"
-msgstr "Tiền tố máy chủ gương"
-
 #: htdocs/luci-static/carbon/carbon.js
 msgid "Move down"
 msgstr "Chuyển xuống"
@@ -573,14 +570,6 @@ msgstr "Thiết bị mạng"
 #: htdocs/luci-static/carbon/topology.js
 msgid "Network topology"
 msgstr "Sơ đồ mạng"
-
-#: htdocs/luci-static/resources/view/system/carbon-update.js
-msgid "nftables requires existing counters named carbon_down_MAC and carbon_up_MAC in the inet carbon_acct table. Replace MAC with 12 lowercase hexadecimal digits, without separators."
-msgstr "nftables yêu cầu có sẵn các bộ đếm mang tên carbon_down_MAC và carbon_up_MAC trong bảng inet carbon_acct. Thay MAC bằng 12 chữ số thập lục phân viết thường, không có dấu phân cách."
-
-#: htdocs/luci-static/resources/view/system/carbon-update.js
-msgid "nlbwmon (default)"
-msgstr "nlbwmon (mặc định)"
 
 #: htdocs/luci-static/carbon/carbon.js
 msgid "No configured pages are currently installed."
@@ -647,6 +636,10 @@ msgstr "trên tối đa %s"
 msgid "Off"
 msgstr "Tắt"
 
+#: htdocs/luci-static/resources/view/system/carbon-update.js
+msgid "Off keeps the firmware homepage. On opens the overview with Carbon. The logo always opens the Carbon overview."
+msgstr "Tắt để giữ trang chủ của firmware. Bật để mở trang tổng quan có Carbon. Logo luôn mở trang tổng quan Carbon."
+
 #: htdocs/luci-static/carbon/carbon.js
 #: htdocs/luci-static/carbon/topology.js
 msgid "Offline"
@@ -682,10 +675,6 @@ msgstr "Mật khẩu"
 #: htdocs/luci-static/resources/view/system/carbon-update.js
 msgid "Permission denied. Log out and log in again once after updating Carbon, then retry."
 msgstr "Không có quyền. Sau khi cập nhật Carbon, hãy đăng xuất và đăng nhập lại một lần rồi thử lại."
-
-#: htdocs/luci-static/resources/view/system/carbon-update.js
-msgid "Personalise the logo and update the theme without changing your router configuration."
-msgstr "Tùy chỉnh logo và cập nhật giao diện mà không thay đổi cấu hình router."
 
 #: htdocs/luci-static/carbon/carbon.js
 msgid "Phone"
@@ -761,6 +750,10 @@ msgstr "Tổng quan router"
 #: htdocs/luci-static/resources/view/system/carbon-update.js
 msgid "Save"
 msgstr "Lưu"
+
+#: htdocs/luci-static/resources/view/system/carbon-update.js
+msgid "Saved."
+msgstr "Đã lưu."
 
 #: htdocs/luci-static/resources/view/system/carbon-update.js
 msgid "Saved. Downloads try the mirror first, then GitHub."
@@ -900,14 +893,6 @@ msgstr "Tệp SVG này chứa script, trình xử lý sự kiện, liên kết h
 msgid "Traffic interface"
 msgstr "Giao tiếp mạng cho lưu lượng"
 
-#: htdocs/luci-static/resources/view/system/carbon-update.js
-msgid "Traffic source"
-msgstr "Nguồn dữ liệu lưu lượng"
-
-#: htdocs/luci-static/resources/view/system/carbon-update.js
-msgid "Traffic source saved."
-msgstr "Đã lưu nguồn dữ liệu lưu lượng."
-
 #: htdocs/luci-static/carbon/carbon.js
 msgid "TV"
 msgstr "TV"
@@ -970,6 +955,10 @@ msgstr "Gateway cấp trên"
 #: htdocs/luci-static/carbon/topology.js
 msgid "Uptime"
 msgstr "Thời gian hoạt động"
+
+#: htdocs/luci-static/resources/view/system/carbon-update.js
+msgid "Use Carbon as the homepage"
+msgstr "Dùng Carbon làm trang chủ"
 
 #: htdocs/luci-static/carbon/carbon.js
 msgid "Used"

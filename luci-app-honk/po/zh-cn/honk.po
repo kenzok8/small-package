@@ -180,6 +180,9 @@ msgstr "Clash API 密钥"
 msgid "Clear the Honk administrator account so the first-setup page opens again? Subscriptions, nodes and routing are kept. Honk will be stopped."
 msgstr "清掉 Honk 管理员账号、让首次设置页面重新出现？订阅、节点与路由都会保留；Honk 会被停止。"
 
+msgid "Collapse"
+msgstr "收起"
+
 msgid "Complete initial setup before enabling Honk."
 msgstr "请先完成首次设置，再启用 Honk。"
 
@@ -371,6 +374,9 @@ msgstr "请输入用户名和密码。"
 
 msgid "Errors only"
 msgstr "仅错误"
+
+msgid "Expand"
+msgstr "展开"
 
 msgid "Export"
 msgstr "导出"
@@ -1770,3 +1776,150 @@ msgstr "订阅名称，例如 MyAirport"
 
 msgid "Subscription name is required."
 msgstr "请输入订阅名称。"
+
+msgid "%d / %d"
+msgstr "%d / %d"
+
+msgid "%d · %d"
+msgstr "%d 组 · %d 条"
+
+msgid "6.12 stable"
+msgstr "6.12 正式版"
+
+msgid "6.6 compat"
+msgstr "6.6 实验版"
+
+msgid "Add below"
+msgstr "下方添加"
+
+msgid "All"
+msgstr "全部"
+
+msgid "Available"
+msgstr "可用"
+
+msgid "ByteDance"
+msgstr "字节跳动"
+
+msgid "Checks Honk system components and validates configuration without rewriting files."
+msgstr "检查 Honk 系统组件并校验配置，不改写文件。"
+
+msgid "Click to test"
+msgstr "点击测速"
+
+msgid "Concurrent TCP speedtest"
+msgstr "并发握手测速"
+
+msgid "Connectivity check"
+msgstr "连通性检测"
+
+msgid "Connectivity check failed"
+msgstr "连通性检测失败"
+
+msgid "Enabled"
+msgstr "已启用"
+
+msgid "External BTF"
+msgstr "外部 BTF"
+
+msgid "Fastest %dms"
+msgstr "最快 %dms"
+
+msgid "Filtered %d info"
+msgstr "已过滤 %d 条信息节点"
+
+msgid "Groups & rules"
+msgstr "分组与规则"
+
+msgid "Hide"
+msgstr "收起"
+
+msgid "IPv4 forward"
+msgstr "IPv4 转发"
+
+msgid "In config.dae"
+msgstr "已写入配置"
+
+msgid "Kernel & channel"
+msgstr "内核与通道"
+
+msgid "Kernel BTF"
+msgstr "内核 BTF"
+
+msgid "Latency"
+msgstr "延迟"
+
+msgid "Manual entries"
+msgstr "手动单节点"
+
+msgid "Missing"
+msgstr "缺失"
+
+msgid "Missing kmod-nft-queue"
+msgstr "缺少 kmod-nft-queue"
+
+msgid "Mounted"
+msgstr "已挂载"
+
+msgid "No enabled nodes found."
+msgstr "未找到已启用的节点。"
+
+msgid "No matching nodes."
+msgstr "没有匹配的节点。"
+
+msgid "Node latency test"
+msgstr "节点并发测速"
+
+msgid "Nodes"
+msgstr "节点"
+
+msgid "None"
+msgstr "无"
+
+msgid "Not mounted"
+msgstr "未挂载"
+
+msgid "Other"
+msgstr "其他"
+
+msgid "Paste links below"
+msgstr "下方粘贴导入"
+
+msgid "Probing TCP latency concurrently…"
+msgstr "正在并发握手测速……"
+
+msgid "Proxy conflicts"
+msgstr "冲突代理"
+
+msgid "Reachable %d / %d"
+msgstr "可达 %d / %d"
+
+msgid "Reachable only"
+msgstr "仅看可达"
+
+msgid "Reset"
+msgstr "重置"
+
+msgid "Retest"
+msgstr "重测"
+
+msgid "Search node…"
+msgstr "搜索节点……"
+
+msgid "Speedtest failed"
+msgstr "测速失败"
+
+msgid "Subscriptions"
+msgstr "订阅"
+
+msgid "Testing all nodes…"
+msgstr "正在测速全部节点……"
+
+msgid "Testing…"
+msgstr "检测中……"
+
+msgid "manual"
+msgstr "手动"
+
+msgid "timeout"
+msgstr "超时"

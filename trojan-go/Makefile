@@ -5,12 +5,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=trojan-go
-PKG_VERSION:=0.10.14
+PKG_VERSION:=0.10.15
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/kenzok8/trojan-go/tar.gz/v$(PKG_VERSION)?
-PKG_HASH:=bde073c23c67f7a0f5b896e4a86d42aa9f775f01e6fba5adce96b8dc9d245b09
+PKG_HASH:=8725754e631e985e8788a48bc93b7be9990b804bffbbd69bf146c77c40f716b2
 
 PKG_LICENSE:=GPL-3.0-only
 PKG_LICENSE_FILES:=LICENSE

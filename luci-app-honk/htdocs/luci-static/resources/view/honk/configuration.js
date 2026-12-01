@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 'use strict';
+'require fs';
 'require rpc';
 'require view';
 'require view.honk.rpc as honk';
@@ -9,6 +10,40 @@
 
 const DAE_LIMIT = 2 * 1024 * 1024;
 const PASTE_LIMIT = 2 * 1024 * 1024;
+const SPEED_BIN = '/usr/share/luci-app-honk/node-speedtest.uc';
+
+function summarizeConfig(raw) {
+	const text = String(raw || '');
+	const block = function(name) {
+		const m = text.match(new RegExp('^\\s*' + name + '\\s*\\{([\\s\\S]*?)\\n\\}', 'm'));
+		return m ? m[1] : '';
+	};
+	let subs = 0;
+	let nodes = 0;
+	let rules = 0;
+	const groups = [];
+	block('subscription').split('\n').forEach(function(line) {
+		const t = line.replace(/#.*$/, '').trim();
+		if (t && /(https?|file):\/\//i.test(t))
+			subs++;
+	});
+	block('node').split('\n').forEach(function(line) {
+		const t = line.replace(/#.*$/, '').trim();
+		if (t && /:\/\//.test(t))
+			nodes++;
+	});
+	const grpText = block('group');
+	const grpRe = /^\s+([A-Za-z0-9_-]+)\s*\{/gm;
+	let gm;
+	while ((gm = grpRe.exec(grpText)) !== null)
+		groups.push(gm[1]);
+	block('routing').split('\n').forEach(function(line) {
+		const t = line.replace(/#.*$/, '').trim();
+		if (t && t.indexOf('->') > 0)
+			rules++;
+	});
+	return { subs: subs, nodes: nodes, groups: groups, rules: rules };
+}
 
 function utf8Length(value) {
 	return new TextEncoder().encode(value).length;
@@ -118,19 +153,206 @@ return view.extend({
 
 		const draftNote = E('div', { 'class': 'honk-note honk-draft-note' });
 		draftNote.hidden = true;
+		const ovGrid = E('div', { 'class': 'honk-ov-grid' });
+		const speedState = { running: false, data: null, region: '', onlyOk: false, query: '' };
+		let cfgSummary = { subs: 0, nodes: 0, groups: [], rules: 0 };
+		let speedSummary = null;
+		let selectTabRef = function() {};
+
+		const speedMetaEl = E('span', { 'class': 'honk-note' }, '');
+		const speedRetestBtn = E('button', { 'type': 'button', 'class': 'cbi-button honk-btn-subtle' }, _('Retest'));
+		const speedHideBtn = E('button', { 'type': 'button', 'class': 'cbi-button honk-btn-subtle' }, _('Hide'));
+		const speedFiltersEl = E('div', { 'class': 'honk-speed-filters' });
+		const speedListEl = E('div', { 'class': 'honk-speed-list' });
+		const speedDrawer = E('div', { 'class': 'honk-speed-drawer', 'hidden': 'hidden' }, [
+			E('div', { 'class': 'honk-speed-head' }, [
+				E('div', { 'class': 'honk-speed-title-wrap' }, [
+					E('strong', {}, _('Node latency test')),
+					speedMetaEl
+				]),
+				E('div', { 'class': 'honk-actions' }, [ speedRetestBtn, speedHideBtn ])
+			]),
+			speedFiltersEl,
+			speedListEl
+		]);
+
+		function renderSpeedList() {
+			while (speedListEl.firstChild) speedListEl.removeChild(speedListEl.firstChild);
+			const d = speedState.data;
+			if (!d || !Array.isArray(d.nodes) || !d.nodes.length) {
+				speedListEl.appendChild(E('div', { 'class': 'honk-speed-empty' }, _('No enabled nodes found.')));
+				return;
+			}
+			const q = speedState.query.trim().toLowerCase();
+			const filtered = d.nodes.filter(function(n) {
+				if (speedState.region && (n.region || 'OTHER') !== speedState.region) return false;
+				if (speedState.onlyOk && !n.ok) return false;
+				if (q && (n.name + ' ' + n.proto + ' ' + n.source).toLowerCase().indexOf(q) < 0) return false;
+				return true;
+			});
+			if (!filtered.length) {
+				speedListEl.appendChild(E('div', { 'class': 'honk-speed-empty' }, _('No matching nodes.')));
+				return;
+			}
+			filtered.forEach(function(n) {
+				let cls = 'honk-tone-red';
+				let txt = _('timeout');
+				if (n.ok) {
+					txt = n.ms + 'ms';
+					cls = n.ms <= 150 ? 'honk-tone-green' : (n.ms <= 350 ? 'honk-tone-warn' : 'honk-tone-red');
+				} else if (n.udp_only) {
+					txt = 'UDP';
+					cls = 'honk-tone-udp';
+				}
+				speedListEl.appendChild(E('div', { 'class': 'honk-speed-row' }, [
+					n.region ? E('span', { 'class': 'honk-reg-tag' }, n.region) : E('span', { 'class': 'honk-reg-empty' }),
+					E('span', { 'class': 'honk-speed-name', 'title': n.name }, n.name),
+					E('span', { 'class': 'honk-speed-meta' }, (n.source === 'manual' ? _('manual') : n.source) + ' · ' + n.proto),
+					E('span', { 'class': 'honk-speed-lat ' + cls }, txt)
+				]));
+			});
+		}
+
+		function renderSpeedFilters() {
+			while (speedFiltersEl.firstChild) speedFiltersEl.removeChild(speedFiltersEl.firstChild);
+			const d = speedState.data;
+			if (!d || !Array.isArray(d.nodes) || !d.nodes.length) return;
+			const regs = [];
+			const seen = {};
+			d.nodes.forEach(function(n) {
+				const r = n.region || 'OTHER';
+				if (!seen[r]) { seen[r] = true; regs.push(r); }
+			});
+			const addPill = function(code, label) {
+				const b = E('button', {
+					'type': 'button',
+					'class': 'honk-pill-btn' + (speedState.region === code ? ' is-active' : '')
+				}, label);
+				b.addEventListener('click', function(ev) {
+					ev.preventDefault();
+					speedState.region = code;
+					renderSpeedFilters();
+					renderSpeedList();
+				});
+				speedFiltersEl.appendChild(b);
+			};
+			addPill('', _('All'));
+			regs.forEach(function(r) { addPill(r, r === 'OTHER' ? _('Other') : r); });
+			const okBtn = E('button', {
+				'type': 'button',
+				'class': 'honk-pill-btn' + (speedState.onlyOk ? ' is-active' : '')
+			}, _('Reachable only'));
+			okBtn.addEventListener('click', function(ev) {
+				ev.preventDefault();
+				speedState.onlyOk = !speedState.onlyOk;
+				okBtn.classList.toggle('is-active', speedState.onlyOk);
+				renderSpeedList();
+			});
+			speedFiltersEl.appendChild(okBtn);
+			const search = E('input', {
+				'class': 'honk-speed-search',
+				'placeholder': _('Search node…'),
+				'value': speedState.query
+			});
+			search.addEventListener('input', function() {
+				speedState.query = search.value || '';
+				renderSpeedList();
+			});
+			speedFiltersEl.appendChild(search);
+		}
+
+		function renderOverviewGrid() {
+			while (ovGrid.firstChild) ovGrid.removeChild(ovGrid.firstChild);
+			const makeTile = function(label, val, sub, onClick) {
+				const btn = E('button', { 'type': 'button', 'class': 'honk-ov-item' }, [
+					E('span', { 'class': 'honk-ov-label' }, label),
+					E('span', { 'class': 'honk-ov-val' }, val),
+					E('span', { 'class': 'honk-ov-sub' }, sub)
+				]);
+				btn.addEventListener('click', function(ev) { ev.preventDefault(); onClick(); });
+				return btn;
+			};
+			ovGrid.appendChild(makeTile(
+				_('Subscriptions'),
+				String(cfgSummary.subs),
+				cfgSummary.subs ? _('In config.dae') : _('Add below'),
+				function() { selectTabRef('sub'); }
+			));
+			ovGrid.appendChild(makeTile(
+				_('Nodes'),
+				String(cfgSummary.nodes),
+				cfgSummary.nodes ? _('Manual entries') : _('Paste links below'),
+				function() { selectTabRef('nodes'); }
+			));
+			ovGrid.appendChild(makeTile(
+				_('Groups & rules'),
+				_('%d · %d').format(cfgSummary.groups.length, cfgSummary.rules),
+				cfgSummary.groups.slice(0, 3).join(' · ') || 'proxy',
+				function() { selectTabRef('edit'); }
+			));
+			ovGrid.appendChild(makeTile(
+				_('Latency'),
+				speedSummary ? _('%d / %d').format(speedSummary.ok, speedSummary.total) : _('Click to test'),
+				speedSummary && speedSummary.fastest ? _('Fastest %dms').format(speedSummary.fastest) : _('Concurrent TCP speedtest'),
+				runSpeedtest
+			));
+		}
+
+		function runSpeedtest() {
+			if (speedState.running) return;
+			speedState.running = true;
+			speedDrawer.hidden = false;
+			speedRetestBtn.disabled = true;
+			speedMetaEl.textContent = _('Testing all nodes…');
+			while (speedFiltersEl.firstChild) speedFiltersEl.removeChild(speedFiltersEl.firstChild);
+			while (speedListEl.firstChild) speedListEl.removeChild(speedListEl.firstChild);
+			speedListEl.appendChild(E('div', { 'class': 'honk-speed-empty' }, _('Probing TCP latency concurrently…')));
+			fs.exec(SPEED_BIN).then(function(res) {
+				if (!res || res.code !== 0 || !res.stdout)
+					throw new Error((res && res.stderr) || _('Speedtest failed'));
+				const d = JSON.parse(res.stdout);
+				speedState.data = d;
+				speedState.region = '';
+				const fastest = (d.nodes || []).find(function(n) { return n.ok; });
+				speedSummary = { ok: d.ok || 0, total: d.total || 0, fastest: fastest ? fastest.ms : null };
+				const parts = [ _('Reachable %d / %d').format(d.ok || 0, d.total || 0) ];
+				if (d.udp_only) parts.push('UDP ' + d.udp_only);
+				if (d.skipped_info) parts.push(_('Filtered %d info').format(d.skipped_info));
+				speedMetaEl.textContent = parts.join(' · ');
+				renderSpeedFilters();
+				renderSpeedList();
+				renderOverviewGrid();
+			}).catch(function(err) {
+				speedMetaEl.textContent = (err && err.message) || _('Speedtest failed');
+				while (speedListEl.firstChild) speedListEl.removeChild(speedListEl.firstChild);
+				speedListEl.appendChild(E('div', { 'class': 'honk-speed-empty' }, speedMetaEl.textContent));
+			}).finally(function() {
+				speedState.running = false;
+				speedRetestBtn.disabled = false;
+			});
+		}
+		speedRetestBtn.addEventListener('click', function(ev) { ev.preventDefault(); runSpeedtest(); });
+		speedHideBtn.addEventListener('click', function(ev) { ev.preventDefault(); speedDrawer.hidden = true; });
+		renderOverviewGrid();
+
 		page.appendChild(E('section', { 'class': 'honk-card honk-config-hero' }, [
-			E('p', { 'class': 'honk-hero-eyebrow' }, _('Configuration management')),
-			E('p', { 'class': 'honk-hero-lead' }, _('Add subscriptions and nodes, or import and edit a complete configuration.')),
-			E('p', { 'class': 'honk-hero-points' }, _('Append keeps your rules · validated before applying · rolled back when startup fails')),
-			E('details', { 'class': 'honk-hero-details' }, [
-				E('summary', {}, _('Read before use')),
-				E('ul', {}, [
-					E('li', {}, _('Subscriptions and nodes must use a protocol Honk supports; SSR is not supported.')),
-					E('li', {}, _('For a complete configuration, check lan_interface and the group names against your nodes.')),
-					E('li', {}, _('Importing a complete configuration replaces the current one; back it up first, startup failures roll back.')),
-					E('li', {}, _('In the editor, checking only parses; a draft stays inactive until you save and apply.'))
+			E('div', { 'class': 'honk-hero-top' }, [
+				E('div', {}, [
+					E('p', { 'class': 'honk-hero-eyebrow' }, _('Configuration management')),
+					E('p', { 'class': 'honk-hero-points' }, _('Append keeps your rules · validated before applying · rolled back when startup fails'))
+				]),
+				E('details', { 'class': 'honk-hero-details' }, [
+					E('summary', {}, _('Read before use')),
+					E('ul', {}, [
+						E('li', {}, _('Subscriptions and nodes must use a protocol Honk supports; SSR is not supported.')),
+						E('li', {}, _('For a complete configuration, check lan_interface and the group names against your nodes.')),
+						E('li', {}, _('Importing a complete configuration replaces the current one; back it up first, startup failures roll back.')),
+						E('li', {}, _('In the editor, checking only parses; a draft stays inactive until you save and apply.'))
+					])
 				])
 			]),
+			ovGrid,
+			speedDrawer,
 			draftNote
 		]));
 
@@ -785,6 +1007,8 @@ return view.extend({
 		   把他的编辑冲掉（异步回填比手速快）。apply 之后要的是磁盘真身，用 force。 */
 		function loadCurrent(message, force) {
 			return honk.configRead().then(honk.ensureOk).then(function(result) {
+				cfgSummary = summarizeConfig(result.content || '');
+				renderOverviewGrid();
 				if (!force && editor.value !== editorBaseline && editor.value !== '')
 					return result;
 				mergeNotice.hidden = !result.legacy_system;
@@ -964,6 +1188,7 @@ return view.extend({
 				tab.button.classList.toggle('is-active', active);
 			});
 		}
+		selectTabRef = selectTab;
 		tabs.forEach(function(tab) {
 			tab.button = E('button', {
 				'class': 'honk-seg-btn', 'type': 'button', 'role': 'tab',

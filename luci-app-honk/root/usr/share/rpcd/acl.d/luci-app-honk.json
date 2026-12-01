@@ -48,6 +48,15 @@
 				],
 				"/usr/share/luci-app-honk/refresh-index.sh": [
 					"exec"
+				],
+				"/usr/share/luci-app-honk/node-speedtest.uc": [
+					"exec"
+				],
+				"/usr/share/luci-app-honk/proxy-check.sh": [
+					"exec"
+				],
+				"/usr/share/luci-app-honk/sys-health.sh": [
+					"exec"
 				]
 			},
 			"uci": [

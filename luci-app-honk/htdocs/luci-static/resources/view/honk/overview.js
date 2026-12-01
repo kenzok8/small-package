@@ -1,11 +1,79 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 'use strict';
+'require fs';
 'require network';
 'require poll';
 'require ui';
 'require view';
 'require view.honk.rpc as honk';
+
+const PROBE_BIN = '/usr/share/luci-app-honk/proxy-check.sh';
+const PROBE_TARGETS = [
+	{
+		id: 'bytedance',
+		labelKey: 'ByteDance',
+		icon: 'data:image/svg+xml;utf8,' + encodeURIComponent(
+			'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="12" y="14" width="7" height="36" rx="3.5" fill="#3B82F6"/><rect x="23" y="20" width="7" height="30" rx="3.5" fill="#2563EB" opacity=".92"/><rect x="34" y="10" width="7" height="40" rx="3.5" fill="#2563EB" opacity=".96"/><path d="M46 25c3.3 0 6 2.7 6 6s-2.7 6-6 6h-2v-12h2z" fill="#1D4ED8"/></svg>'
+		)
+	},
+	{
+		id: 'youtube',
+		labelKey: 'YouTube',
+		icon: 'data:image/svg+xml;utf8,' + encodeURIComponent(
+			'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="10" y="18" width="44" height="28" rx="9" fill="#FF0000"/><path d="M28 24l14 8-14 8z" fill="#FFFFFF"/></svg>'
+		)
+	}
+];
+
+function probeGrade(item) {
+	if (!item)
+		return { tone: 'pending', bars: 0, text: _('Testing…'), offline: false };
+	if (!item.ok)
+		return {
+			tone: 'red',
+			bars: 1,
+			text: item.code === '000' ? _('timeout') : 'HTTP ' + item.code,
+			offline: true
+		};
+	if (item.ms <= 400)
+		return { tone: 'green', bars: 4, text: item.ms + 'ms', offline: false };
+	if (item.ms <= 800)
+		return { tone: 'warn', bars: 3, text: item.ms + 'ms', offline: false };
+	return { tone: 'red', bars: 2, text: item.ms + 'ms', offline: false };
+}
+
+function renderProbeSignal(grade) {
+	const bars = [];
+	for (let i = 0; i < 4; i++)
+		bars.push(E('i', { 'class': i < grade.bars ? 'active' : '' }));
+	return E('span', {
+		'class': 'honk-signal honk-signal-' + grade.tone + (grade.offline ? ' honk-signal-offline' : '')
+	}, bars);
+}
+
+function renderProbeStrip(state) {
+	if (!state.open)
+		return null;
+	if (state.error)
+		return E('div', { 'class': 'honk-probe-grid' }, [
+			E('div', { 'class': 'honk-probe-card is-err' }, [
+				E('span', { 'class': 'honk-probe-name' }, _('Connectivity check failed'))
+			])
+		]);
+	return E('div', { 'class': 'honk-probe-grid' }, PROBE_TARGETS.map(function(target) {
+		const item = state.rows ? state.rows[target.id] : null;
+		const grade = probeGrade(item);
+		const cls = !item ? 'is-pending' : (item.ok ? 'is-ok' : 'is-err');
+		const label = target.labelKey === 'ByteDance' ? _('ByteDance') : target.labelKey;
+		return E('div', { 'class': 'honk-probe-card ' + cls }, [
+			E('img', { 'class': 'honk-probe-icon', 'src': target.icon, 'alt': label }),
+			E('span', { 'class': 'honk-probe-name' }, label),
+			E('span', { 'class': 'honk-probe-val honk-tone-' + grade.tone }, grade.text),
+			renderProbeSignal(grade)
+		]);
+	}));
+}
 
 function getNetworkNames(networks) {
 	if (!networks)
@@ -106,6 +174,39 @@ return view.extend({
 		let setupBusy = false;
 		let settingsBusy = false;
 		let setupState = null;
+		const probeState = { open: false, running: false, rows: null, error: false };
+
+		function runConnectivityProbe() {
+			if (probeState.running)
+				return;
+			probeState.open = true;
+			probeState.running = true;
+			probeState.rows = null;
+			probeState.error = false;
+			renderStatus(currentStatus, null);
+			fs.exec(PROBE_BIN, [ 'matrix' ]).then(function(res) {
+				const parsed = {};
+				String((res && res.stdout) || '').split('\n').forEach(function(line) {
+					const rec = {};
+					line.trim().split(/\s+/).forEach(function(tok) {
+						const kv = tok.split('=');
+						if (kv.length === 2)
+							rec[kv[0]] = kv[1];
+					});
+					if (rec.id)
+						parsed[rec.id] = { ok: rec.ok === '1', code: rec.code || '000', ms: Number(rec.ms || 0) };
+				});
+				if (!Object.keys(parsed).length)
+					probeState.error = true;
+				else
+					probeState.rows = parsed;
+			}).catch(function() {
+				probeState.error = true;
+			}).finally(function() {
+				probeState.running = false;
+				renderStatus(currentStatus, null);
+			});
+		}
 
 		function renderStatus(status, error) {
 			const fields = captureFields(statusArea);
@@ -127,27 +228,38 @@ return view.extend({
 				'class': 'honk-badge %s'.format(running ? 'honk-badge--run' : 'honk-badge--stop')
 			}, running ? _('Running') : _('Stopped'));
 
+			const probeBtn = E('button', {
+				'class': 'cbi-button honk-btn-subtle',
+				'type': 'button',
+				'data-action': 'probe'
+			}, probeState.running ? _('Testing…') : _('Connectivity check'));
+			probeBtn.disabled = probeState.running;
+			probeBtn.addEventListener('click', function(ev) {
+				ev.preventDefault();
+				runConnectivityProbe();
+			});
+
 			const webUi = honk.localWebUi(status);
 			const openDoona = E(webUi ? 'a' : 'button', {
-				'class': 'cbi-button cbi-button-action',
+				'class': 'cbi-button honk-btn-ext',
 				'href': webUi || null,
 				'target': webUi ? '_blank' : null,
 				'rel': webUi ? 'noopener noreferrer' : null,
 				'type': webUi ? null : 'button',
 				'disabled': webUi ? null : true
-			}, _('Open Doona'));
+			}, [ _('Open Doona'), E('span', { 'class': 'honk-ext-arrow', 'aria-hidden': 'true' }, ' ↗') ]);
 			const clashUi = honk.localClashUi(status);
 			const openClash = E(clashUi ? 'a' : 'button', {
-				'class': 'cbi-button cbi-button-action',
+				'class': 'cbi-button honk-btn-ext',
 				'href': clashUi || null,
 				'target': clashUi ? '_blank' : null,
 				'rel': clashUi ? 'noopener noreferrer' : null,
 				'type': clashUi ? null : 'button',
 				'disabled': clashUi ? null : true
-			}, _('Open Clash panel'));
+			}, [ _('Open Clash panel'), E('span', { 'class': 'honk-ext-arrow', 'aria-hidden': 'true' }, ' ↗') ]);
 
 			const toggle = E('button', {
-				'class': 'cbi-button cbi-button-action',
+				'class': 'cbi-button ' + (running ? 'honk-btn-stop' : 'honk-btn-primary'),
 				'type': 'button',
 				'data-action': running ? 'stop' : 'start'
 			}, running ? _('Stop') : _('Start'));
@@ -159,9 +271,9 @@ return view.extend({
 				runAction(running ? 'stop' : 'start');
 			});
 
-			const actions = [ openDoona, openClash, toggle ];
+			const actions = [ probeBtn, openDoona, openClash ];
 			if (running) {
-				const restart = E('button', { 'class': 'cbi-button', 'type': 'button', 'data-action': 'restart' }, _('Restart'));
+				const restart = E('button', { 'class': 'cbi-button honk-btn-subtle', 'type': 'button', 'data-action': 'restart' }, _('Restart'));
 				restart.disabled = busy;
 				restart.addEventListener('click', function(ev) {
 					ev.preventDefault();
@@ -169,10 +281,11 @@ return view.extend({
 				});
 				actions.push(restart);
 			}
+			actions.push(toggle);
 
-			const statusCard = E('section', { 'class': 'honk-card' }, [
+			const statusCard = E('section', { 'class': 'honk-card honk-status-card' }, [
 				E('div', { 'class': 'honk-card-head' }, [
-					E('div', {}, [
+					E('div', { 'class': 'honk-status-head-left' }, [
 						E('h3', { 'class': 'honk-card-title' }, _('Status')),
 						badge
 					]),
@@ -184,6 +297,10 @@ return view.extend({
 					metaItem(_('Kernel'), status.kernel)
 				])
 			]);
+
+			const probeStrip = renderProbeStrip(probeState);
+			if (probeStrip)
+				statusCard.appendChild(probeStrip);
 
 			if (status.clash_api_enabled && running && !clashUi)
 				statusCard.appendChild(E('p', { 'class': 'honk-note', 'role': 'status' }, status.clash_api_ready ? _('Zashboard is still downloading or unavailable.') : _('The Clash API listener is unavailable. Check the service logs.')));

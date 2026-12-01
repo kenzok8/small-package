@@ -5,7 +5,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-honk
-PKG_VERSION:=2026.11.28
+PKG_VERSION:=2026.12.01.1
 PKG_RELEASE:=1
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)
 
@@ -29,7 +29,7 @@ define Package/luci-app-honk
   CATEGORY:=LuCI
   SUBMENU:=3. Applications
   TITLE:=LuCI support for Honk
-  DEPENDS:=+honk +rpcd +luci-base +cgi-io +jsonfilter
+  DEPENDS:=+honk +rpcd +luci-base +cgi-io +jsonfilter +curl +ucode-mod-socket
   PKGARCH:=all
   URL:=https://github.com/kenzok8/openwrt-honk
   MAINTAINER:=kenzok8
@@ -68,6 +68,9 @@ define Package/luci-app-honk/install
 	$(INSTALL_BIN) ./root/usr/share/luci-app-honk/update-pkg.sh $(1)/usr/share/luci-app-honk/update-pkg.sh
 	$(INSTALL_BIN) ./root/usr/share/luci-app-honk/update-geo.sh $(1)/usr/share/luci-app-honk/update-geo.sh
 	$(INSTALL_BIN) ./root/usr/share/luci-app-honk/geo-cron.sh $(1)/usr/share/luci-app-honk/geo-cron.sh
+	$(INSTALL_BIN) ./root/usr/share/luci-app-honk/node-speedtest.uc $(1)/usr/share/luci-app-honk/node-speedtest.uc
+	$(INSTALL_BIN) ./root/usr/share/luci-app-honk/proxy-check.sh $(1)/usr/share/luci-app-honk/proxy-check.sh
+	$(INSTALL_BIN) ./root/usr/share/luci-app-honk/sys-health.sh $(1)/usr/share/luci-app-honk/sys-health.sh
 
 	$(INSTALL_DIR) $(1)/usr/share/luci/menu.d
 	$(INSTALL_DATA) ./root/usr/share/luci/menu.d/luci-app-honk.json $(1)/usr/share/luci/menu.d/luci-app-honk.json

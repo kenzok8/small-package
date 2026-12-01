@@ -5,6 +5,7 @@
 'require ui';
 'require request';
 'require carbon.markdown as markdown';
+'require carbon.home as home';
 
 /*
  * System → Carbon Theme Settings. Every section talks to the
@@ -15,7 +16,7 @@ const status = call('status');
 const check = call('check');
 const upgrade = call('upgrade', [ 'version' ]);
 const configure = call('configure', [ 'mirror' ]);
-const setTrafficSource = call('set_traffic_source', [ 'source' ]);
+const setDefaultHome = call('set_default_home', [ 'enabled' ]);
 const setDashboard = call('set_dashboard', [ 'action', 'hero', 'topology', 'sections', 'monitor', 'tiles', 'details' ]);
 const setSimpleMenu = call('set_simple_menu', [ 'action', 'common', 'system' ]);
 const setLogo = call('logo', [ 'action' ]);
@@ -52,7 +53,7 @@ const errors = {
 	manual_install: N_('apk/opkg has no record of this Carbon install (for example, it was copied by an older carbon-install.sh). Run the latest carbon-install.sh once, or install the APK/IPK package, to enable online upgrades.'),
 	space: N_('Not enough temporary storage or unable to create update files.'),
 	state: N_('Unable to access update state storage.'),
-	invalid_source: N_('Choose a valid traffic source.'),
+	invalid_home: N_('Invalid homepage setting.'),
 	invalid_dashboard: N_('Invalid dashboard layout.'),
 	invalid_simple_menu: N_('Invalid simple menu configuration.'),
 	invalid_mirror: N_('Enter an HTTPS mirror prefix such as https://mirror.example.com/ (letters, digits and . _ ~ % + - only).'),
@@ -68,8 +69,23 @@ const sameVersion = (a, b) => !!a && !!b && String(a).replace(/-r?(\d+)$/, '-r$1
 const writable = () => L.hasViewPermission();
 
 /* LuCI's E() renders a null array item as the text "null": never pass one */
-const section = (title, description, children) => E('section', { 'class': 'cbi-section' },
-	[E('h3', {}, [].concat(title))].concat(description ? [E('p', { 'class': 'cbi-section-descr' }, description)] : [], children));
+/* Settings are grouped like a system preferences pane: a small heading over a
+   card of rows. Each row is a title (with an optional "?" tip holding the long
+   explanation), one short status line, and its controls on the right. */
+const group = (title, rows) => E('div', { 'class': 'cb-set-group' }, [
+	E('h3', { 'class': 'cb-set-heading' }, [title]),
+	E('div', { 'class': 'cb-set-card' }, rows)
+]);
+const note = () => E('p', { 'class': 'cb-update-note cb-set-sub', 'role': 'status', 'aria-live': 'polite' });
+function row({ title, labelFor, tip, status, control, extra, cls }) {
+	const heading = E('h3', {}, [labelFor ? E('label', { 'for': labelFor }, [title]) : title].concat(tip ? [hint(tip)] : []));
+	return E('section', { 'class': 'cbi-section cb-set-row' + (cls ? ' ' + cls : '') }, [
+		E('div', { 'class': 'cb-set-label' }, [heading].concat(status ? [status] : []))
+	].concat(control ? [E('div', { 'class': 'cb-set-control' }, [control])] : [], extra || []));
+}
+/* a collapsible row (release notes, installation log) */
+const foldRow = (title, open, children) => E('details', Object.assign({ 'class': 'cb-set-row cb-set-fold' }, open ? { 'open': '' } : {}),
+	[E('summary', {}, [title])].concat(children));
 /* "?" toggletip: hover or keyboard focus shows the text, a click or tap pins it,
    Esc or a click elsewhere closes it. Keeps long explanations off the page. */
 let hintSeq = 0;
@@ -99,7 +115,7 @@ const external = (href, text) => E('a', { 'href': href, 'target': '_blank', 'rel
 function logoSection(data) {
 	let logoUrl = data.logo || '';
 	const preview = E('img', { 'class': 'cb-logo-preview', 'alt': tr('Current logo') });
-	const state = E('span', { 'class': 'cb-update-note', 'role': 'status', 'aria-live': 'polite' });
+	const state = note();
 	const input = E('input', {
 		'type': 'file', 'id': 'carbon-logo-file', 'hidden': true,
 		'accept': 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml,.svg',
@@ -153,40 +169,46 @@ function logoSection(data) {
 	}
 	paint();
 
-	return section(tr('Logo'), tr('Shown in the sidebar, on the login page, on the overview and as the browser icon. PNG, JPEG, WebP, GIF or SVG up to 256 KB; a square image of at least 128 × 128 pixels looks best. The logo is kept across theme updates and firmware upgrades that keep settings.'), [
-		E('div', { 'class': 'cb-logo-row' }, [preview, E('div', { 'class': 'cb-logo-actions' }, [uploadButton, resetButton, input, state])])
-	]);
+	return row({
+		title: tr('Logo'), status: state,
+		tip: tr('Shown in the sidebar, on the login page, on the overview and as the browser icon. PNG, JPEG, WebP, GIF or SVG up to 256 KB; a square image of at least 128 × 128 pixels looks best. The logo is kept across theme updates and firmware upgrades that keep settings.'),
+		control: E('div', { 'class': 'cb-logo-row' }, [preview, E('div', { 'class': 'cb-logo-actions' }, [uploadButton, resetButton, input])])
+	});
 }
 
-function trafficSection(data) {
-	const input = E('select', { 'id': 'carbon-traffic-source', 'class': 'cbi-input-select' }, [
-		E('option', { 'value': 'nlbwmon' }, tr('nlbwmon (default)')),
-		E('option', { 'value': 'nftables' }, 'nftables')
-	]);
-	input.value = data.traffic_source === 'nftables' ? 'nftables' : 'nlbwmon';
-	const state = E('span', { 'class': 'cb-update-note', 'role': 'status', 'aria-live': 'polite' });
-	const save = E('button', { 'class': 'cbi-button cbi-button-save', 'click': async () => {
-		input.disabled = save.disabled = true;
-		state.textContent = tr('Saving…');
-		try {
-			const result = await setTrafficSource(input.value);
-			state.textContent = result.error ? message(result.error) : tr('Traffic source saved.');
+/* The stock overview already contains Carbon; offer an override only when
+ * the firmware actually selects another page as its home. */
+function homeSection(data) {
+	let enabled = data.default_home === true;
+	const state = note();
+	const input = E('input', {
+		'type': 'checkbox', 'id': 'carbon-default-home',
+		'change': async () => {
+			if (!writable() || input.disabled) return;
+			const next = input.checked;
+			input.disabled = true;
+			state.textContent = tr('Saving…');
+			try {
+				const result = await setDefaultHome(next ? '1' : '0');
+				if (result.error) state.textContent = message(result.error);
+				else { enabled = result.default_home === true; state.textContent = tr('Saved.'); }
+			}
+			catch (e) { state.textContent = e.message; }
+			finally { input.checked = enabled; input.disabled = !writable(); }
 		}
-		catch (e) { state.textContent = e.message; }
-		finally { input.disabled = save.disabled = !writable(); }
-	} }, tr('Save'));
-	input.disabled = save.disabled = !writable();
-	return section(tr('Device speeds'), tr('nftables requires existing counters named carbon_down_MAC and carbon_up_MAC in the inet carbon_acct table. Replace MAC with 12 lowercase hexadecimal digits, without separators.'), [
-		E('div', { 'class': 'cbi-value' }, [
-			E('label', { 'class': 'cbi-value-title', 'for': 'carbon-traffic-source' }, tr('Traffic source')),
-			E('div', { 'class': 'cbi-value-field cb-update-field' }, [input, save, state])
-		])
-	]);
+	});
+	input.checked = enabled;
+	input.disabled = !writable();
+	return row({
+		title: tr('Use Carbon as the homepage'), labelFor: 'carbon-default-home', status: state,
+		tip: tr('Off keeps the firmware homepage. On opens the overview with Carbon. The logo always opens the Carbon overview.'),
+		control: E('span', { 'class': 'cbi-checkbox' }, [input])
+	});
 }
 
 function dashboardSection(data) {
 	let custom = !!data.dashboard_custom;
-	const state = E('span', { 'class': 'cb-update-note', 'role': 'status', 'aria-live': 'polite' });
+	const state = note();
 	const openLink = E('a', {
 		'class': 'cbi-button cbi-button-action',
 		'href': (typeof L.url === 'function' ? L.url('admin', 'status', 'overview') : '#') + '#customize'
@@ -210,15 +232,17 @@ function dashboardSection(data) {
 	}, tr('Restore default'));
 	state.textContent = custom ? tr('Using a custom dashboard layout.') : tr('Using the default dashboard layout.');
 	resetButton.disabled = !custom || !writable();
-	return section(tr('Dashboard layout'), tr('Choose which panels appear on Overview and arrange them in sections. Saved on this router across devices and firmware upgrades.'), [
-		actions([openLink, resetButton, state])
-	]);
+	return row({
+		title: tr('Dashboard layout'), status: state,
+		tip: tr('Choose which panels appear on Overview and arrange them in sections. Saved on this router across devices and firmware upgrades.'),
+		control: actions([openLink, resetButton])
+	});
 }
 
 function simpleMenuSection(data) {
 	let custom = !!data.simple_menu_custom;
 	const canOpen = !!(window.Carbon && typeof window.Carbon.openSimpleMenuCustomizer === 'function');
-	const state = E('span', { 'class': 'cb-update-note', 'role': 'status', 'aria-live': 'polite' });
+	const state = note();
 	const openButton = E('button', {
 		'type': 'button',
 		'class': 'cbi-button cbi-button-action',
@@ -265,9 +289,11 @@ function simpleMenuSection(data) {
 		});
 	}
 	paintState();
-	return section(tr('Simple menu'), tr('Choose which pages appear in the Simple sidebar and arrange their order. Saved on this router across devices and firmware upgrades.'), [
-		actions([openButton, resetButton, state])
-	]);
+	return row({
+		title: tr('Simple menu'), status: state,
+		tip: tr('Choose which pages appear in the Simple sidebar and arrange their order. Saved on this router across devices and firmware upgrades.'),
+		control: actions([openButton, resetButton])
+	});
 }
 
 /* ---- download mirror for online updates ---- */
@@ -276,7 +302,7 @@ function mirrorSection(data) {
 		'class': 'cbi-input-text', 'id': 'carbon-mirror', 'type': 'url', 'inputmode': 'url', 'maxlength': '200',
 		'placeholder': 'https://mirror.example.com/', 'spellcheck': 'false', 'autocomplete': 'off', 'value': data.mirror || ''
 	});
-	const state = E('span', { 'class': 'cb-update-note', 'role': 'status', 'aria-live': 'polite' });
+	const state = note();
 	const save = E('button', { 'class': 'cbi-button cbi-button-save', 'click': async () => {
 		const value = input.value.trim();
 		if (value && !MIRROR_RE.test(value)) { state.textContent = message('invalid_mirror'); return; }
@@ -294,12 +320,11 @@ function mirrorSection(data) {
 	} }, tr('Save'));
 	if (!writable()) { input.disabled = true; save.disabled = true; }
 
-	return section([tr('Download mirror'), hint(tr('Optional. If GitHub downloads are slow or blocked, enter an HTTPS prefix that proxies GitHub links, for example https://mirror.example.com/ for https://mirror.example.com/https://github.com/…. Release information is still read from GitHub, and the downloaded file must match the size and SHA-256 published there; GitHub is tried if the mirror fails.'))], null, [
-		E('div', { 'class': 'cbi-value' }, [
-			E('label', { 'class': 'cbi-value-title', 'for': 'carbon-mirror' }, tr('Mirror prefix')),
-			E('div', { 'class': 'cbi-value-field cb-update-field' }, [input, save, state])
-		])
-	]);
+	return row({
+		title: tr('Download mirror'), labelFor: 'carbon-mirror', status: state, cls: 'cb-set-wide',
+		tip: tr('Optional. If GitHub downloads are slow or blocked, enter an HTTPS prefix that proxies GitHub links, for example https://mirror.example.com/ for https://mirror.example.com/https://github.com/…. Release information is still read from GitHub, and the downloaded file must match the size and SHA-256 published there; GitHub is tried if the mirror fails.'),
+		control: E('div', { 'class': 'cb-update-field' }, [input, save])
+	});
 }
 
 /* ---- online updates: status polled every 2 s; returns the sections and the poll ---- */
@@ -307,9 +332,9 @@ function updateSections(data) {
 	let current = data, pending = false, renderedNotes;
 	const installedText = E('strong');
 	const latestText = E('strong');
-	const stateText = E('p', { 'role': 'status', 'aria-live': 'polite' });
-	const errorText = E('p', { 'role': 'alert', 'class': 'alert-message warning', 'hidden': true });
-	const securityText = E('p', { 'class': 'cbi-section-descr' });
+	const stateText = note();
+	const errorText = E('p', { 'role': 'alert', 'class': 'alert-message warning cb-set-alert', 'hidden': true });
+	const securityText = E('span');
 	const notes = E('div', { 'class': 'cb-release-notes', 'tabindex': '0', 'role': 'region', 'aria-label': tr('Release notes') });
 	const logs = E('pre', { 'style': 'white-space:pre-wrap;overflow-wrap:anywhere;max-height:16rem;overflow:auto' });
 	const refresh = E('button', { 'class': 'cbi-button cbi-button-action', 'click': () => {
@@ -380,36 +405,39 @@ function updateSections(data) {
 
 	return {
 		sync: sync,
-		main: section(tr('Updates'), null, [
-			E('div', { 'class': 'cb-update-versions' }, [
-				E('div', {}, [E('p', {}, tr('Installed version')), installedText]),
-				E('div', {}, [E('p', {}, tr('Latest stable version')), latestText])
-			]), stateText, errorText, securityText,
-			actions([checkButton, updateButton, refresh]),
-			external('https://github.com/mrjoechen/luci-theme-carbon/releases', tr('View releases on GitHub'))
+		main: row({
+			title: E('span', { 'class': 'cb-update-versions' }, [
+				E('span', {}, [tr('Installed version'), ' ', installedText]),
+				E('span', {}, [tr('Latest stable version'), ' ', latestText])
+			]),
+			tip: securityText, status: stateText,
+			control: actions([checkButton, updateButton, refresh]),
+			extra: [errorText]
+		}),
+		/* open while there is something new to read */
+		notes: foldRow(tr('Release notes'), !!data.can_upgrade, [
+			notes,
+			E('p', { 'class': 'cb-set-link' }, [external('https://github.com/mrjoechen/luci-theme-carbon/releases', tr('View releases on GitHub'))])
 		]),
-		notes: section(tr('Release notes'), null, [notes]),
-		log: E('details', { 'class': 'cbi-section' }, [E('summary', {}, tr('Installation log')), logs])
+		log: foldRow(tr('Installation log'), false, [logs])
 	};
 }
 
 return view.extend({
-	load() { return status(); },
+	load() {
+		return Promise.all([status(), ui.menu.load().catch(() => null)]).then(([data, tree]) =>
+			Object.assign({}, data, { home_info: home.inspect(tree) }));
+	},
 	render(data) {
 		const updates = updateSections(data);
 		this.pollStatus = updates.sync;
 		poll.add(updates.sync, 2);
+		const customHome = data.home_info?.hasOverview && data.home_info.path && data.home_info.path !== 'admin/status/overview';
 		return E('div', { 'class': 'cbi-map cb-update' }, [
 			E('h2', {}, tr('Carbon Theme Settings')),
-			E('p', { 'class': 'cbi-map-descr' }, tr('Personalise the logo and update the theme without changing your router configuration.')),
-			logoSection(data),
-			trafficSection(data),
-			dashboardSection(data),
-			simpleMenuSection(data),
-			updates.main,
-			updates.notes,
-			mirrorSection(data),
-			updates.log
+			group(tr('Appearance'), [...(customHome ? [homeSection(data)] : []), logoSection(data)]),
+			group(tr('Customize'), [dashboardSection(data), simpleMenuSection(data)]),
+			group(tr('Updates'), [updates.main, updates.notes, mirrorSection(data), updates.log])
 		]);
 	},
 	handleSave: null,
