@@ -3560,6 +3560,13 @@ body.cb-dragging * {
 }
 .cb-drag-handle svg { width: 15px; height: 15px; }
 .cb-sheet-row-drag:hover .cb-drag-handle { color: var(--cb-text-2); }
+.cb-sheet-dashboard .cb-sheet-group-title { flex: 1; }
+.cb-sheet-dashboard .cb-sheet-row-sortable { gap: 6px; }
+.cb-sheet-dashboard .cb-sheet-sortable-list + .cb-sheet-row { border-top: .5px solid var(--cb-sep); padding-top: 8px; }
+.cb-sheet-dashboard .cb-drag-handle { -webkit-user-select: none; user-select: none; }
+.cb-sheet-dashboard .cb-drag-handle:hover { color: var(--cb-text); }
+.cb-drag-ghost-dashboard.cb-sheet-row { gap: 6px; border-top: 0; }
+.cb-drag-ghost-dashboard .cb-sheet-group-title { flex: 1; }
 
 .cb-drag-slot {
 	opacity: .22 !important;

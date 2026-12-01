@@ -13,7 +13,7 @@ msgid_plural "%d more chains at this hook"
 msgstr[0] ""
 msgstr[1] ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1723
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1730
 msgctxt "vantage-theme"
 msgid "%d result"
 msgid_plural "%d results"
@@ -56,7 +56,7 @@ msgctxt "vantage-theme"
 msgid "Accept"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1617
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1624
 msgid "Actions"
 msgstr ""
 
@@ -65,13 +65,13 @@ msgctxt "nft match any traffic"
 msgid "Any packet"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1605
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1606
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1607
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1610
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1612
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1613
 #: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1614
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2107
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2252
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1617
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1621
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2114
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2259
 #: luci-theme-vantage/ucode/template/themes/vantage/header.ut:170
 msgctxt "vantage-theme"
 msgid "Appearance"
@@ -81,7 +81,7 @@ msgstr ""
 msgid "Authorization Required"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2109
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2116
 msgctxt "vantage-theme"
 msgid "Auto"
 msgstr ""
@@ -96,7 +96,7 @@ msgctxt "vantage-theme"
 msgid "Back to the calling chain"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2099
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2106
 msgid "Bits/s"
 msgstr ""
 
@@ -118,21 +118,21 @@ msgctxt "vantage-theme"
 msgid "Bridged between ports"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:741
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:748
 msgid "Buffered"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2099
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2106
 msgid "Bytes/s"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:763
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:773
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:777
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:770
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:780
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:784
 msgid "Cache"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:741
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:748
 msgid "Cached"
 msgstr ""
 
@@ -151,15 +151,15 @@ msgctxt "vantage-theme"
 msgid "Chains no rule jumps to directly"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:836
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:843
 msgid "Channel"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2147
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2154
 msgid "Check for updates"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2202
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2209
 msgid "Checking…"
 msgstr ""
 
@@ -167,16 +167,16 @@ msgstr ""
 msgid "Clients"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1244
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1251
 msgid "Collapse navigation"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2108
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2115
 #: luci-theme-vantage/ucode/template/themes/vantage/header.ut:167
 msgid "Colour theme"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1641
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1648
 msgid "Command palette"
 msgstr ""
 
@@ -195,19 +195,19 @@ msgctxt "vantage-theme"
 msgid "Continues in %s, then comes back here"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2213
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2220
 msgid "Could not check for updates."
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2293
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2300
 msgid "Could not save this for every browser. Try again."
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2237
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2244
 msgid "Daily update check"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2109
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2116
 msgctxt "vantage-theme"
 msgid "Dark"
 msgstr ""
@@ -231,7 +231,7 @@ msgstr ""
 msgid "Egress"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1244
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1251
 #: luci-theme-vantage/ucode/template/themes/vantage/header.ut:138
 msgid "Expand navigation"
 msgstr ""
@@ -246,8 +246,8 @@ msgctxt "vantage-theme"
 msgid "Flow offloading is on: once a forwarded connection is established, its packets can skip prerouting, forward and postrouting, so these chains and their counters see only its first packets."
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1607
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1871
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1614
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1878
 msgid "Follow system theme"
 msgstr ""
 
@@ -261,13 +261,13 @@ msgctxt "vantage-theme"
 msgid "Frames bridged between ports of one bridge, such as Wi-Fi and LAN in br-lan on an access point, never reach the input, forward or output chains, and no bridge chain filters them here. (The kernel can hand them to the IP chains if br_netfilter is enabled; the ruleset doesn't show that.)"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:764
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:778
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:771
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:785
 msgctxt "vantage-theme"
 msgid "Free"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1909
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1916
 msgid "Grid"
 msgstr ""
 
@@ -276,7 +276,7 @@ msgctxt "vantage-theme"
 msgid "Home"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2112
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2119
 msgid "Hostname"
 msgstr ""
 
@@ -292,9 +292,9 @@ msgstr ""
 msgid "IPv6 traffic table \"%h\""
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:763
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:772
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:776
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:770
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:779
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:783
 msgctxt "vantage-theme"
 msgid "In use"
 msgstr ""
@@ -316,7 +316,7 @@ msgstr ""
 msgid "Invalid username and/or password! Please try again."
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1637
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1644
 msgid "Jump to a page or action…"
 msgstr ""
 
@@ -325,7 +325,7 @@ msgctxt "vantage-theme"
 msgid "Leaves unmatched unchanged"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2109
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2116
 msgctxt "vantage-theme"
 msgid "Light"
 msgstr ""
@@ -335,25 +335,25 @@ msgstr ""
 msgid "Log in"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2291
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2298
 msgid "Log in again to save Appearance for every browser."
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1616
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1623
 #: luci-theme-vantage/ucode/template/themes/vantage/header.ut:173
 msgid "Log out"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1610
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2114
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1617
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2121
 msgid "Login background"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2112
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2119
 msgid "Logo only"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2100
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2107
 msgid "Low-power router"
 msgstr ""
 
@@ -367,22 +367,22 @@ msgctxt "vantage-theme"
 msgid "Masquerade"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:736
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:762
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:743
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:769
 msgid "Memory"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2112
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2119
 msgid "Model"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2648
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2665
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2658
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2675
 msgctxt "vantage-theme"
 msgid "More actions"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2116
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2123
 msgid "Motion when not in focus"
 msgstr ""
 
@@ -399,8 +399,8 @@ msgstr ""
 msgid "Network device table \"%h\""
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1614
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2092
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1621
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2099
 msgid "Network path background"
 msgstr ""
 
@@ -409,11 +409,11 @@ msgctxt "vantage-theme"
 msgid "Next rule"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2111
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2118
 msgid "Next to the logo"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1719
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1726
 msgid "No matching pages"
 msgstr ""
 
@@ -427,37 +427,37 @@ msgctxt "vantage-theme"
 msgid "No rules: %s"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1909
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1916
 msgctxt "vantage-theme"
 msgid "None"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1512
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1519
 #: luci-theme-vantage/ucode/template/themes/vantage/header.ut:17
 msgid "Not found"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1719
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1726
 msgid "Nothing found"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2100
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2116
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2237
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2107
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2123
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2244
 msgid "Off"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2100
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2116
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2237
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2107
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2123
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2244
 msgid "On"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2240
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2247
 msgid "Once a day this browser reads the project's package list on GitHub Pages, which shows GitHub this computer's IP address and the address this page was opened at. For this browser only."
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1532
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1539
 msgid "Other pages in %s"
 msgstr ""
 
@@ -475,7 +475,7 @@ msgstr ""
 msgid "Page tabs"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1697
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1704
 msgid "Pages and actions"
 msgstr ""
 
@@ -522,7 +522,7 @@ msgctxt "vantage-theme"
 msgid "Reject"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1639
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1646
 msgctxt "vantage-theme"
 msgid "Results"
 msgstr ""
@@ -542,21 +542,21 @@ msgctxt "vantage-theme"
 msgid "Rules table"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2292
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2299
 msgid "Saved in this browser only."
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1637
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1644
 #: luci-theme-vantage/ucode/template/themes/vantage/header.ut:158
 #: luci-theme-vantage/ucode/template/themes/vantage/header.ut:160
 msgid "Search pages"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2214
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2221
 msgid "See the latest release"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1616
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1623
 msgid "Session"
 msgstr ""
 
@@ -567,11 +567,11 @@ msgid_plural "Show %d more rules"
 msgstr[0] ""
 msgstr[1] ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2805
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2827
 msgid "Show full description"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2794
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2808
 msgid "Show full help: %s"
 msgstr ""
 
@@ -579,29 +579,29 @@ msgstr ""
 msgid "Skip to content"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2099
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2106
 msgid "Speed units"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1909
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1916
 msgid "Starfield"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:801
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:808
 msgid "Storage"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:787
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:789
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:794
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:796
 msgctxt "vantage-theme"
 msgid "Swap"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:742
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:749
 msgid "Swap free"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:742
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:749
 msgid "Swap used"
 msgstr ""
 
@@ -610,13 +610,13 @@ msgctxt "vantage-theme"
 msgid "This device"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:764
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:771
 msgctxt "vantage-theme"
 msgid "Total"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:740
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:748
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:747
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:755
 msgid "Total Available"
 msgstr ""
 
@@ -630,21 +630,21 @@ msgctxt "vantage-theme"
 msgid "Unchanged"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2207
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2214
 msgid "Up to date"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1605
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1871
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1612
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1878
 msgid "Use dark theme"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1606
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1871
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1613
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1878
 msgid "Use light theme"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:740
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:747
 msgid "Used"
 msgstr ""
 
@@ -661,8 +661,8 @@ msgctxt "vantage-theme"
 msgid "Verdict map %s"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2162
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2253
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2169
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2260
 msgid "Version %s is available."
 msgstr ""
 
@@ -671,11 +671,11 @@ msgctxt "vantage-theme"
 msgid "View"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2163
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:2170
 msgid "What's new"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:829
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:836
 msgid "Wireless"
 msgstr ""
 
@@ -684,12 +684,12 @@ msgctxt "vantage-theme"
 msgid "Wireless networks"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:768
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:775
 msgctxt "vantage-theme"
 msgid "available"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1647
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1654
 msgid "close"
 msgstr ""
 
@@ -703,12 +703,12 @@ msgctxt "vantage-theme"
 msgid "drops unmatched %s"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:816
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:820
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:823
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:827
 msgid "free"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1645
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1652
 msgid "navigate"
 msgstr ""
 
@@ -727,7 +727,7 @@ msgctxt "vantage-theme"
 msgid "on %s"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1646
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:1653
 msgctxt "vantage-theme"
 msgid "open"
 msgstr ""
@@ -737,9 +737,9 @@ msgctxt "vantage-theme"
 msgid "priority %d"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:763
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:773
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:777
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:770
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:780
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:784
 msgid "reclaimable"
 msgstr ""
 
@@ -748,12 +748,12 @@ msgctxt "vantage-theme"
 msgid "rules drop some"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:816
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:820
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:823
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:827
 msgid "total"
 msgstr ""
 
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:816
-#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:820
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:823
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js:827
 msgid "used"
 msgstr ""

@@ -94,8 +94,9 @@ port.
   the way a packet takes.
 - **Its own login page**, with moving packets, a starfield or nothing.
 
-Nothing loads from the internet: Vantage uses system fonts and its own
-icons, with no CDNs or frameworks. The one exception is **Check for
+Nothing loads from the internet: Vantage uses system fonts, one
+fixed-width font from its own package and its own icons, with no CDNs
+or frameworks. The one exception is **Check for
 updates** under Appearance, and only when you click it, or once a day in
 a browser where you switch **Daily update check** on (off by default; it
 shows GitHub Pages your computer's IP address and the address you opened
