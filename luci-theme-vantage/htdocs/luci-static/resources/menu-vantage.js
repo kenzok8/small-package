@@ -65,7 +65,7 @@ const MOTION_EVENT = 'vantage:tick';
    key, also what the dashboard reads under another theme) counts until
    the router has one. */
 /* this package's version, as its Makefile has it (tests/version.test.js) */
-const VERSION = '1.2.3';
+const VERSION = '1.3.0';
 /* Check for updates (Appearance): when asked, and never on its own unless
    the daily check below is on, the browser reads the project's 24.10
    package list on GitHub Pages (the same release as 25.12's), without
@@ -99,7 +99,10 @@ const LOOK = {
 	/* what shows next to the logo; the hostname and model come from system board */
 	brand: { own: 'vantage.brand.own', before: 'vantage.brand', ok: [ 'none', 'hostname', 'model' ] },
 	/* what the dashboard reads traffic in; the app's own (fmt.setSpeedUnits) */
-	units: { own: 'vantage.units.own', before: 'vantage.units', ok: [ 'bits', 'bytes' ] }
+	units: { own: 'vantage.units.own', before: 'vantage.units', ok: [ 'bits', 'bytes' ] },
+	/* how often the dashboard rates the clients it can rate faster, in
+	   seconds (#178); it reads data-vt-rates at each step */
+	rates: { own: 'vantage.rates.own', before: 'vantage.rates', ok: [ '5', '2' ] }
 };
 const LOOK_SYNC = 'vantage.look';         /* another tab saved one: { name, value } */
 const LOOK_LOCK = 'vantage.look.save';    /* one tab saves at a time (lookWrite) */
@@ -112,7 +115,7 @@ const LOOK_SET_EVENT = 'vantage:backdrop-set';   /* the dashboard's own picker h
 const VIEW_SAVE_EVENT = 'vantage:view-save';
 const VIEW_CHARTS = [ 'overlay', 'log', 'mirror', 'mirror-split', 'lanes' ];
 const VIEW_PATHS = [ 'full', 'compact' ];
-const VIEW_LAYOUT = /^(default|[a-z]{1,8}:[0-3]:[1-4](:h)?( [a-z]{1,8}:[0-3]:[1-4](:h)?){0,11})$/;
+const VIEW_LAYOUT = /^(default|[a-z]{1,8}:[0-3]:[1-4](:h)?( [a-z]{1,8}:[0-3]:[1-4](:h)?){0,12})$/;
 /* The palette finds more than pages where someone answers PALETTE_EVENT:
    the dashboard, while its page is open, with its clients, radios, Wi-Fi
    networks and interfaces (luci-app-vantage view/vantage/overview.js,
@@ -352,6 +355,7 @@ function setLookAttr(root, name, value) {
 	else if (name === 'unfocused') root.setAttribute('data-vt-look-unfocused', value);
 	else if (name === 'brand') root.setAttribute('data-vt-look-brand', value);
 	else if (name === 'units') root.setAttribute('data-vt-look-units', value);
+	else if (name === 'rates') root.setAttribute('data-vt-look-rates', value);
 }
 function storageSet(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
 
@@ -2000,6 +2004,22 @@ return baseclass.extend({
 		this.syncAppearance();
 	},
 
+	ratesPref() {
+		return this.lookPref('rates');
+	},
+
+	setRatesPref(pref) {
+		this.setLook('rates', pref, () => this.applyRates());
+	},
+
+	/* the dashboard reads the one in force from data-vt-rates at each step
+	   of its lane: no event */
+	applyRates() {
+		const v = this.ratesPref();
+		if (this.root.getAttribute('data-vt-rates') !== v) this.root.setAttribute('data-vt-rates', v);
+		this.syncAppearance();
+	},
+
 	setupTheme() {
 		const toggle = document.getElementById('vt-theme');
 		if (toggle) toggle.addEventListener('click', () => { if (this.themeNext) this.setTheme(this.themeNext); });
@@ -2041,6 +2061,7 @@ return baseclass.extend({
 			this.applyPower();
 			this.applyUnfocused();
 			this.applyUnits();
+			this.applyRates();
 			this.applyBrand();
 		});
 		/* the dashboard's own picker (Customize), saved as Appearance's */
@@ -2066,6 +2087,7 @@ return baseclass.extend({
 		this.applyPower();
 		this.applyUnfocused();
 		this.applyUnits();
+		this.applyRates();
 		this.applyBrand();
 		this.applyUpdate();
 	},
@@ -2078,7 +2100,7 @@ return baseclass.extend({
 	   scrolling the page close it. */
 	/* one of Appearance's radio groups */
 	appearGroup(name, legend, opts, set) {
-		const look = { 'vt-colour': 'theme', 'vt-logo-name': 'brand', 'vt-login': 'login', 'vt-backdrop': 'backdrop', 'vt-units': 'units', 'vt-power': 'power', 'vt-unfocused': 'unfocused' }[name];
+		const look = { 'vt-colour': 'theme', 'vt-logo-name': 'brand', 'vt-login': 'login', 'vt-backdrop': 'backdrop', 'vt-units': 'units', 'vt-rates': 'rates', 'vt-power': 'power', 'vt-unfocused': 'unfocused' }[name];
 		return E('fieldset', { 'class': 'vt-appear-set' }, [
 			E('legend', {}, [ legend ]),
 			E('div', { 'class': 'vt-appear-track' }, opts.map(o => {
@@ -2100,11 +2122,21 @@ return baseclass.extend({
 	},
 
 	/* the dashboard's groups: its network path's background, its traffic's
-	   unit, and the low-power mode */
+	   unit, how often it rates clients, and the low-power mode */
 	dashboardGroups() {
 		return [ this.backdropGroup(),
 			this.appearGroup('vt-units', _('Speed units'), [ [ 'bits', _('Bits/s') ], [ 'bytes', _('Bytes/s') ] ], v => this.setUnitsPref(v)),
+			this.ratesGroup(),
 			this.appearGroup('vt-power', _('Low-power router'), [ [ 'normal', _('Off') ], [ 'low', _('On') ] ], v => this.setPowerPref(v)) ];
+	},
+
+	/* Client rates, with what goes faster in a line under it */
+	ratesGroup() {
+		const set = this.appearGroup('vt-rates', _('Client rates'), [ [ '5', _('Every 5 s') ], [ '2', _('Every 2 s') ] ], v => this.setRatesPref(v));
+		set.setAttribute('aria-describedby', 'vt-rates-help');
+		set.appendChild(E('p', { 'class': 'vt-appear-note', 'id': 'vt-rates-help' }, [
+			_('Every 2 s for this router\'s Wi-Fi clients and hosts alone on a port; per-device traffic reads every 2 s where it can. Other rates as often as their source reads them. Low-power router turns it off.') ]));
+		return set;
 	},
 
 	appearanceEl() {
@@ -2292,7 +2324,7 @@ return baseclass.extend({
 
 	syncAppearance() {
 		if (!this.appear) return;
-		const now = { 'vt-colour': this.themePref(), 'vt-logo-name': this.brandPref(), 'vt-login': this.loginPref(), 'vt-backdrop': this.backdropPref(), 'vt-units': this.unitsPref(), 'vt-power': this.powerPref(), 'vt-unfocused': this.unfocusedPref(), 'vt-update': this.updatePref() };
+		const now = { 'vt-colour': this.themePref(), 'vt-logo-name': this.brandPref(), 'vt-login': this.loginPref(), 'vt-backdrop': this.backdropPref(), 'vt-units': this.unitsPref(), 'vt-rates': this.ratesPref(), 'vt-power': this.powerPref(), 'vt-unfocused': this.unfocusedPref(), 'vt-update': this.updatePref() };
 		Array.prototype.forEach.call(this.appear.querySelectorAll('input[type="radio"]'), r => { r.checked = (now[r.name] === r.value); });
 		const state = this.lookState();
 		const note = state === 'relogin' ? _('Log in again to save Appearance for every browser.')
