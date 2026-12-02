@@ -1,7 +1,7 @@
 // Copyright 2022-2025 tty228 <tty228@yeah.net> zzsj0928
 // Licensed to the public under the Apache License 2.0.
 
-import { popen, open, readfile, access, mkdir, error } from 'fs';
+import { popen, open, readfile, access, chmod, mkdir, error } from 'fs';
 import { cursor } from 'uci';
 import { translate } from 'luci.core';
 
@@ -30,6 +30,85 @@ function ip_blacklist_path(timeout, persist) {
 		persist = "1";
 	return "" + (timeout ?? "") == "0" && "" + persist == "1"
 		? "/usr/bin/pushbot/api/ip_blacklist" : "/tmp/pushbot/ip_blacklist";
+}
+
+function validate_bark_settings(data, previous, secrets) {
+	let value = name => name in data ? data[name] : previous[name];
+	let setting_error = (field, message) => ({ ok: false, field, error: message });
+	if (value('bark_level') == "critical" && data.bark_volume != null && data.bark_volume != "" &&
+	    (type(data.bark_volume) != 'string' || !match(data.bark_volume, /^(10|[0-9])$/)))
+		return setting_error('bark_volume', translate("Enter an integer from 0 to 10."));
+	if (value('bark_archive') != "0" && data.bark_report_ttl != null && data.bark_report_ttl != "" &&
+	    (type(data.bark_report_ttl) != 'string' || !match(data.bark_report_ttl, /^[1-9][0-9]*$/)))
+		return setting_error('bark_report_ttl', translate("Enter a positive number of seconds."));
+	if ('bark_report_id' in data && (type(data.bark_report_id) != 'string' || length(data.bark_report_id) > 64))
+		return setting_error('bark_report_id', translate("Use a report ID of at most 64 bytes."));
+	if (secrets.key != null && secrets.key != "" &&
+	    (type(secrets.key) != 'string' || !(length(secrets.key) in [16, 24, 32]) || !match(secrets.key, /^[ -~]+$/)))
+		return setting_error('bark_encryption_key', translate("Enter a 16, 24, or 32 character ASCII encryption key."));
+	if (data.bark_basic_user != null &&
+	    (type(data.bark_basic_user) != 'string' || match(data.bark_basic_user, /[:[:cntrl:]]/)))
+		return setting_error('bark_basic_user', translate("Enter a username without colons or control characters."));
+	if (secrets.password != null && (type(secrets.password) != 'string' || match(secrets.password, /[[:cntrl:]]/)))
+		return setting_error('bark_basic_password', translate("Enter a password without control characters."));
+	if ('bark_basic_enable' in data && !(data.bark_basic_enable in ["0", "1"]))
+		return setting_error('bark_basic_enable', translate("Invalid HTTP Basic authentication setting."));
+
+	let server = value('bark_srv');
+	let mode = value('bark_srv_enable');
+	let username = value('bark_basic_user');
+	let basic_enabled = value('bark_basic_enable') == "1";
+	if (mode == "1" || (!mode && server)) {
+		if (!server)
+			return setting_error('bark_srv', translate("Enter the self-hosted Bark server address."));
+		let parsed = type(server) == 'string' && match(server, /^(https?):\/\/([^\/@%\s?#]+)(\/[^?#]*)?$/);
+		if (!parsed || match(server, /[[:space:][:cntrl:]\\]/))
+			return setting_error('bark_srv', translate("Enter a valid Bark server address starting with http:// or https://."));
+		if (basic_enabled) {
+			if (!username)
+				return setting_error('bark_basic_user', translate("Enter the HTTP Basic username."));
+			if (parsed[1] != 'https')
+				return setting_error('bark_srv', translate("HTTP Basic authentication requires an HTTPS server address."));
+			if (match(lc(parsed[2]), /^api\.day\.app\.?(:[0-9]+)?$/))
+				return setting_error('bark_srv', translate("Turn off self-hosting to use the public Bark server."));
+		}
+		if (username && previous.bark_basic_password && !secrets.password && !secrets.clear_basic &&
+		    (replace(server, /\/$/, '') != replace(previous.bark_srv ?? '', /\/$/, '') ||
+		     username != previous.bark_basic_user)) {
+			if (basic_enabled)
+				return setting_error('bark_basic_password', translate("Enter the password for the new Bark server or username."));
+			return setting_error('bark_srv', translate("Open HTTP Basic authentication to clear or replace the saved password before saving."));
+		}
+	}
+	if (value('bark_encryption') == "1") {
+		if (secrets.clear_key)
+			return setting_error('bark_encryption', translate("Turn off push encryption before clearing the saved key."));
+		if (!secrets.key && !previous.bark_encryption_key)
+			return setting_error('bark_encryption_key', translate("Enter the Bark encryption key."));
+		if (!access("/usr/bin/pushbot-bark-crypto", "x"))
+			return setting_error('bark_encryption_key', translate("Install pushbot-bark-crypto to enable Bark push encryption."));
+	}
+	return null;
+}
+
+function bark_test_result(code) {
+	switch (code) {
+	case 'accepted': return { ok: true, accepted: true };
+	case 'missing_server': return { ok: false, field: 'bark_srv', error: translate("Enter the self-hosted Bark server address.") };
+	case 'invalid_server': return { ok: false, field: 'bark_srv', error: translate("Enter a valid Bark server address starting with http:// or https://.") };
+	case 'missing_basic_user': return { ok: false, field: 'bark_basic_user', error: translate("Enter the HTTP Basic username.") };
+	case 'basic_requires_https': return { ok: false, field: 'bark_srv', error: translate("HTTP Basic authentication requires an HTTPS server address.") };
+	case 'public_basic': return { ok: false, field: 'bark_srv', error: translate("Turn off self-hosting to use the public Bark server.") };
+	case 'missing_token': return { ok: false, field: 'bark_token', error: translate("Enter the Bark device token.") };
+	case 'missing_key': return { ok: false, field: 'bark_encryption_key', error: translate("Enter the Bark encryption key.") };
+	case 'invalid_key': return { ok: false, field: 'bark_encryption_key', error: translate("Enter a 16, 24, or 32 character ASCII encryption key.") };
+	case 'missing_crypto': return { ok: false, field: 'bark_encryption_key', error: translate("Install pushbot-bark-crypto to enable Bark push encryption.") };
+	case 'auth_failed': return { ok: false, field: 'bark_basic_password', error: translate("Bark authentication failed. Check the username and password.") };
+	case 'connection_failed': return { ok: false, field: 'bark_srv', error: translate("Could not connect to Bark. Check the server address and network.") };
+	case 'too_long': return { ok: false, error: translate("The Bark message is too large. Shorten it or use compact mode.") };
+	case 'rejected': return { ok: false, field: 'bark_token', error: translate("Bark rejected the push or one of the devices. Check the device tokens.") };
+	default: return { ok: false, error: translate("Bark test failed. Check the PushBot log.") };
+	}
 }
 
 return {
@@ -88,8 +167,17 @@ return {
 	},
 
 	act_send_test: function() {
-		system("/usr/bin/pushbot/pushbot test >/dev/null 2>&1 &");
 		http.prepare_content("application/json");
+		if (cursor().get("pushbot", "pushbot", "jsonpath") == '/usr/bin/pushbot/api/bark.json') {
+			// This test can run while Save is restarting the daemon by its absolute command line.
+			let test = popen("cd /usr/bin/pushbot && exec ./pushbot test 2>&1", "r");
+			let output = test ? test.read("all") : "";
+			if (test) test.close();
+			let result = match(output ?? "", /(^|\n)BARK_TEST:([a-z_]+)(\n|$)/);
+			http.write_json(bark_test_result(result ? result[2] : ""));
+			return;
+		}
+		system("/usr/bin/pushbot/pushbot test >/dev/null 2>&1 &");
 		http.write_json({ ok: true });
 	},
 
@@ -289,6 +377,9 @@ return {
 			"pushdeer_key","pushdeer_srv_enable","pushdeer_srv","fs_webhook",
 			"bark_token","bark_srv_enable","bark_srv","bark_sound",
 			"bark_icon_enable","bark_icon","bark_level","device_name",
+			"bark_volume","bark_call","bark_url","bark_archive",
+			"bark_report_level","bark_report_group","bark_report_ttl","bark_report_id",
+			"bark_encryption","bark_basic_enable","bark_basic_user",
 			"sleeptime","oui_data","oui_dir","reset_regularly","debuglevel",
 			"pushbot_sheep","starttime","endtime","dnd_low_range","macmechanism",
 			"pushbot_interface","macmechanism2","crontab","regular_time",
@@ -315,6 +406,10 @@ return {
 			let v = section[o];
 			if (v != null) cfg[o] = v;
 		}
+		if (!cfg.bark_srv_enable) cfg.bark_srv_enable = cfg.bark_srv ? "1" : "0";
+		if (cfg.bark_basic_enable == null) cfg.bark_basic_enable = "0";
+		cfg.bark_encryption_key_saved = type(section.bark_encryption_key) == 'string' && length(section.bark_encryption_key) > 0;
+		cfg.bark_basic_password_saved = type(section.bark_basic_password) == 'string' && length(section.bark_basic_password) > 0;
 
 		/* lite_enable: may be space-separated string or list */
 		let lite_raw = section["lite_enable"];
@@ -490,9 +585,29 @@ return {
 			http.write_json({ ok: false, error: "invalid json" });
 			return;
 		}
-
 		/* 先合并本次设置再选路径，不依赖 JSON 字段遍历顺序。 */
 		let previous = cursor().get_all("pushbot", "pushbot") ?? {};
+		let eff_jsonpath = ("jsonpath" in data) ? data.jsonpath : previous.jsonpath;
+		let bark = {};
+		if (eff_jsonpath == "/usr/bin/pushbot/api/bark.json") {
+			bark = {
+				key: data.bark_encryption_key,
+				password: data.bark_basic_password,
+				clear_key: data.bark_clear_encryption_key == "1",
+				clear_basic: data.bark_clear_basic_password == "1"
+			};
+			delete data.bark_encryption_key;
+			delete data.bark_basic_password;
+			delete data.bark_clear_encryption_key;
+			delete data.bark_clear_basic_password;
+			let bark_error = validate_bark_settings(data, previous, bark);
+			if (bark_error) { http.write_json(bark_error); return; }
+			data.bark_srv_migrated = "1";
+		} else {
+			for (let opt in keys(data)) {
+				if (substr(opt, 0, 5) == 'bark_') delete data[opt];
+			}
+		}
 		if ("ip_black_persist" in data) {
 			let p = data.ip_black_persist;
 			if (p == null || p == "" || p == "undefined" || p == "null") p = "1";
@@ -633,7 +748,6 @@ return {
 			"/usr/bin/pushbot/api/dingding.json": true,
 			"/usr/bin/pushbot/api/wxpusher.json": true
 		};
-		let eff_jsonpath = ("jsonpath" in data) ? data.jsonpath : previous.jsonpath;
 		if (!(eff_jsonpath in TABLE_SUPPORTED))
 			data.table_format = "0";
 
@@ -700,7 +814,19 @@ return {
 				}
 			}
 		}
-		if (uci_commit("pushbot") != 0) {
+		let config_saved;
+		if (bark.key || bark.password || bark.clear_key || bark.clear_basic) {
+			let u = cursor();
+			config_saved = chmod("/etc/config/pushbot", 0o600) &&
+				(!bark.clear_key || !previous.bark_encryption_key || u.delete("pushbot", "pushbot", "bark_encryption_key")) &&
+				(!bark.clear_basic || !previous.bark_basic_password || u.delete("pushbot", "pushbot", "bark_basic_password")) &&
+				(!bark.clear_key && bark.key ? u.set("pushbot", "pushbot", "bark_encryption_key", bark.key) : true) &&
+				(!bark.clear_basic && bark.password ? u.set("pushbot", "pushbot", "bark_basic_password", bark.password) : true) &&
+				u.commit("pushbot");
+		} else {
+			config_saved = uci_commit("pushbot") == 0;
+		}
+		if (!config_saved) {
 			http.write_json({ ok: false, error: "cannot commit pushbot configuration" });
 			return;
 		}
@@ -1015,15 +1141,32 @@ return {
 		system("echo after_cp_lines=$(wc -l < /etc/config/pushbot) >> /tmp/pushbot/pushbot.log");
 
 		/* 写回保留的参数 */
-		for (let k in keep) {
-			let v = "" + keep[k];
-			system("echo uci_set_" + k + " >> /tmp/pushbot/pushbot.log");
-			system("/sbin/uci -q set pushbot.pushbot." + k + "='" + v + "'");
+		if (prefix == "bark") {
+			let restored = cursor();
+			if ((keep.bark_encryption_key || keep.bark_basic_password) && !chmod("/etc/config/pushbot", 0o600)) {
+				http.prepare_content("application/json");
+				http.write_json({ ok: false, error: "cannot protect Bark credentials" });
+				return;
+			}
+			for (let k in keep) {
+				restored.set("pushbot", "pushbot", k, "" + keep[k]);
+			}
+			if (!restored.commit("pushbot")) {
+				http.prepare_content("application/json");
+				http.write_json({ ok: false, error: "cannot restore pushbot configuration" });
+				return;
+			}
+		} else {
+			for (let k in keep) {
+				let v = "" + keep[k];
+				system("echo uci_set_" + k + " >> /tmp/pushbot/pushbot.log");
+				system("/sbin/uci -q set pushbot.pushbot." + k + "='" + v + "'");
+			}
+			system("/sbin/uci -q commit pushbot");
 		}
-		system("/sbin/uci -q commit pushbot");
 		system("echo after_commit_lines=$(wc -l < /etc/config/pushbot) >> /tmp/pushbot/pushbot.log");
 		http.prepare_content("application/json");
-		http.write_json({ ok: true, prefix: prefix, restored_keys: Object.keys(keep) });
+		http.write_json({ ok: true, prefix: prefix, restored_keys: prefix == "bark" ? keys(keep) : Object.keys(keep) });
 	},
 
 	/* compatibility: index — no-op, menu registration is handled by menu.d JSON */

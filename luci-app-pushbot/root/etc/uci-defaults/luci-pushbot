@@ -1,5 +1,31 @@
 #!/bin/sh
 
+# 原版有自建 Bark 地址时始终使用该地址。迁移一次，保留原来的发送目的地。
+(
+	backup_dir=/tmp/pushbot/cf.bak/etc/config
+	config_dir=/etc/config
+	save_dir=/tmp/.uci
+	if [ -f "$backup_dir/pushbot" ]; then
+		config_dir="$backup_dir"
+		save_dir="$backup_dir/.uci"
+		uci() { /sbin/uci -c "$config_dir" -t "$save_dir" "$@"; }
+	fi
+	[ "$(uci -q get pushbot.pushbot.bark_srv_migrated)" != 1 ] || exit 0
+	server=$(uci -q get pushbot.pushbot.bark_srv) || exit 0
+	[ -n "$server" ] || exit 0
+	authority=${server#*://}
+	case "${authority%%/*}" in
+		*@*) ucode /usr/bin/pushbot/bark-migrate.uc "$config_dir" "$save_dir" || exit 1 ;;
+		*) uci -q set pushbot.pushbot.bark_srv_enable=1 &&
+			uci -q set pushbot.pushbot.bark_srv_migrated=1 && uci -q commit pushbot || exit 1 ;;
+	esac
+	# apk 的 postinst 晚于服务启动。仅当前使用 Bark 时，提前写回迁移后的主配置。
+	if [ -f "$backup_dir/pushbot" ] &&
+	   [ "$(uci -q get pushbot.pushbot.jsonpath)" = /usr/bin/pushbot/api/bark.json ]; then
+		cp -p "$backup_dir/pushbot" /etc/config/pushbot || exit 1
+	fi
+) || exit 1
+
 uci -q batch <<-EOF >/dev/null
 	delete ucitrack.@pushbot[-1]
 	add ucitrack pushbot

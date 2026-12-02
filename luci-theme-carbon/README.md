@@ -190,6 +190,10 @@ npx playwright install chromium && npm run test:browser
 
 See [tests/README.md](tests/README.md) for the Docker-based updater and template tests.
 
+## Star History
+
+[![Star History Chart](https://api.star-history.com/chart?repos=mrjoechen/luci-theme-carbon&type=date&legend=top-left)](https://www.star-history.com/?repos=mrjoechen%2Fluci-theme-carbon&type=date&legend=top-left)
+
 ## Notices
 
 - Brand glyphs: [Simple Icons](https://simpleicons.org) (CC0 1.0). All trademarks belong to their respective owners.

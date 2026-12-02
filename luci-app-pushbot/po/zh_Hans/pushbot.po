@@ -1460,3 +1460,207 @@ msgstr "当前配置有未保存的改动，将先保存配置再进行测试，
 
 msgid "Duplicate entries were ignored"
 msgstr "存在重复，已忽略重复的条目"
+
+msgid "Separate multiple device keys with commas or spaces."
+msgstr "多个设备密钥用逗号或空格分隔。"
+
+msgid "Critical alert"
+msgstr "重要警告"
+
+msgid "Critical alerts require permission in the Bark app."
+msgstr "重要警告需要在 Bark App 中授权。"
+
+msgid "Critical alert volume"
+msgstr "重要警告音量"
+
+msgid "Enter a value from 0 to 10."
+msgstr "输入 0 到 10 之间的整数。"
+
+msgid "Repeat the ringtone for 30 seconds"
+msgstr "循环响铃 30 秒"
+
+msgid "Notification link"
+msgstr "通知跳转地址"
+
+msgid "Opens when you tap a notification."
+msgstr "点击通知时打开此地址。"
+
+msgid "Bark archive"
+msgstr "Bark 归档"
+
+msgid "Always archive"
+msgstr "始终归档"
+
+msgid "Use Bark app setting"
+msgstr "跟随 Bark App 设置"
+
+msgid "Do not archive"
+msgstr "不归档"
+
+msgid "Report notification level"
+msgstr "报告通知级别"
+
+msgid "Use alert level"
+msgstr "沿用告警级别"
+
+msgid "Reports use the normal level when alerts are critical."
+msgstr "告警使用重要警告时，报告按普通通知发送。"
+
+msgid "Report group"
+msgstr "报告分组"
+
+msgid "Leave blank to use the device name."
+msgstr "留空时使用设备名称。"
+
+msgid "Archived report lifetime (seconds)"
+msgstr "报告归档有效期（秒）"
+
+msgid "Leave blank to keep archived reports until you delete them."
+msgstr "留空时，已归档报告保留至手动删除。"
+
+msgid "Report replacement ID"
+msgstr "报告替换 ID"
+
+msgid "Set a unique ID for this router to replace the previous report. Leave blank to keep each report."
+msgstr "为此路由器设置唯一 ID，后续报告将替换上一条。留空时逐条保留。"
+
+msgid "Bark push encryption"
+msgstr "Bark 推送加密"
+
+msgid "Bark encryption key"
+msgstr "Bark 加密密钥"
+
+msgid "Install pushbot-bark-crypto and match the AES-GCM key in Bark. Enter 16, 24, or 32 ASCII characters. Leave blank to keep the saved key."
+msgstr "安装 pushbot-bark-crypto，并输入与 Bark 一致的 AES-GCM 密钥。密钥须为 16、24 或 32 个 ASCII 字符。留空时保留已保存的密钥。"
+
+msgid "HTTP Basic authentication"
+msgstr "HTTP Basic 认证"
+
+msgid "HTTP Basic username"
+msgstr "HTTP Basic 用户名"
+
+msgid "HTTP Basic password"
+msgstr "HTTP Basic 密码"
+
+msgid "Enter the HTTP Basic username."
+msgstr "请输入 HTTP Basic 用户名。"
+
+msgid "Invalid HTTP Basic authentication setting."
+msgstr "HTTP Basic 认证开关设置无效。"
+
+msgid "Leave blank to keep the saved password."
+msgstr "留空时继续使用已保存的密码。"
+
+msgid "Enter an integer from 0 to 10."
+msgstr "请输入 0 到 10 之间的整数。"
+
+msgid "Enter a positive number of seconds."
+msgstr "请输入正整数秒数。"
+
+msgid "Use a report ID of at most 64 bytes."
+msgstr "报告 ID 最多 64 字节。"
+
+msgid "Enter a 16, 24, or 32 character ASCII encryption key."
+msgstr "请输入 16、24 或 32 个 ASCII 字符的加密密钥。"
+
+msgid "Enter a username without colons or control characters."
+msgstr "用户名请使用冒号和控制字符以外的字符。"
+
+msgid "Enter a password without control characters."
+msgstr "密码请使用控制字符以外的字符。"
+
+msgid "Enter the self-hosted Bark server address."
+msgstr "请填写自建 Bark 服务器地址。"
+
+msgid "Enter a valid Bark server address starting with http:// or https://."
+msgstr "请填写以 http:// 或 https:// 开头的有效 Bark 服务器地址。"
+
+msgid "HTTP Basic authentication requires an HTTPS server address."
+msgstr "HTTP Basic 认证需要 HTTPS 服务器地址。"
+
+msgid "Turn off self-hosting to use the public Bark server."
+msgstr "使用公共 Bark 服务时，请关闭自建服务器开关。"
+
+msgid "Enter the password for the new Bark server or username."
+msgstr "请重新填写新服务器或新用户名对应的密码。"
+
+msgid "Open HTTP Basic authentication to clear or replace the saved password before saving."
+msgstr "请打开「HTTP Basic 认证」，清空或重新填写密码后再保存。"
+
+msgid "Turn off push encryption before clearing the saved key."
+msgstr "清除已保存的密钥前，请关闭加密推送。"
+
+msgid "Enter the Bark encryption key."
+msgstr "请填写 Bark 加密密钥。"
+
+msgid "Enter the Bark device token."
+msgstr "请填写 Bark 设备令牌。"
+
+msgid "Install pushbot-bark-crypto to enable Bark push encryption."
+msgstr "启用 Bark 推送加密前请先安装 pushbot-bark-crypto。"
+
+msgid "Bark authentication failed. Check the username and password."
+msgstr "Bark 服务器认证失败。请检查用户名和密码。"
+
+msgid "Could not connect to Bark. Check the server address and network."
+msgstr "无法连接 Bark 服务器。请检查地址和网络。"
+
+msgid "The Bark message is too large. Shorten it or use compact mode."
+msgstr "Bark 内容过长。请缩短内容或开启精简模式。"
+
+msgid "Bark rejected the push or one of the devices. Check the device tokens."
+msgstr "Bark 拒绝了推送，或有设备未被接受。请检查设备令牌。"
+
+msgid "Bark test failed. Check the PushBot log."
+msgstr "Bark 测试失败。请查看 PushBot 日志。"
+
+msgid "Will be cleared on save"
+msgstr "保存后清除"
+
+msgid "Configured"
+msgstr "已配置"
+
+msgid "Undo clear"
+msgstr "撤销清除"
+
+msgid "Clear saved key"
+msgstr "清除已保存的密钥"
+
+msgid "Clear Basic authentication"
+msgstr "清除 Basic 认证"
+
+msgid "Enter a new value to replace"
+msgstr "输入新值以替换"
+
+msgid "Bark server setup guide"
+msgstr "Bark 自建指南"
+
+msgid "Use the AES-GCM key from the Bark app (16, 24, or 32 ASCII characters)."
+msgstr "填写 Bark App 中的 AES-GCM 密钥，长度为 16、24 或 32 个 ASCII 字符。"
+
+msgid "Applies to archived reports."
+msgstr "对已归档的报告生效。"
+
+msgid "The Bark test sends a passive notification."
+msgstr "Bark 测试会发送一条被动通知。"
+
+msgid "Sending settings"
+msgstr "发送设置"
+
+msgid "Notification preferences"
+msgstr "通知偏好"
+
+msgid "Report options"
+msgstr "报告选项"
+
+msgid "Testing Bark…"
+msgstr "正在测试 Bark…"
+
+msgid "Bark accepted the test. Check Notification Center on your phone."
+msgstr "Bark 服务器已接收测试。请在手机的通知中心确认。"
+
+msgid "Could not get the Bark test result."
+msgstr "未能获取 Bark 测试结果。"
+
+msgid "Settings category"
+msgstr "设置类别"

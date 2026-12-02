@@ -159,8 +159,69 @@ function PB_sys(name) { var v = PB_CONFIG && PB_CONFIG.system && PB_CONFIG.syste
 function PB_sysVal(name, def) { var v = PB_CONFIG && PB_CONFIG.system && PB_CONFIG.system[name]; return (v !== undefined && v !== null) ? v : (def !== undefined ? def : null); }
 function PB_bool(opt) { return PB_val(opt) === '1'; }
 
+var PB_BARK_SECRET_FIELDS = ['bark_encryption_key', 'bark_basic_password'];
+var PB_BARK_SECRET_MASK = '••••••••';
+function PB_barkHidden(name) {
+	return document.querySelector('#pushbot_hidden_fields [name="cbid.pushbot.pushbot.' + name + '"]');
+}
+function PB_barkClearOption(name) { return 'bark_clear_' + name.slice(5); }
+function PB_updateBarkSecretHint(name) {
+	var input = document.getElementById('pb_' + name);
+	if (!input) return;
+	var field = input.closest('[data-bark-field]');
+	var saved = PB_val(name + '_saved', false);
+	var clear = PB_barkHidden(PB_barkClearOption(name));
+	var clearing = clear && clear.value === '1';
+	if (!field._hidden.value && !clearing) {
+		field._barkMasked = saved;
+		input.value = saved ? PB_BARK_SECRET_MASK : '';
+	}
+	field.querySelector('.pushbot-bark-secret-status').textContent = clearing ? '{{ _('Will be cleared on save') }}' : saved ? '{{ _('Configured') }}' : '';
+}
+function PB_syncBarkSecret(name, edited) {
+	var input = document.getElementById('pb_' + name);
+	if (!input) return;
+	var field = input.closest('[data-bark-field]');
+	if (!edited && field._barkMasked && input.value === PB_BARK_SECRET_MASK) return;
+	field._barkMasked = false;
+	field._hidden.value = input.value;
+	PB_barkHidden(PB_barkClearOption(name)).value = !input.value && PB_val(name + '_saved', false) ? '1' : '';
+	PB_updateBarkSecretHint(name);
+}
+
+function PB_showBarkFieldError(name, message) {
+	if (!/^bark_[a-z_]+$/.test(name || '')) return false;
+	var field = document.querySelector('[data-bark-field="' + name + '"]');
+	if (!field) return false;
+	var section = field.closest('[data-bark-section]');
+	if (section && section.style.display === 'none') {
+		var toggle = document.querySelector('[aria-controls="' + section.id + '"]');
+		if (toggle) toggle.click();
+	}
+	if (!field.getClientRects().length) return false;
+	var control = field.matches('button') ? field : field.querySelector('input,select,button');
+	var error = field.querySelector('.pushbot-bark-field-error');
+	if (!error) {
+		error = document.createElement('div');
+		error.className = 'pushbot-inline-description pushbot-bark-field-error';
+		error.setAttribute('role', 'alert');
+		field.appendChild(error);
+		field.addEventListener(control && control.tagName === 'BUTTON' ? 'click' : 'change', function() {
+			if (control) control.removeAttribute('aria-invalid');
+			error.remove();
+		}, { once: true });
+	}
+	error.textContent = message;
+	if (control) {
+		control.setAttribute('aria-invalid', 'true');
+		control.focus();
+	}
+	return true;
+}
+
 function PB_applyConfig(data, silent) {
 	PB_CONFIG = data;
+	PB_BARK_SECRET_FIELDS.forEach(PB_updateBarkSecretHint);
 
 	if (silent) return;
 
@@ -615,7 +676,8 @@ pb_ota_showCountdown(ov);
 			if (value != null) input.value = value;
 		} else {
 			input = document.createElement('input');
-			input.type = 'text';
+			input.type = cfg.type === 'password' ? 'password' : 'text';
+			if (input.type === 'password') input.autocomplete = 'new-password';
 			input.className = 'cbi-input-text';
 			if (cfg.placeholder) input.placeholder = cfg.placeholder;
 			if (value !== null && value !== '' && value !== undefined) input.value = value;
@@ -631,9 +693,11 @@ pb_ota_showCountdown(ov);
 		if (!cfg.noHidden) {
 			var isFlag = cfg.type === 'flag';
 			var hidden = makeHidden(name, isFlag ? (input.checked ? '1' : '0') : (value != null ? value : ''));
-			input.addEventListener('change', function() {
-				hidden.value = (input.type === 'checkbox') ? (input.checked ? '1' : '0') : input.value;
-			});
+			if (!PB_BARK_SECRET_FIELDS.includes(name)) {
+				input.addEventListener('change', function() {
+					hidden.value = (input.type === 'checkbox') ? (input.checked ? '1' : '0') : input.value;
+				});
+			}
 		}
 		wrapper._input = input;
 		wrapper._hidden = hidden;
@@ -641,7 +705,7 @@ pb_ota_showCountdown(ov);
 	}
 
 	function makeChoiceToggle(name, label, iconHtml, onChange) {
-		var hidden = makeHidden(name, PB_val(name, '0'));
+		var hidden = name === null ? document.createElement('input') : makeHidden(name, PB_val(name, '0'));
 		var on = hidden.value === '1';
 		var btn = document.createElement('button');
 		btn.type = 'button';
@@ -991,6 +1055,11 @@ pb_ota_showCountdown(ov);
 		}
 
 		/* ── mode-field map with full field configs ── */
+		var barkLevels = [
+			{v:'active',l:'{{ _('active: Default') }}'},
+			{v:'timeSensitive',l:'{{ _('timeSensitive: Time-sensitive') }}'},
+			{v:'passive',l:'{{ _('passive: Add to list only') }}'}
+		];
 		var MODE_FIELD_CFG = {
 			'/usr/bin/pushbot/api/dingding.json': [
 				{ name: 'dd_webhook', type: 'text', label: '{{ _('Webhook') }}', desc: '{{ _('DingTalk bot Webhook, enter only the part after access_token=<br><a href="https://developers.dingtalk.com/document/robots/custom-robot-access" target="_blank">Get the code</a><br><br>') }}'},
@@ -1016,13 +1085,26 @@ pb_ota_showCountdown(ov);
 				{ name: 'fs_webhook', type: 'text', label: '{{ _('WebHook') }}', desc: '{{ _('Feishu WebHook<br><a href="https://www.feishu.cn/hc/zh-CN/articles/360024984973" target="_blank">Get the code</a><br><br>') }}'},
 			],
 			'/usr/bin/pushbot/api/bark.json': [
-				{ name: 'bark_token', type: 'text', label: '{{ _('Bark Token') }}', desc: '{{ _('Get the code') }} <a href=\'https://github.com/Finb/Bark\' target=\'_blank\'>{{ _('here') }}</a><br><br>'},
+				{ name: 'bark_token', type: 'text', label: '{{ _('Bark Token') }}', desc: '{{ _('Get the code') }} <a href="https://github.com/Finb/Bark" target="_blank" rel="noopener">{{ _('here') }}</a><br>{{ _('Separate multiple device keys with commas or spaces.') }}' },
 				{ name: 'bark_srv_enable', type: 'toggle', label: '{{ _('Self-hosted Bark server') }}' },
-				{ name: 'bark_srv', type: 'text', label: '{{ _('Bark Server') }}', depends: 'bark_srv_enable', desc: '{{ _('Bark self-hosted server address<br>e.g. https://your.domain:port<br>See <a href="http://www.pushdeer.com/selfhosted.html" target="_blank">here</a> for the self-hosting guide<br><br>') }}'},
-				{ name: 'bark_sound', type: 'text', label: '{{ _('Bark Sound') }}', desc: '{{ _('Bark notification sound<br>e.g. silence.caf<br>See <a href="https://github.com/Finb/Bark/tree/master/Sounds" target="_blank">here</a> for details<br><br>') }}'},
-				{ name: 'bark_icon_enable', type: 'toggle', label: '{{ _('Bark notification icon') }}' },
-				{ name: 'bark_icon', type: 'text', label: '{{ _('Bark Icon') }}', depends: 'bark_icon_enable', desc: '{{ _('Bark notification icon (iOS 15 or above)<br>e.g. http://day.app/assets/images/avatar.jpg<br>See <a href="https://github.com/Finb/Bark#%E5%85%B6%E4%BB%96%E5%8F%82%E6%95%B0" target="_blank">here</a> for details<br><br>') }}'},
-				{ name: 'bark_level', type: 'select', label: '{{ _('Bark Level') }}', choices: [{v:'active',l:'{{ _('active: Default') }}'},{v:'timeSensitive',l:'{{ _('timeSensitive: Time-sensitive') }}'},{v:'passive',l:'{{ _('passive: Add to list only') }}'}], desc: '{{ _('Bark time-sensitive notification<br>Optional values:<br/>active: default, the system shows the notification immediately on the lock screen.<br/>timeSensitive: time-sensitive, can be shown in Focus mode.<br/>passive: only added to the notification list, no screen wake.') }}'},
+				{ name: 'bark_srv', type: 'text', label: '{{ _('Bark Server') }}', depends: 'bark_srv_enable', placeholder: 'https://bark.example.com', desc: '<a href="https://bark.day.app/#/deploy" target="_blank" rel="noopener">{{ _('Bark server setup guide') }}</a>' },
+				{ name: 'bark_basic_enable', type: 'toggle', label: '{{ _('HTTP Basic authentication') }}', depends: 'bark_srv_enable' },
+				{ name: 'bark_basic_user', type: 'text', label: '{{ _('HTTP Basic username') }}', depends: 'bark_basic_enable' },
+				{ name: 'bark_basic_password', type: 'password', value: '', label: '{{ _('HTTP Basic password') }}', depends: 'bark_basic_enable' },
+				{ name: 'bark_encryption', type: 'toggle', label: '{{ _('Bark push encryption') }}' },
+				{ name: 'bark_encryption_key', type: 'password', value: '', depends: 'bark_encryption', label: '{{ _('Bark encryption key') }}', desc: '{{ _('Install pushbot-bark-crypto to enable Bark push encryption.') }}<br>{{ _('Use the AES-GCM key from the Bark app (16, 24, or 32 ASCII characters).') }}' },
+				{ name: 'bark_sound', group: 'notifications', type: 'text', label: '{{ _('Bark Sound') }}', desc: '{{ _('Bark notification sound<br>e.g. silence.caf<br>See <a href="https://github.com/Finb/Bark/tree/master/Sounds" target="_blank">here</a> for details<br><br>') }}'},
+				{ name: 'bark_icon_enable', group: 'notifications', type: 'toggle', label: '{{ _('Bark notification icon') }}' },
+				{ name: 'bark_icon', group: 'notifications', type: 'text', label: '{{ _('Bark Icon') }}', depends: 'bark_icon_enable', desc: '{{ _('Bark notification icon (iOS 15 or above)<br>e.g. http://day.app/assets/images/avatar.jpg<br>See <a href="https://github.com/Finb/Bark#%E5%85%B6%E4%BB%96%E5%8F%82%E6%95%B0" target="_blank">here</a> for details<br><br>') }}'},
+				{ name: 'bark_level', group: 'notifications', type: 'select', label: '{{ _('Bark Level') }}', choices: barkLevels.concat([{v:'critical',l:'{{ _('Critical alert') }}'}]), desc: '{{ _('Critical alerts require permission in the Bark app.') }}' },
+				{ name: 'bark_volume', group: 'notifications', type: 'text', label: '{{ _('Critical alert volume') }}', showWhen: { field: 'bark_level', value: 'critical' }, placeholder: '5', desc: '{{ _('Enter a value from 0 to 10.') }}' },
+				{ name: 'bark_call', group: 'notifications', type: 'flag', label: '{{ _('Repeat the ringtone for 30 seconds') }}', showWhen: { field: 'bark_level', value: 'critical' } },
+				{ name: 'bark_url', group: 'notifications', type: 'text', label: '{{ _('Notification link') }}', desc: '{{ _('Opens when you tap a notification.') }}' },
+				{ name: 'bark_archive', group: 'notifications', type: 'select', label: '{{ _('Bark archive') }}', choices: [{v:'1',l:'{{ _('Always archive') }}'},{v:'default',l:'{{ _('Use Bark app setting') }}'},{v:'0',l:'{{ _('Do not archive') }}'}] },
+				{ name: 'bark_report_ttl', group: 'notifications', type: 'text', label: '{{ _('Archived report lifetime (seconds)') }}', showWhen: { field: 'bark_archive', values: ['', '1', 'default'] }, desc: '{{ _('Applies to archived reports.') }}' },
+				{ name: 'bark_report_level', group: 'reports', type: 'select', label: '{{ _('Report notification level') }}', choices: [{v:'',l:'{{ _('Use alert level') }}'}].concat(barkLevels), desc: '{{ _('Reports use the normal level when alerts are critical.') }}' },
+				{ name: 'bark_report_group', group: 'reports', type: 'text', label: '{{ _('Report group') }}', desc: '{{ _('Leave blank to use the device name.') }}' },
+				{ name: 'bark_report_id', group: 'reports', type: 'text', label: '{{ _('Report replacement ID') }}', desc: '{{ _('Set a unique ID for this router to replace the previous report. Leave blank to keep each report.') }}' },
 			],
 			'/usr/bin/pushbot/api/ntfy.json': [
 				{ name: 'ntfy_srv_enable', type: 'toggle', label: '{{ _('Self-hosted ntfy server') }}' },
@@ -1053,6 +1135,33 @@ pb_ota_showCountdown(ov);
 			]
 		};
 
+		function decorateBarkField(field, cfg) {
+			field.dataset.barkField = cfg.name;
+			if (field._input) field._input.setAttribute('aria-label', cfg.label);
+			if (!PB_BARK_SECRET_FIELDS.includes(cfg.name)) return;
+			var input = field._input;
+			input.id = 'pb_' + cfg.name;
+			makeHidden(PB_barkClearOption(cfg.name), '');
+			var body = field.querySelector('.pushbot-inline-body');
+			var state = document.createElement('div');
+			state.className = 'pushbot-inline-description pushbot-bark-secret-status';
+			body.insertBefore(state, body.firstChild);
+			input.addEventListener('focus', function() {
+				if (field._barkMasked) input.select();
+			});
+			// The saved-state mask is replaced as a unit on the first edit.
+			input.addEventListener('beforeinput', function() {
+				if (field._barkMasked) input.select();
+			});
+			input.addEventListener('input', function() {
+				PB_syncBarkSecret(cfg.name, true);
+			});
+			input.addEventListener('change', function() {
+				PB_syncBarkSecret(cfg.name);
+			});
+			PB_updateBarkSecretHint(cfg.name);
+		}
+
 		function renderModeSettings() {
 			/* 渠道不支持表格化时自动关闭 table_format 并隐藏按钮 */
 			var tfh = hiddenBox.querySelector('[name="cbid.pushbot.pushbot.table_format"]');
@@ -1067,30 +1176,62 @@ pb_ota_showCountdown(ov);
 				if (tfBtn) tfBtn.style.display = '';
 			}
 			var body = document.getElementById('pm_settings_body');
+			var isBark = modeHidden.value === '/usr/bin/pushbot/api/bark.json';
+			barkTestStatus.textContent = '';
+			barkTestStatus.hidden = !isBark;
+			tcDesc.textContent = '{{ _('Clicking the test button will save the current settings first') }}' + (isBark ? ' · {{ _('The Bark test sends a passive notification.') }}' : '');
 			body.innerHTML = '';
 			var fields = MODE_FIELD_CFG[modeHidden.value] || [];
 			if (!fields.length) {
 				body.innerHTML = '<div class="pushbot-inline-description" style="margin-top:6px">{{ _('No additional configuration needed for the current mode.') }}</div>';
 				return;
 			}
+			var groups = {};
+			var nestedToggles = {};
+			var dependentStyle = 'margin:4px 0 4px 20px;padding-left:12px;border-left:2px solid rgba(148,163,184,0.2)';
+			if (isBark) {
+				groups.connection = document.createElement('div');
+				groups.connection.className = 'pushbot-pushmode-settings';
+				body.appendChild(groups.connection);
+				[
+					{ name: 'notifications', label: '{{ _('Notification preferences') }}' },
+					{ name: 'reports', label: '{{ _('Report options') }}' }
+				].forEach(function(section) {
+					var group = document.createElement('div');
+					group.className = 'pushbot-pushmode-settings';
+					group.id = 'pb_bark_' + section.name;
+					group.dataset.barkSection = section.name;
+					group.style.cssText = dependentStyle;
+					group.style.display = 'none';
+					groups[section.name] = group;
+					var toggle = makeChoiceToggle(null, section.label, '', function(open) {
+						group.style.display = open ? '' : 'none';
+						toggle.setAttribute('aria-expanded', String(open));
+					});
+					toggle.setAttribute('aria-controls', group.id);
+					toggle.setAttribute('aria-expanded', 'false');
+					body.appendChild(toggle);
+					body.appendChild(group);
+				});
+			}
 			fields.forEach(function(cfg) {
+				var target = isBark ? groups[cfg.group || 'connection'] : body;
 				if (cfg.depends) {
 					var parentHidden = hiddenBox.querySelector('[name="cbid.pushbot.pushbot.' + cfg.depends + '"]');
 					var parentOn = parentHidden && parentHidden.value === '1';
 
 					var depWrap = document.createElement('div');
-					depWrap.style.cssText = 'margin:4px 0 4px 20px;padding-left:12px;border-left:2px solid rgba(148,163,184,0.2)';
+					depWrap.style.cssText = dependentStyle;
 					depWrap.style.display = parentOn ? '' : 'none';
 
-					var childField = makeField(cfg.name, cfg);
+					var childField = cfg.type === 'toggle' ? makeChoiceToggle(cfg.name, cfg.label, '') : makeField(cfg.name, cfg);
 					var ci = childField.querySelector('input, select, textarea');
 					if (ci) ci.name = '';
 					depWrap.appendChild(childField);
-					body.appendChild(depWrap);
+					(nestedToggles[cfg.depends] || target).appendChild(depWrap);
+					if (cfg.type === 'toggle') nestedToggles[cfg.name] = depWrap;
 
 					if (parentHidden) {
-						var origOnChange = parentHidden.onchange;
-						parentHidden.onchange = null;
 						var toggleVis = function() {
 							depWrap.style.display = parentHidden.value === '1' ? '' : 'none';
 						};
@@ -1099,6 +1240,7 @@ pb_ota_showCountdown(ov);
 						parentHidden.addEventListener('change', toggleVis);
 						toggleVis();
 					}
+					if (isBark) decorateBarkField(childField, cfg);
 					return;
 				}
 				if (cfg.showWhen) {
@@ -1109,7 +1251,8 @@ pb_ota_showCountdown(ov);
 					var swCi = swField.querySelector('input, select, textarea');
 					if (swCi) swCi.name = '';
 					showWrap.appendChild(swField);
-					body.appendChild(showWrap);
+					target.appendChild(showWrap);
+					if (isBark) decorateBarkField(swField, cfg);
 					var toggleSw = function() {
 						if (selHidden) {
 							var vals = cfg.showWhen.values || (cfg.showWhen.value != null ? [cfg.showWhen.value] : []);
@@ -1126,21 +1269,23 @@ pb_ota_showCountdown(ov);
 				}
 				if (cfg.type === 'toggle') {
 					var tb = makeChoiceToggle(cfg.name, cfg.label, '');
-					var tbi = tb.querySelector('button');
-					body.appendChild(tb);
+					target.appendChild(tb);
+					if (isBark) decorateBarkField(tb, cfg);
 					return;
 				}
 				if (cfg.type === 'flag') {
 					var flagField = makeField(cfg.name, cfg);
 					var fi = flagField.querySelector('input');
 					if (fi) fi.name = '';
-					body.appendChild(flagField);
+					target.appendChild(flagField);
+					if (isBark) decorateBarkField(flagField, cfg);
 					return;
 				}
 				var fw = makeField(cfg.name, cfg);
 				var ci = fw.querySelector('input, select, textarea');
 				if (ci) ci.name = '';
-				body.appendChild(fw);
+				target.appendChild(fw);
+				if (isBark) decorateBarkField(fw, cfg);
 			});
 		}
 
@@ -1149,14 +1294,42 @@ pb_ota_showCountdown(ov);
 		tc.type = 'button';
 		tc.textContent = '{{ _('Test Channel') }}';
 		tc.className = 'pushbot-sendtest-btn';
+		var barkTestStatus = document.createElement('div');
+		barkTestStatus.className = 'pushbot-inline-description pushbot-bark-test-status';
+		barkTestStatus.setAttribute('role', 'status');
 		tc.addEventListener('click', function(e) {
 			e.preventDefault();
 			/* 无变动直接测；有变动先确认→保存→再测（pbTestFlow） */
 			pbTestFlow(tc, '{{ _('Test Channel') }}', function() {
 				var y = new XMLHttpRequest();
+				function resetButton() {
+					tc.disabled = false;
+					tc.textContent = '{{ _('Test Channel') }}';
+				}
 				y.open('GET', '{{ dispatcher.build_url('admin', 'services', 'pushbot', 'send_test') }}', true);
-				y.onload = function() { tc.disabled = false; tc.textContent = '{{ _('Test Channel') }}'; };
-				y.onerror = function() { tc.disabled = false; tc.textContent = '{{ _('Test Channel') }}'; };
+				if (modeHidden.value !== '/usr/bin/pushbot/api/bark.json') {
+					y.onload = y.onerror = resetButton;
+					y.send();
+					return;
+				}
+				barkTestStatus.textContent = '{{ _('Testing Bark…') }}';
+				function finish(message, result) {
+					resetButton();
+					if (barkTestStatus.hidden) return;
+					barkTestStatus.textContent = message;
+					barkTestStatus.classList.toggle('is-error', !result || !result.accepted);
+					if (result && result.field) PB_showBarkFieldError(result.field, message);
+				}
+				y.timeout = 25000;
+				y.onload = function() {
+					var result;
+					try { result = JSON.parse(y.responseText); } catch(e) {}
+					if (y.status === 200 && result && result.accepted)
+						finish('{{ _('Bark accepted the test. Check Notification Center on your phone.') }}', result);
+					else
+						finish(result && result.error || '{{ _('Bark test failed. Check the PushBot log.') }}', result);
+				};
+				y.onerror = y.ontimeout = function() { finish('{{ _('Could not get the Bark test result.') }}'); };
 				y.send();
 			});
 		});
@@ -1165,6 +1338,7 @@ pb_ota_showCountdown(ov);
 		tcDesc.textContent = '{{ _('Clicking the test button will save the current settings first') }}';
 		document.getElementById('pm_col_test').appendChild(tc);
 		document.getElementById('pm_col_test').appendChild(tcDesc);
+		document.getElementById('pm_col_test').appendChild(barkTestStatus);
 
 		syncModeBtns();
 		renderModeSettings();
@@ -3928,6 +4102,7 @@ function loadLog() {
 /* ═══════════════════════════════════════════ */
 /* ── Collect hidden input data from all containers ── */
 window.__pbCollectData = function() {
+	PB_BARK_SECRET_FIELDS.forEach(function(name) { PB_syncBarkSecret(name); });
 	/* 收集前只同步 IP 黑名单，避免被其他 textarea 覆盖 */
 	var banTa = document.querySelector('#ct_ban_sub textarea');
 	var banHi = document.querySelector('[name="cbid.pushbot.pushbot.ip_black_list"]');
@@ -3958,6 +4133,11 @@ window.__pbCollectData = function() {
 			data[k] = u.length === 1 ? u[0] : u;
 		}
 	}
+	if (data.jsonpath !== '/usr/bin/pushbot/api/bark.json') {
+		Object.keys(data).forEach(function(name) {
+			if (name.startsWith('bark_')) delete data[name];
+		});
+	}
 	/* lite_enable 全关时没有 hidden input，补空值使 preview 能检测变更 & 保存能清除 */
 	if (!('lite_enable' in data) && PB_CONFIG && PB_CONFIG.config && PB_CONFIG.config.lite_enable !== undefined) {
 		data['lite_enable'] = '';
@@ -3983,9 +4163,9 @@ function PB_saveConfig(done) {
 	PB_SAVING = true;
 	var data = window.__pbCollectData(), shown = PB_blacklistValues(), base = PB_BLACK_BASE;
 	var x = new XMLHttpRequest();
-	function finish(ok) {
+	function finish(ok, inlineError) {
 		PB_SAVING = false;
-		if (!ok) pbShowToast(false);
+		if (!ok && !inlineError) pbShowToast(false);
 		done(ok);
 	}
 	x.open('POST', '{{ dispatcher.build_url('admin', 'services', 'pushbot', 'save_config') }}', true);
@@ -3997,8 +4177,24 @@ function PB_saveConfig(done) {
 		try { result = JSON.parse(x.responseText); } catch(e) {}
 		if (x.status !== 200 || !result || result.ok !== true) {
 			if (x.status === 409) alert('{{ _('IP blacklist changed. Reload the page and try again.') }}');
-			finish(false); return;
+			finish(false, result && result.error && PB_showBarkFieldError(result.field, result.error));
+			return;
 		}
+		PB_BARK_SECRET_FIELDS.forEach(function(name) {
+			var clearName = PB_barkClearOption(name);
+			if (data[clearName] === '1') {
+				var flag = PB_barkHidden(clearName);
+				if (flag && flag.value === '1') flag.value = '';
+				PB_CONFIG.config[name + '_saved'] = false;
+				PB_updateBarkSecretHint(name);
+				return;
+			}
+			if (!data[name]) return;
+			PB_CONFIG.config[name + '_saved'] = true;
+			var hidden = PB_barkHidden(name);
+			if (hidden && hidden.value === data[name]) hidden.value = '';
+			PB_updateBarkSecretHint(name);
+		});
 		/* 保存成功后复用配置刷新；用户继续编辑时不覆盖输入和基线。 */
 		var y = new XMLHttpRequest();
 		y.open('GET', '{{ dispatcher.build_url('admin', 'services', 'pushbot', 'get_config') }}', true);
@@ -4049,7 +4245,12 @@ var PB_LABELS = {
 	pp_topic_enable:'{{ _('PushPlus group push') }}', pp_topic:'PushPlus Topic',
 	pushdeer_key:'PushDeer Key', pushdeer_srv_enable:'{{ _('Self-hosted PushDeer') }}', pushdeer_srv:'PushDeer Server',
 	bark_token:'Bark Token', bark_srv_enable:'{{ _('Self-hosted Bark') }}', bark_srv:'Bark Server',
+	bark_basic_enable:'{{ _('HTTP Basic authentication') }}', bark_basic_user:'{{ _('HTTP Basic username') }}', bark_basic_password:'{{ _('HTTP Basic password') }}',
 	bark_sound:'Bark Sound', bark_icon_enable:'{{ _('Bark icon') }}', bark_icon:'Bark Icon', bark_level:'Bark Level',
+	bark_volume:'{{ _('Critical alert volume') }}', bark_call:'{{ _('Repeat the ringtone for 30 seconds') }}', bark_url:'{{ _('Notification link') }}', bark_archive:'{{ _('Bark archive') }}',
+	bark_report_level:'{{ _('Report notification level') }}', bark_report_group:'{{ _('Report group') }}', bark_report_ttl:'{{ _('Archived report lifetime (seconds)') }}', bark_report_id:'{{ _('Report replacement ID') }}',
+	bark_encryption:'{{ _('Bark push encryption') }}', bark_encryption_key:'{{ _('Bark encryption key') }}',
+	bark_clear_basic_password:'{{ _('HTTP Basic password') }}', bark_clear_encryption_key:'{{ _('Bark encryption key') }}',
 	diy_json:'{{ _('Custom push') }}', oui_data:'{{ _('OUI data') }}', oui_dir:'{{ _('OUI directory') }}', reset_regularly:'{{ _('Scheduled reset') }}', debuglevel:'{{ _('Debug') }}',
 	pushbot_sheep:'{{ _('DND') }}', starttime:'{{ _('DND start') }}', endtime:'{{ _('DND end') }}',
 	macmechanism:'{{ _('MAC filter') }}', pushbot_interface:'{{ _('Interface') }}', macmechanism2:'{{ _('MAC filter 2') }}',
@@ -4113,9 +4314,17 @@ function pbDiffChanges() {
 			: (PB_CONFIG && PB_CONFIG.config && PB_CONFIG.config[k] !== undefined) ? PB_CONFIG.config[k]
 			: (PB_CONFIG && PB_CONFIG.files && PB_CONFIG.files[k] !== undefined) ? PB_CONFIG.files[k] : undefined;
 		var newV = pend[k];
+		if (PB_BARK_SECRET_FIELDS.includes(k)) {
+			if (newV) changes.push({ opt: k, label: PB_LABELS[k], old: '', new: PB_BARK_SECRET_MASK });
+			continue;
+		}
 		if (pbNorm(oldV) === pbNorm(newV)) continue;
 		if (!oldV && (!newV || (Array.isArray(newV) && !newV.length))) continue;
-		changes.push({ opt: k, label: PB_LABELS[k] || k, old: oldV, new: newV });
+		if (k === 'bark_clear_basic_password' || k === 'bark_clear_encryption_key') {
+			changes.push({ opt: k, label: PB_LABELS[k], old: '', new: '{{ _('Will be cleared on save') }}' });
+		} else {
+			changes.push({ opt: k, label: PB_LABELS[k] || k, old: oldV, new: newV });
+		}
 	}
 	return changes;
 }
@@ -4304,6 +4513,9 @@ window.addEventListener('DOMContentLoaded', function() {
 	margin-top: 6px;
 }
 
+.pushbot-bark-field-error, .pushbot-bark-test-status.is-error { font-weight: 600; }
+.pushbot-bark-secret-status:empty, .pushbot-bark-test-status:empty, .pushbot-bark-test-status[hidden] { display: none !important; }
+
 .pushbot-inline-field {
 	display: flex;
 	flex-direction: column;
@@ -4321,6 +4533,10 @@ window.addEventListener('DOMContentLoaded', function() {
 	letter-spacing: 0.02em;
 	color: #475569;
 	text-transform: uppercase;
+}
+
+[data-bark-field] > .pushbot-inline-title {
+	text-transform: none;
 }
 
 .pushbot-inline-body {

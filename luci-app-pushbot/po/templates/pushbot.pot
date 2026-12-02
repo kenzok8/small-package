@@ -1211,3 +1211,206 @@ msgstr ""
 msgid "Access token"
 msgstr ""
 
+msgid "Separate multiple device keys with commas or spaces."
+msgstr ""
+
+msgid "Critical alert"
+msgstr ""
+
+msgid "Critical alerts require permission in the Bark app."
+msgstr ""
+
+msgid "Critical alert volume"
+msgstr ""
+
+msgid "Enter a value from 0 to 10."
+msgstr ""
+
+msgid "Repeat the ringtone for 30 seconds"
+msgstr ""
+
+msgid "Notification link"
+msgstr ""
+
+msgid "Opens when you tap a notification."
+msgstr ""
+
+msgid "Bark archive"
+msgstr ""
+
+msgid "Always archive"
+msgstr ""
+
+msgid "Use Bark app setting"
+msgstr ""
+
+msgid "Do not archive"
+msgstr ""
+
+msgid "Report notification level"
+msgstr ""
+
+msgid "Use alert level"
+msgstr ""
+
+msgid "Reports use the normal level when alerts are critical."
+msgstr ""
+
+msgid "Report group"
+msgstr ""
+
+msgid "Leave blank to use the device name."
+msgstr ""
+
+msgid "Archived report lifetime (seconds)"
+msgstr ""
+
+msgid "Leave blank to keep archived reports until you delete them."
+msgstr ""
+
+msgid "Report replacement ID"
+msgstr ""
+
+msgid "Set a unique ID for this router to replace the previous report. Leave blank to keep each report."
+msgstr ""
+
+msgid "Bark push encryption"
+msgstr ""
+
+msgid "Bark encryption key"
+msgstr ""
+
+msgid "Install pushbot-bark-crypto and match the AES-GCM key in Bark. Enter 16, 24, or 32 ASCII characters. Leave blank to keep the saved key."
+msgstr ""
+
+msgid "HTTP Basic authentication"
+msgstr ""
+
+msgid "HTTP Basic username"
+msgstr ""
+
+msgid "HTTP Basic password"
+msgstr ""
+
+msgid "Enter the HTTP Basic username."
+msgstr ""
+
+msgid "Invalid HTTP Basic authentication setting."
+msgstr ""
+
+msgid "Leave blank to keep the saved password."
+msgstr ""
+
+msgid "Enter an integer from 0 to 10."
+msgstr ""
+
+msgid "Enter a positive number of seconds."
+msgstr ""
+
+msgid "Use a report ID of at most 64 bytes."
+msgstr ""
+
+msgid "Enter a 16, 24, or 32 character ASCII encryption key."
+msgstr ""
+
+msgid "Enter a username without colons or control characters."
+msgstr ""
+
+msgid "Enter a password without control characters."
+msgstr ""
+
+msgid "Enter the self-hosted Bark server address."
+msgstr ""
+
+msgid "Enter a valid Bark server address starting with http:// or https://."
+msgstr ""
+
+msgid "HTTP Basic authentication requires an HTTPS server address."
+msgstr ""
+
+msgid "Turn off self-hosting to use the public Bark server."
+msgstr ""
+
+msgid "Enter the password for the new Bark server or username."
+msgstr ""
+
+msgid "Open HTTP Basic authentication to clear or replace the saved password before saving."
+msgstr ""
+
+msgid "Turn off push encryption before clearing the saved key."
+msgstr ""
+
+msgid "Enter the Bark encryption key."
+msgstr ""
+
+msgid "Enter the Bark device token."
+msgstr ""
+
+msgid "Install pushbot-bark-crypto to enable Bark push encryption."
+msgstr ""
+
+msgid "Bark authentication failed. Check the username and password."
+msgstr ""
+
+msgid "Could not connect to Bark. Check the server address and network."
+msgstr ""
+
+msgid "The Bark message is too large. Shorten it or use compact mode."
+msgstr ""
+
+msgid "Bark rejected the push or one of the devices. Check the device tokens."
+msgstr ""
+
+msgid "Bark test failed. Check the PushBot log."
+msgstr ""
+
+msgid "Will be cleared on save"
+msgstr ""
+
+msgid "Configured"
+msgstr ""
+
+msgid "Undo clear"
+msgstr ""
+
+msgid "Clear saved key"
+msgstr ""
+
+msgid "Clear Basic authentication"
+msgstr ""
+
+msgid "Enter a new value to replace"
+msgstr ""
+
+msgid "Bark server setup guide"
+msgstr ""
+
+msgid "Use the AES-GCM key from the Bark app (16, 24, or 32 ASCII characters)."
+msgstr ""
+
+msgid "Applies to archived reports."
+msgstr ""
+
+msgid "The Bark test sends a passive notification."
+msgstr ""
+
+msgid "Sending settings"
+msgstr ""
+
+msgid "Notification preferences"
+msgstr ""
+
+msgid "Report options"
+msgstr ""
+
+msgid "Testing Bark…"
+msgstr ""
+
+msgid "Bark accepted the test. Check Notification Center on your phone."
+msgstr ""
+
+msgid "Could not get the Bark test result."
+msgstr ""
+
+msgid "Settings category"
+msgstr ""
