@@ -3,3 +3,5 @@ config pushbot 'pushbot'
 	option pushbot_enable '0'
 	option sleeptime '60'
 	option bark_srv_migrated '1'
+	# Bark 加密组件 feed（留空使用默认 GitHub raw 地址，可指向镜像）
+	option bark_crypto_feed ''

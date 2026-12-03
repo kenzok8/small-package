@@ -1530,6 +1530,21 @@ msgstr "Bark 推送加密"
 msgid "Bark encryption key"
 msgstr "Bark 加密密钥"
 
+msgid "Install pushbot-bark-crypto before enabling Bark push encryption."
+msgstr "启用 Bark 推送加密前请先安装 pushbot-bark-crypto。"
+
+msgid "Crypto component installed"
+msgstr "加密组件已安装"
+
+msgid "Crypto component missing"
+msgstr "加密组件未安装"
+
+msgid "Install online"
+msgstr "在线安装"
+
+msgid "Online install failed. Download manually from"
+msgstr "在线安装失败，请根据当前架构手动下载安装："
+
 msgid "Install pushbot-bark-crypto and match the AES-GCM key in Bark. Enter 16, 24, or 32 ASCII characters. Leave blank to keep the saved key."
 msgstr "安装 pushbot-bark-crypto，并输入与 Bark 一致的 AES-GCM 密钥。密钥须为 16、24 或 32 个 ASCII 字符。留空时保留已保存的密钥。"
 

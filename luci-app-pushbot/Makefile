@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-pushbot
 PKG_VERSION:=6.01
-PKG_RELEASE:=19
+PKG_RELEASE:=23
 
 PKG_MAINTAINER:=tty228 <tty228@yeah.net>  zzsj0928
 
@@ -94,6 +94,16 @@ fi
 	[ -f /tmp/pushbot/wireless_ifs ] && rm -f /tmp/pushbot/wireless_ifs
 }
 exit 0
+endef
+
+# menuconfig 子选项：勾选后随主包一起带入加密组件（组件来自其独立仓库 feed，
+# 需先将该仓库添加为 feed；未添加时勾选不生效、不影响构建）
+define Package/luci-app-pushbot/config
+	config PUSHBOT_BARK_CRYPTO
+		bool "Include pushbot-bark-crypto (Bark encrypted push component)"
+		default n
+		depends on PACKAGE_luci-app-pushbot
+		select PACKAGE_pushbot-bark-crypto
 endef
 
 include $(TOPDIR)/feeds/luci/luci.mk

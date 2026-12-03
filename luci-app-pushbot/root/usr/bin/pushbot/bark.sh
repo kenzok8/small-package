@@ -142,3 +142,36 @@ bark_send() {
 		.code == 200 and ($count == 1 or ((.data | length) == $count and all(.data[]; .code == 200)))
 	' >/dev/null 2>&1 || { bark_failure rejected 'Bark 拒绝了请求或未接受全部设备，请检查令牌'; return 1; }
 }
+
+# ── Bark 加密组件（pushbot-bark-crypto）自动安装 ─────────────────
+# 组件是独立仓库按架构发布的小包，本包不携带、不锁定其版本。
+# feed 地址由 uci pushbot.pushbot.bark_crypto_feed 覆盖（镜像/自建源），
+# 默认走组件仓库 feed 分支的 raw 直连：固定链接、永不含版本号、推送即新鲜（无 CDN 滞后），
+# 索引内容随组件仓库发布自动更新，架构由 opkg/apk 自行筛选。
+BARK_CRYPTO_REPO="https://github.com/zzsj0928/pushbot-bark-crypto"
+
+bark_crypto_feed_base() {
+	local feed
+	feed=$(uci -q get pushbot.pushbot.bark_crypto_feed)
+	[ -n "$feed" ] || feed="https://raw.githubusercontent.com/zzsj0928/pushbot-bark-crypto/feed/feed"
+	printf '%s' "${feed%/}"
+}
+
+# 从 feed 安装组件；成功返回0。失败返回1，由调用方给出手动下载回落提示。
+bark_crypto_install() {
+	local base
+	base=$(bark_crypto_feed_base)
+	[ -x /usr/bin/pushbot-bark-crypto ] && return 0
+	if command -v apk >/dev/null 2>&1; then
+		grep -qF "$base/apk" /etc/apk/repositories 2>/dev/null ||
+			echo "$base/apk" >> /etc/apk/repositories
+		apk update >/dev/null 2>&1
+		apk add pushbot-bark-crypto >/dev/null 2>&1 && return 0
+	else
+		grep -qF "$base/ipk" /etc/opkg/customfeeds.conf 2>/dev/null ||
+			echo "src/gz pushbot-crypto $base/ipk" >> /etc/opkg/customfeeds.conf
+		opkg update >/dev/null 2>&1 &&
+			opkg install pushbot-bark-crypto >/dev/null 2>&1 && return 0
+	fi
+	return 1
+}

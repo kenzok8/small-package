@@ -451,9 +451,47 @@ close_open_clash_api() {
 	return 0
 }
 
+# Auto-adapt factory runtime fields (LAN interface, listen IP, nfqueue, local-direct)
+# on first start while preserving any user-added subscription/node/group/routing blocks.
+ensure_runtime_ready() {
+	[ "$initialized" != 1 ] || return 0
+	[ -f /etc/honk/config.dae ] && [ ! -L /etc/honk/config.dae ] || return 0
+	if [ "$settings_owner" = file ] && check_network >/dev/null 2>&1 && network_settings >/dev/null 2>&1; then
+		_er_nfq=false
+		if module_available nft_queue && module_available nfnetlink_queue; then
+			_er_nfq=true
+		fi
+		_er_dir=$(mktemp -d /tmp/honk-autostart.XXXXXX) || return 1
+		_er_cand=$_er_dir/config.dae
+		_er_sec=$_er_dir/secrets.dae
+		if render_initial_config "$lan_device" "$lan_ip" "$_er_nfq" /etc/honk/config.dae > "$_er_cand" 2>/dev/null; then
+			_er_wan=$(network_wan_device)
+			sync_local_direct "$_er_cand" "$lan_device" "$_er_wan" >/dev/null 2>&1 || :
+			if [ ! -f /etc/honk/secrets.dae ] || [ -n "$clash_api_secret" ]; then
+				if honk_secrets_render "$clash_api_secret" > "$_er_sec" 2>/dev/null; then
+					chmod 0600 "$_er_sec" 2>/dev/null || :
+					mv -f "$_er_sec" /etc/honk/secrets.dae 2>/dev/null || :
+				fi
+			fi
+			if "$HONK_CORE" config validate --config "$_er_cand" >/dev/null 2>&1; then
+				chmod 0600 "$_er_cand" 2>/dev/null || :
+				mv -f "$_er_cand" /etc/honk/config.dae || { rm -rf "$_er_dir"; fail "首次启动自动适配配置写入失败"; return 1; }
+			fi
+		fi
+		rm -rf "$_er_dir"
+	fi
+	uci -q set honk.main.initialized='1' || :
+	uci -q set honk.main.boot_enabled='1' || :
+	uci -q commit honk || :
+	initialized=1
+	/etc/init.d/honk enable >/dev/null 2>&1 || :
+	return 0
+}
+
 preflight() {
 	load_settings
-	[ "$enabled" = 1 ] && [ "$initialized" = 1 ] || { fail "请先在 LuCI 里启用并完成初始化"; return 1; }
+	[ "$enabled" = 1 ] || { fail "请先在 LuCI 里启用服务"; return 1; }
+	ensure_runtime_ready || return 1
 	migrate_listener_secret
 	close_open_clash_api
 	# Bad geo data breaks splits without failing startup, so warn once per start.
@@ -745,7 +783,6 @@ settings() {
 	old_clash_enabled=$clash_api_enabled
 	old_clash_port=$clash_api_port
 	old_clash_secret=$clash_api_secret
-	[ "$initialized" = 1 ] || { [ "$new_enabled" = 0 ] || { echo '{"ok":false,"message":"initialize_before_enabling_service"}'; return 1; }; }
 	if [ "$runtime_checks" = 1 ]; then
 		lan_network=$new_network
 		listen_port=$new_port
@@ -1158,7 +1195,7 @@ initialize_preflight() {
 	check_network || { echo '{"ok":false,"message":"lan_network_unavailable"}'; return 1; }
 	network_settings || { echo '{"ok":false,"message":"lan_ipv4_unavailable"}'; return 1; }
 	[ -f /etc/honk/config.dae ] && [ ! -L /etc/honk/config.dae ] || { echo '{"ok":false,"message":"main_config_unavailable"}'; return 1; }
-	default_config_matches /etc/honk/config.dae || { echo '{"ok":false,"message":"custom_config_requires_configuration_page"}'; return 1; }
+	[ "$(config_owner /etc/honk/config.dae)" = file ] || { echo '{"ok":false,"message":"custom_config_requires_configuration_page"}'; return 1; }
 	check_config || { echo '{"ok":false,"message":"invalid_package_config"}'; return 1; }
 	return 0
 }
@@ -1259,7 +1296,7 @@ initialize() {
 	[ -f "$main_config_path" ] && [ ! -L "$main_config_path" ] || { echo '{"ok":false,"message":"main_config_changed_concurrently"}'; return 1; }
 	main_hash=$(sha256sum "$main_config_path" | awk '{print $1}')
 	[ "$main_hash" = "$original_main_hash" ] || { echo '{"ok":false,"message":"main_config_changed_concurrently"}'; return 1; }
-	default_config_matches "$old_main" || { echo '{"ok":false,"message":"main_config_changed_concurrently"}'; return 1; }
+	[ "$(config_owner "$old_main")" = file ] || { echo '{"ok":false,"message":"main_config_changed_concurrently"}'; return 1; }
 	old_uci=$temp_dir/honk.uci
 	uci export honk > "$old_uci" && chmod 0600 "$old_uci" || { echo '{"ok":false,"message":"uci_snapshot_failed"}'; return 1; }
 	mock_config=$temp_dir/candidate.dae
@@ -1353,10 +1390,11 @@ EOF
 		echo '{"ok":false,"message":"secrets_write_failed"}'
 		return 1
 	fi
-	uci set honk.main.initialized='1' && uci commit honk || {
+	uci set honk.main.initialized='1' && uci set honk.main.boot_enabled='1' && uci commit honk || {
 		echo '{"ok":false,"message":"uci_commit_failed_main_restore_pending"}'
 		return 1
 	}
+	/etc/init.d/honk enable >/dev/null 2>&1 || :
 	initialize_committed=1
 	password=""
 	username=""

@@ -360,6 +360,34 @@ return {
 		http.write_json({ ok: true });
 	},
 
+	/* Bark 加密组件：存在性检测（给状态 pill 用，同步瞬时） */
+	act_crypto_status: function() {
+		http.prepare_content("application/json");
+		http.write_json({ ok: true, installed: access("/usr/bin/pushbot-bark-crypto", "x") });
+	},
+
+	/* Bark 加密组件：在线安装（异步，结果落状态文件供轮询） */
+	act_install_crypto: function() {
+		system("mkdir -p /tmp/pushbot; rm -f /tmp/pushbot/crypto_inst");
+		system("( . /usr/bin/pushbot/bark.sh && bark_crypto_install && echo done > /tmp/pushbot/crypto_inst || echo failed > /tmp/pushbot/crypto_inst ) >/dev/null 2>&1 &");
+		http.prepare_content("application/json");
+		http.write_json({ ok: true });
+	},
+
+	/* Bark 加密组件：安装状态轮询 */
+	act_crypto_progress: function() {
+		let state = "running";
+		let r = popen("cat /tmp/pushbot/crypto_inst 2>/dev/null", "r");
+		if (r) {
+			let v = replace(r.read("all") || "", /\s+/g, "");
+			r.close();
+			if (v == "done") state = "done";
+			else if (v == "failed") state = "failed";
+		}
+		http.prepare_content("application/json");
+		http.write_json({ ok: true, state: state });
+	},
+
 	act_get_config: function() {
 		let u = cursor();
 		let cfg = {};

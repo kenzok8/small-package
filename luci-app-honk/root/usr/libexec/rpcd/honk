@@ -148,8 +148,7 @@ status() {
 	kernel=$(uname -r)
 	errors=""
 	if [ "$enabled" != 1 ]; then errors="$errors disabled"; fi
-	if [ "$initialized" != 1 ]; then errors="$errors not_initialized"; fi
-	if [ "$enabled" = 1 ] && [ "$initialized" = 1 ] && [ "$running" != 1 ]; then errors="$errors service_not_running"; fi
+	if [ "$enabled" = 1 ] && [ "$running" != 1 ]; then errors="$errors service_not_running"; fi
 	if [ "$running" = 1 ] && [ "$api_ready" != 1 ] && [ "$api_enabled" = 1 ]; then errors="$errors api_unavailable"; fi
 	if [ "$running" = 1 ] && [ "$core_ready" != 1 ]; then errors="$errors core_not_ready"; fi
 	if [ -d "$HONK_LOCK_DIR" ]; then
@@ -203,11 +202,7 @@ status() {
 }
 
 service_ready_config() {
-	local enabled initialized db_state
-	config_load honk
-	config_get_bool enabled main enabled 0
-	config_get_bool initialized main initialized 0
-	[ "$initialized" = 1 ] || return 1
+	local db_state
 	if [ -f /etc/honk/state/honk.db ] && [ ! -L /etc/honk/state/honk.db ] && command -v sqlite3 >/dev/null 2>&1; then
 		db_state=$(sqlite3 /etc/honk/state/honk.db 'PRAGMA quick_check;' 2>/dev/null) || db_state=failed
 		[ "$db_state" = ok ] || { config_error=state_database_corrupt; return 1; }
@@ -1191,7 +1186,14 @@ import_dae() {
 }
 
 set_enabled() {
-	uci set "honk.main.enabled=$1" && uci commit honk
+	uci set "honk.main.enabled=$1" || return 1
+	if [ "$1" = 1 ]; then
+		uci set honk.main.boot_enabled=1 || return 1
+	fi
+	uci commit honk || return 1
+	if [ "$1" = 1 ]; then
+		/etc/init.d/honk enable >/dev/null 2>&1 || true
+	fi
 }
 
 procd_core_pid() {
@@ -1728,9 +1730,10 @@ config_apply_candidate() {
 		emit_result false config_write_failed
 		return 1
 	fi
-	if ! uci set honk.main.enabled=1 || ! uci set honk.main.initialized=1 || ! uci commit honk || ! chmod 0600 /etc/config/honk; then
+	if ! uci set honk.main.enabled=1 || ! uci set honk.main.boot_enabled=1 || ! uci set honk.main.initialized=1 || ! uci commit honk || ! chmod 0600 /etc/config/honk; then
 		apply_failed=1
 	else
+		/etc/init.d/honk enable >/dev/null 2>&1 || true
 		apply_failed=0
 	fi
 	if [ "$apply_failed" = 0 ] && honk_lifecycle_start 20; then

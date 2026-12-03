@@ -204,7 +204,7 @@ function urlHost(hostname) {
 }
 
 function localWebUi(status) {
-	if (!status || !status.initialized || !status.running || !status.api_ready || !status.api_url)
+	if (!status || !status.running || !status.api_ready || !status.api_url)
 		return null;
 
 	try {

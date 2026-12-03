@@ -1092,7 +1092,7 @@ pb_ota_showCountdown(ov);
 				{ name: 'bark_basic_user', type: 'text', label: '{{ _('HTTP Basic username') }}', depends: 'bark_basic_enable' },
 				{ name: 'bark_basic_password', type: 'password', value: '', label: '{{ _('HTTP Basic password') }}', depends: 'bark_basic_enable' },
 				{ name: 'bark_encryption', type: 'toggle', label: '{{ _('Bark push encryption') }}' },
-				{ name: 'bark_encryption_key', type: 'password', value: '', depends: 'bark_encryption', label: '{{ _('Bark encryption key') }}', desc: '{{ _('Install pushbot-bark-crypto to enable Bark push encryption.') }}<br>{{ _('Use the AES-GCM key from the Bark app (16, 24, or 32 ASCII characters).') }}' },
+				{ name: 'bark_encryption_key', type: 'password', value: '', depends: 'bark_encryption', label: '{{ _('Bark encryption key') }}', desc: '{{ _('Install pushbot-bark-crypto before enabling Bark push encryption.') }}<br><span id="bark_crypto_pill" style="display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;white-space:nowrap;vertical-align:middle;background:rgba(148,163,184,0.15);color:#64748b;border:1px solid rgba(148,163,184,0.3)">...</span> <button type="button" id="bark_crypto_btn" class="pushbot-choice-button" style="font-size:11px;padding:3px 8px">{{ _('Install online') }}</button><br><span id="bark_crypto_manual" style="display:none;font-size:12px;color:#ea580c">{{ _('Online install failed. Download manually from') }} <a href="https://github.com/zzsj0928/pushbot-bark-crypto/releases" target="_blank" rel="noopener">pushbot-bark-crypto Releases</a></span><br>{{ _('Use the AES-GCM key from the Bark app (16, 24, or 32 ASCII characters).') }}' },
 				{ name: 'bark_sound', group: 'notifications', type: 'text', label: '{{ _('Bark Sound') }}', desc: '{{ _('Bark notification sound<br>e.g. silence.caf<br>See <a href="https://github.com/Finb/Bark/tree/master/Sounds" target="_blank">here</a> for details<br><br>') }}'},
 				{ name: 'bark_icon_enable', group: 'notifications', type: 'toggle', label: '{{ _('Bark notification icon') }}' },
 				{ name: 'bark_icon', group: 'notifications', type: 'text', label: '{{ _('Bark Icon') }}', depends: 'bark_icon_enable', desc: '{{ _('Bark notification icon (iOS 15 or above)<br>e.g. http://day.app/assets/images/avatar.jpg<br>See <a href="https://github.com/Finb/Bark#%E5%85%B6%E4%BB%96%E5%8F%82%E6%95%B0" target="_blank">here</a> for details<br><br>') }}'},
@@ -3050,6 +3050,69 @@ cuSub.appendChild(mkBtn('{{ _('Traffic DND') }}',cdOn,function(on){updateFlagInp
 	setTimeout(function(){try{initPushModeCard();}catch(e){console.error('initPushModeCard:',e);}}, 250);
 	setTimeout(function(){try{initTerminalCard();}catch(e){console.error('initTerminalCard:',e);}}, 300);
 	setTimeout(function(){try{initDisturbCard();}catch(e){console.error('initDisturbCard:',e);}}, 350);
+
+	/* Bark 加密组件状态行：pill 检测 + 在线安装 + 失败回落手动途径 */
+	function initBarkCryptoRow() {
+		var pill = document.getElementById('bark_crypto_pill');
+		if (!pill) { setTimeout(initBarkCryptoRow, 200); return; }
+		if (pill.getAttribute('data-ready')) return;
+		pill.setAttribute('data-ready', '1');
+		var btn = document.getElementById('bark_crypto_btn');
+		var manual = document.getElementById('bark_crypto_manual');
+		var PILL_OK = 'display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;white-space:nowrap;vertical-align:middle;background:rgba(34,197,94,0.15);color:#16a34a;border:1px solid rgba(34,197,94,0.3)';
+		var PILL_NO = 'display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;white-space:nowrap;vertical-align:middle;background:rgba(249,115,22,0.15);color:#ea580c;border:1px solid rgba(249,115,22,0.3)';
+		function paint(installed) {
+			if (installed) {
+				pill.textContent = '{{ _('Crypto component installed') }}';
+				pill.style.cssText = PILL_OK;
+				if (btn) btn.style.display = 'none';
+				if (manual) manual.style.display = 'none';
+			} else {
+				pill.textContent = '{{ _('Crypto component missing') }}';
+				pill.style.cssText = PILL_NO;
+				if (btn) btn.style.display = '';
+			}
+		}
+		function refresh() {
+			XHR.get('{{ dispatcher.build_url("admin", "services", "pushbot", "crypto_status") }}', null, function(x, data) {
+				if (data && data.ok) paint(!!data.installed);
+			});
+		}
+		refresh();
+		/* 点亮 Bark 推送加密的那一刻就检测（页面启用加密即提示） */
+		var hid = document.querySelector('input[name="cbid.pushbot.pushbot.bark_encryption"]');
+		if (hid) hid.addEventListener('change', function() {
+			if (hid.value === '1') refresh();
+		});
+		if (btn) btn.addEventListener('click', function() {
+			btn.disabled = true;
+			btn.textContent = '{{ _('Installing...') }}';
+			if (manual) manual.style.display = 'none';
+			XHR.get('{{ dispatcher.build_url("admin", "services", "pushbot", "install_crypto") }}', null, function() {
+				var n = 0;
+				var t = setInterval(function() {
+					n++;
+					XHR.get('{{ dispatcher.build_url("admin", "services", "pushbot", "crypto_progress") }}', null, function(x2, d) {
+						if (!d || !d.ok) return;
+						if (d.state === 'done' || d.state === 'failed' || n > 90) {
+							clearInterval(t);
+							btn.disabled = false;
+							btn.textContent = '{{ _('Install online') }}';
+							if (d.state === 'failed' || n > 90) {
+								if (manual) manual.style.display = 'inline';
+								paint(false);
+							} else {
+								refresh();
+							}
+							return;
+						}
+						btn.textContent = '{{ _('Installing...') }} (' + n + 's)';
+					});
+				}, 1000);
+			});
+		});
+	}
+	setTimeout(function(){try{initBarkCryptoRow();}catch(e){console.error('initBarkCryptoRow:',e);}}, 400);
 	/* also try direct call if DOM ready, but guard against errors */
 	if (document.readyState !== 'loading') {
 		try { initModernTabs(); } catch(e) {}

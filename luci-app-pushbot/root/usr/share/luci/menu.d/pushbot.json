@@ -103,6 +103,27 @@
 			"function": "act_check_wireless"
 		}
 	},
+	"admin/services/pushbot/crypto_status": {
+		"action": {
+			"type": "function",
+			"module": "luci.controller.pushbot",
+			"function": "act_crypto_status"
+		}
+	},
+	"admin/services/pushbot/install_crypto": {
+		"action": {
+			"type": "function",
+			"module": "luci.controller.pushbot",
+			"function": "act_install_crypto"
+		}
+	},
+	"admin/services/pushbot/crypto_progress": {
+		"action": {
+			"type": "function",
+			"module": "luci.controller.pushbot",
+			"function": "act_crypto_progress"
+		}
+	},
 	"admin/services/pushbot/get_config": {
 		"action": {
 			"type": "function",

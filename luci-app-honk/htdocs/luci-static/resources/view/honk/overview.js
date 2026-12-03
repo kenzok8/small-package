@@ -166,14 +166,11 @@ return view.extend({
 		const page = E('div', { 'class': 'cbi-map honk-page' });
 		const statusArea = E('div');
 		const actionMessage = E('p', { 'class': 'honk-status-msg', 'role': 'status' }, '');
-		const setupArea = E('div');
 		let currentStatus = data.status;
 		/* 表单加载时的配置摘要；自动刷新后仍用它，避免拿新 SHA 提交旧表单值。 */
 		let formSnapshotSha = null;
 		let busy = false;
-		let setupBusy = false;
 		let settingsBusy = false;
-		let setupState = null;
 		const probeState = { open: false, running: false, rows: null, error: false };
 
 		function runConnectivityProbe() {
@@ -263,9 +260,7 @@ return view.extend({
 				'type': 'button',
 				'data-action': running ? 'stop' : 'start'
 			}, running ? _('Stop') : _('Start'));
-			toggle.disabled = busy || !status.initialized;
-			if (!status.initialized)
-				toggle.title = _('Finish the first setup first: Honk does not start without an administrator.');
+			toggle.disabled = busy;
 			toggle.addEventListener('click', function(ev) {
 				ev.preventDefault();
 				runAction(running ? 'stop' : 'start');
@@ -312,9 +307,6 @@ return view.extend({
 				statusCard.appendChild(E('ul', { 'class': 'alert-message' }, errors.map(function(token) {
 					return E('li', {}, honk.statusIssue(token));
 				})));
-
-			if (!status.initialized)
-				statusCard.appendChild(E('p', { 'class': 'honk-note', 'role': 'status' }, _('Not initialized yet. Finish the first setup below, then Honk can be started.')));
 
 			statusArea.appendChild(statusCard);
 			statusArea.appendChild(renderServiceSettings(status));
@@ -449,99 +441,11 @@ return view.extend({
 			return card;
 		}
 
-		function renderSetup(status) {
-			if (setupBusy)
-				return;
-			if (!status)
-				return;
-			const initialized = status.initialized === true;
-			if (setupState === initialized)
-				return;
-			setupState = initialized;
-			const fields = captureFields(setupArea);
-			while (setupArea.firstChild)
-				setupArea.removeChild(setupArea.firstChild);
-
-			if (initialized)
-				return;
-
-			const form = E('form', { 'class': 'honk-card' });
-			const username = E('input', { 'type': 'text', 'name': 'username', 'id': 'honk-init-username', 'autocomplete': 'username', 'required': true, 'class': 'cbi-input-text' });
-			const password = E('input', { 'type': 'password', 'name': 'password', 'id': 'honk-init-password', 'autocomplete': 'new-password', 'required': true, 'class': 'cbi-input-password' });
-			const message = E('p', { 'class': 'honk-status-msg', 'role': 'status' }, '');
-			const submit = E('button', { 'class': 'cbi-button cbi-button-positive', 'type': 'submit' }, _('Initialize Honk'));
-			form.appendChild(E('h3', { 'class': 'honk-card-title' }, _('Initial setup')));
-			form.appendChild(E('p', { 'class': 'honk-note' }, _('Create the Honk administrator account. The password is sent only for this request and is not saved by this page.')));
-			form.appendChild(E('p', { 'class': 'honk-note' }, _('Username: letters, digits, underscore, dot or hyphen (max 64 characters). Password: 8 to 128 characters.')));
-			form.appendChild(field(_('Username'), username));
-			form.appendChild(field(_('Password'), password));
-			form.appendChild(E('div', { 'class': 'cbi-page-actions' }, submit));
-			form.appendChild(message);
-			form.addEventListener('submit', function(ev) {
-				ev.preventDefault();
-				const user = username.value.trim();
-				const secret = password.value;
-				if (!user || !secret) {
-					message.textContent = _('Enter both a username and password.');
-					return;
-				}
-				/* 和后端 read_credentials 的规则保持一致，避免"看着合法却提交失败" */
-				if (!/^[A-Za-z0-9_.-]{1,64}$/.test(user)) {
-					message.textContent = _('Username may only contain letters, digits, underscore, dot or hyphen (max 64 characters).');
-					return;
-				}
-				/* 内核 auth.rs 规定密码 8–128 个字符（按 Unicode 码点计），这里先拦一道 */
-				const secretLength = Array.from(secret).length;
-				if (secretLength < 8 || secretLength > 128) {
-					message.textContent = _('The password must be between 8 and 128 characters.');
-					return;
-				}
-
-				submit.disabled = true;
-				setupBusy = true;
-				message.textContent = _('Initializing…');
-				honk.initialize(user, secret).then(honk.ensureOk).then(function(result) {
-					username.value = '';
-					password.value = '';
-					message.textContent = honk.resultMessage(result, _('Honk initialized.'));
-					return honk.status();
-				}).then(function(updatedStatus) {
-					setupBusy = false;
-					currentStatus = updatedStatus;
-					renderSetup(updatedStatus);
-					renderStatus(updatedStatus, null);
-				}).catch(function(error) {
-					password.value = '';
-					/* 以前这里把错误整个吞掉，用户只看到「初始化失败」。现在先给出
-					   具体错误码的中文说明，再顺手跑一遍系统检查，把缺什么列出来。 */
-					message.textContent = honk.errorMessage(error, _('Initialization failed.'));
-					/* 三态：查出问题 / 检查通过 / 检查根本没跑完。以前 check() 失败被当成"没问题"。 */
-					return honk.check().then(function(check) {
-						const issues = (check && Array.isArray(check.errors)) ? check.errors : [];
-						if (issues.length)
-							message.textContent += ' ' + _('System check: %s').format(issues.map(honk.statusIssue).join('; '));
-						else if (check && check.ok === true)
-							message.textContent += ' ' + _('The system check passed. If it keeps failing, check the core log under Maintenance → Logs and report the code above.');
-						else
-							message.textContent += ' ' + _('The system check did not finish. Retry, or check the core log under Maintenance → Logs.');
-					}, function() {
-						message.textContent += ' ' + _('The system check did not finish (interface timeout or error). Retry, or check the core log under Maintenance → Logs.');
-					});
-				}).finally(function() {
-					setupBusy = false;
-					submit.disabled = false;
-				});
-			});
-			setupArea.appendChild(form);
-			restoreFields(setupArea, fields);
-		}
-
 		function refresh() {
-			if (busy || setupBusy || settingsBusy)
+			if (busy || settingsBusy)
 				return Promise.resolve();
 			return honk.status().then(function(status) {
 				renderStatus(status, null);
-				renderSetup(status);
 			}).catch(function() {
 				renderStatus(null, true);
 			});
@@ -572,10 +476,7 @@ return view.extend({
 		]));
 		page.appendChild(statusArea);
 		page.appendChild(actionMessage);
-		page.appendChild(setupArea);
 		renderStatus(data.status, data.error);
-		if (data.status)
-			renderSetup(data.status);
 		poll.add(refresh, 5);
 		return page;
 	}

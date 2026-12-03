@@ -1414,3 +1414,21 @@ msgstr ""
 
 msgid "Settings category"
 msgstr ""
+
+msgid "Install pushbot-bark-crypto before enabling Bark push encryption."
+msgstr ""
+
+msgid "Crypto component installed"
+msgstr ""
+
+msgid "Crypto component missing"
+msgstr ""
+
+msgid "Install online"
+msgstr ""
+
+msgid "Online install failed. Download manually from"
+msgstr ""
+
+msgid "Installing..."
+msgstr ""
