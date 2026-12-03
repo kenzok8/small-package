@@ -63,7 +63,7 @@ local InternetDetector = {
 		interval_up         = 30,
 		interval_down       = 5,
 		connection_attempts = 2,
-		connection_timeout  = 2,
+		connection_timeout  = 3,
 		proxy_type          = nil,
 		proxy_host          = nil,
 		proxy_port          = nil,
@@ -344,7 +344,7 @@ end
 function InternetDetector:httpRequest(url)
 	local retCode = 1, data
 	local curl = string.format(
-		'%s%s%s --connect-timeout %s %s "%s"; printf "\n$?";',
+		'%s%s%s --max-time %s %s "%s"; printf "\n$?";',
 		self.curlExec,
 		self.serviceConfig.iface and (" --interface " .. self.serviceConfig.iface) or "",
 		self.proxyString,

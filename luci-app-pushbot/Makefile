@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-pushbot
 PKG_VERSION:=6.01
-PKG_RELEASE:=18
+PKG_RELEASE:=19
 
 PKG_MAINTAINER:=tty228 <tty228@yeah.net>  zzsj0928
 
@@ -19,7 +19,10 @@ LUCI_TITLE:=LuCI support for Pushbot
 LUCI_PKGARCH:=all
 # 核心依赖：luci-base（界面）、curl/jq（推送 JSON 解析）、iputils-arping（在线检测）、coreutils-timeout（PVE 温度采集）
 # iw（无线检测）、wrtbwmon/nlbwmon（流量统计）为可选功能，x86 上用户可选择不使用，不强制
-LUCI_DEPENDS:=+luci-base +iputils-arping +curl +jq +coreutils-timeout
+LUCI_DEPENDS:=+luci-base +iputils-arping +curl +jq +coreutils +coreutils-timeout
+# +coreutils 不可删：coreutils-timeout 自带裸依赖 coreutils，会传播成 depends on
+# PACKAGE_coreutils，全新树的最小 .config 下 defconfig 会静默丢掉主包符号（23.05 CI
+# 曾因此漏编主包 IPK）；补上后由 select 满足该条件，timeout 的运行时依赖保持不变
 
 # 汉化包（luci-i18n-*) 版本与主包保持同步
 PKG_PO_VERSION:=$(PKG_VERSION)-r$(PKG_RELEASE)

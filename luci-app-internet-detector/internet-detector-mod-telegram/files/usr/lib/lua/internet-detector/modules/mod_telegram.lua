@@ -16,7 +16,7 @@ local Module = {
 	alivePeriod          = 0,
 	mode                 = 0,		-- 0: connected, 1: disconnected, 2: both
 	hostAlias            = "OpenWrt",
-	connectTimeout       = 5,
+	connectTimeout       = 10,
 	tgAPIToken           = nil,
 	tgChatId             = nil,
 	tgMsgURLpattern      = "https://api.telegram.org/bot%s/sendMessage?chat_id=%s&parse_mode=html&text=%s",
@@ -143,7 +143,7 @@ function Module:httpRequest(url)
 	self.debugOutput(string.format("--- %s ---", self.name))
 
 	local curl = string.format(
-		'%s%s%s --connect-timeout %s %s "%s"; printf "\n$?";',
+		'%s%s%s --max-time %s %s "%s"; printf "\n$?";',
 		self.curlExec,
 		self.ifaceString,
 		self.proxyString,

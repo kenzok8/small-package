@@ -60,9 +60,9 @@ document.head.append(E('style', {'type': 'text/css'},
 }
 `));
 
-const btnStyleEnabled  = 'btn cbi-button-save';
-const btnStyleDisabled = 'btn cbi-button-reset';
-const btnStyleApply    = 'btn cbi-button-apply';
+const btnStyleEnabled  = 'btn cbi-button-positive';
+const btnStyleDisabled = 'btn cbi-button-negative';
+const btnStyleApply    = 'btn cbi-button-action';
 
 var Timefield = ui.Textfield.extend({
 	secToString(value) {
@@ -1009,7 +1009,7 @@ return view.extend({
 		o.value(8,  '8 ' + _('sec'));
 		o.value(9,  '9 ' + _('sec'));
 		o.value(10, '10 ' + _('sec'));
-		o.default = '2';
+		o.default = '3';
 
 		// enabled
 		o = s.taboption('main', form.Flag, 'enabled',

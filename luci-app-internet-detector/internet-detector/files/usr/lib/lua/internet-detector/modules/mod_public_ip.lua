@@ -357,7 +357,7 @@ end
 function Module:httpRequest(url)
 	local retCode = 1, data
 	local curl    = string.format(
-		'%s%s%s --connect-timeout %s %s "%s"; printf "\n$?";',
+		'%s%s%s --max-time %s %s "%s"; printf "\n$?";',
 		self.curlExec,
 		self.config.serviceConfig.iface and (" --interface " .. self.config.serviceConfig.iface) or "",
 		self._proxyString,
