@@ -265,7 +265,7 @@ so switching nodes does not leave a filtered answer in the DNS cache.
  		scope.Add(func() error {
  			r.rulesAccess.Lock()
  			r.closing = true
-@@ -1288,6 +1295,7 @@ func (r *Router) Exchange(ctx context.Co
+@@ -1291,6 +1298,7 @@ func (r *Router) Exchange(ctx context.Co
  	if err != nil {
  		return nil, err
  	}
@@ -273,7 +273,7 @@ so switching nodes does not leave a filtered answer in the DNS cache.
  	if !options.DisableReverseMapping {
  		r.recordReverseMapping(message, response, transport)
  	}
-@@ -1323,6 +1331,7 @@ func (r *Router) finishExchangeAsync(mes
+@@ -1329,6 +1337,7 @@ func (r *Router) finishExchangeAsync(mes
  		callback(nil, err)
  		return
  	}
@@ -294,7 +294,7 @@ so switching nodes does not leave a filtered answer in the DNS cache.
  
 --- a/protocol/group/urltest.go
 +++ b/protocol/group/urltest.go
-@@ -104,6 +104,9 @@ func (s *URLTest) All() []string {
+@@ -106,6 +106,9 @@ func (s *URLTest) All() []string {
  }
  
  func (s *URLTest) Selected(network string) adapter.Outbound {

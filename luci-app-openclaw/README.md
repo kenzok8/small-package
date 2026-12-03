@@ -45,7 +45,7 @@ OpenWrt 24.10 及以前（`opkg`）：
 
 ```sh
 wget -O /tmp/luci-app-openclaw.ipk \
-  https://github.com/kenzok8/luci-app-openclaw/releases/download/v2026.11.30/luci-app-openclaw_2026.11.30_all.ipk
+  https://github.com/kenzok8/luci-app-openclaw/releases/download/v2026.12.03/luci-app-openclaw_2026.12.03_all.ipk
 opkg install --force-reinstall /tmp/luci-app-openclaw.ipk
 ```
 
@@ -53,7 +53,7 @@ OpenWrt 25.12+（`apk`）：
 
 ```sh
 wget -O /tmp/luci-app-openclaw.apk \
-  https://github.com/kenzok8/luci-app-openclaw/releases/download/v2026.11.30/luci-app-openclaw-2026.11.30.apk
+  https://github.com/kenzok8/luci-app-openclaw/releases/download/v2026.12.03/luci-app-openclaw-2026.12.03.apk
 apk add --allow-untrusted /tmp/luci-app-openclaw.apk
 ```
 
