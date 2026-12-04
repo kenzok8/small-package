@@ -178,7 +178,23 @@ function switchControl(input) {
 	return wrapper;
 }
 
+function syncThemePolarity() {
+	try {
+		const probe = document.querySelector('#maincontent, .main-right, body') || document.body;
+		for (let el = probe; el; el = el.parentElement) {
+			const c = window.getComputedStyle(el).backgroundColor;
+			const m = c && c.match(/rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\s*\)/);
+			if (m && (m[4] === undefined || parseFloat(m[4]) > 0.2)) {
+				const lum = (0.299 * +m[1] + 0.587 * +m[2] + 0.114 * +m[3]) / 255;
+				document.documentElement.setAttribute('data-honk-dark', lum < 0.5 ? '1' : '0');
+				return;
+			}
+		}
+	} catch (e) {}
+}
+
 function installStyles() {
+	syncThemePolarity();
 	if (pageStylesInstalled || document.getElementById('honk-page-styles'))
 		return;
 

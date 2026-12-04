@@ -294,7 +294,7 @@ return view.extend({
 		})();
 
 		dataSection.appendChild(E('h3', { 'class': 'honk-card-title' }, _('Geo data')));
-		dataSection.appendChild(E('p', { 'class': 'honk-note' }, _('Shared /usr/share/v2ray routing data (honk, Doona, daede and HonkLoom). Enabling auto-update here automatically disables honk-core built-in scheduled updates to avoid conflicts.')));
+		dataSection.appendChild(E('p', { 'class': 'honk-note' }, _('Shared /usr/share/v2ray/; auto-update here replaces core schedule.')));
 		dataSection.appendChild(dataBody);
 		dataSection.appendChild(geoSettings);
 
@@ -372,7 +372,6 @@ return view.extend({
 		}
 
 		updateSection.appendChild(E('h3', { 'class': 'honk-card-title' }, _('Package updates')));
-		updateSection.appendChild(E('p', { 'class': 'honk-note' }, _('Honk core and LuCI can be upgraded here without leaving the management page. The package index refreshes in the background.')));
 		updateSection.appendChild(pkgBody);
 
 		/* --- Config backup card --- */

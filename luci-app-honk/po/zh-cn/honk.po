@@ -408,8 +408,8 @@ msgstr "GeoIP 地址"
 msgid "GeoSite URL"
 msgstr "GeoSite 地址"
 
-msgid "Shared /usr/share/v2ray routing data (honk, Doona, daede and HonkLoom). Enabling auto-update here automatically disables honk-core built-in scheduled updates to avoid conflicts."
-msgstr "与 Doona、daede、HonkLoom 共用 /usr/share/v2ray/ 下的路由数据。在此开启自动更新会自动关闭核心内置定时更新，避免两套任务冲突。"
+msgid "Shared /usr/share/v2ray/; auto-update here replaces core schedule."
+msgstr "共用 /usr/share/v2ray/；自动更新会接管核心定时。"
 
 msgid "Go to overview"
 msgstr "前往概况页"
@@ -419,9 +419,6 @@ msgstr "Honk"
 
 msgid "Honk configuration is unavailable."
 msgstr "Honk 配置不可用。"
-
-msgid "Honk core and LuCI can be upgraded here without leaving the management page. The package index refreshes in the background."
-msgstr "无需离开管理页面即可升级 Honk 核心与 LuCI。软件包索引会在后台刷新。"
 
 msgid "Honk could not load the proposed configuration."
 msgstr "Honk 无法加载准备写入的配置。"

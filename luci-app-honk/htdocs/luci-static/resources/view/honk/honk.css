@@ -13,20 +13,22 @@
 	--hk-accent-soft: rgba(var(--hk-accent-rgb), 0.09);
 	--hk-accent-soft-hover: rgba(var(--hk-accent-rgb), 0.16);
 
-	/* Status — Apple system green / red */
-	--hk-green: #34c759;
-	--hk-red: #ff3b30;
-	--hk-orange: #ff9500;
+	/* Status — high-contrast on light surfaces; brightened in dark mode */
+	--hk-green: #1f9d55;
+	--hk-red: #d92d20;
+	--hk-orange: #c96f00;
 
-	/* Surfaces (translucent → adapts to any theme) */
-	--hk-card-bg: rgba(128, 128, 128, 0.04);
-	--hk-card-border: rgba(128, 128, 128, 0.14);
-	--hk-field-bg: rgba(128, 128, 128, 0.05);
-	--hk-field-border: rgba(128, 128, 128, 0.22);
-	--hk-hover: rgba(128, 128, 128, 0.08);
-	--hk-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
-	--hk-shadow-hover: 0 8px 28px rgba(0, 0, 0, 0.08);
-	--hk-muted: rgba(74, 86, 106, 0.62);
+	/* Surfaces — follow LuCI theme tokens (Bootstrap / Vantage / Mocha / Argon)
+	   with crisp light fallbacks so cards and controls keep clear boundaries. */
+	--hk-card-bg: var(--background-color-high, var(--s1, var(--mc-surface, var(--oc-surface, #ffffff))));
+	--hk-card-border: var(--border-color-medium, var(--line, var(--mc-border-strong, var(--oc-border, rgba(15, 23, 42, 0.16)))));
+	--hk-subcard-bg: var(--background-color-medium, var(--s2, var(--mc-surface-soft, var(--oc-surface-muted, rgba(15, 23, 42, 0.03)))));
+	--hk-field-bg: var(--background-color-high, var(--s2, var(--mc-surface, var(--oc-control-bg, #ffffff))));
+	--hk-field-border: var(--border-color-high, var(--line-2, var(--mc-border-strong, var(--oc-border, rgba(15, 23, 42, 0.26)))));
+	--hk-hover: var(--background-color-medium, var(--s3, var(--mc-surface-hover, var(--oc-surface-muted, rgba(15, 23, 42, 0.06)))));
+	--hk-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+	--hk-shadow-hover: 0 6px 18px rgba(15, 23, 42, 0.1);
+	--hk-muted: var(--text-color-medium, var(--text-2, var(--mc-ink-secondary, var(--oc-text-muted, #475569))));
 
 	--hk-radius: 14px;
 	--hk-radius-sm: 9px;
@@ -122,7 +124,6 @@
 	padding: 18px 20px;
 	margin-bottom: 16px;
 	box-shadow: var(--hk-shadow);
-	backdrop-filter: blur(6px);
 	transition: box-shadow 0.25s ease;
 }
 
@@ -146,7 +147,8 @@
 	font-weight: 600;
 	letter-spacing: 0.04em;
 	text-transform: uppercase;
-	opacity: 0.55;
+	color: var(--hk-muted);
+	opacity: 1;
 	background: transparent !important;
 	box-shadow: none !important;
 	border-radius: 0 !important;
@@ -293,7 +295,7 @@
 }
 
 .honk-meta-label {
-	opacity: 0.55;
+	opacity: 0.85;
 }
 
 /* ---------- Forms / fields ---------- */
@@ -322,7 +324,7 @@
 	line-height: 1.5;
 	font-size: 13px;
 	font-weight: 600;
-	opacity: 0.85;
+	opacity: 1;
 	white-space: nowrap;
 }
 
@@ -421,7 +423,8 @@
 .honk-page .cbi-input-text::placeholder,
 .honk-page textarea::placeholder,
 .honk-page input::placeholder {
-	opacity: 0.5;
+	color: var(--hk-muted);
+	opacity: 0.78;
 }
 
 /* Comfortable field widths inside full-width cards */
@@ -1097,6 +1100,7 @@
 
 /* ---------- Dark mode ---------- */
 
+html[data-honk-dark="1"] .honk-page,
 body.dark .honk-page,
 html.dark .honk-page,
 body[data-theme="dark"] .honk-page,
@@ -1110,16 +1114,18 @@ html[data-darkmode="true"] .honk-page {
 	--hk-green: #30d158;
 	--hk-red: #ff453a;
 	--hk-orange: #ff9f0a;
-	--hk-card-bg: rgba(255, 255, 255, 0.04);
-	--hk-card-border: rgba(255, 255, 255, 0.1);
-	--hk-field-bg: rgba(255, 255, 255, 0.05);
-	--hk-field-border: rgba(255, 255, 255, 0.16);
-	--hk-hover: rgba(255, 255, 255, 0.08);
+	--hk-card-bg: var(--background-color-high, var(--s1, var(--mc-surface, var(--oc-surface, rgba(255, 255, 255, 0.05)))));
+	--hk-card-border: var(--border-color-medium, var(--line, var(--mc-border-strong, var(--oc-border, rgba(255, 255, 255, 0.12)))));
+	--hk-subcard-bg: var(--background-color-medium, var(--s2, var(--mc-surface-soft, var(--oc-surface-muted, rgba(255, 255, 255, 0.04)))));
+	--hk-field-bg: var(--background-color-high, var(--s2, var(--mc-surface, var(--oc-control-bg, rgba(255, 255, 255, 0.06)))));
+	--hk-field-border: var(--border-color-high, var(--line-2, var(--mc-border-strong, var(--oc-border, rgba(255, 255, 255, 0.18)))));
+	--hk-hover: var(--background-color-medium, var(--s3, var(--mc-surface-hover, var(--oc-surface-muted, rgba(255, 255, 255, 0.08)))));
 	--hk-shadow: 0 4px 24px rgba(0, 0, 0, 0.35);
 	--hk-shadow-hover: 0 10px 32px rgba(0, 0, 0, 0.45);
-	--hk-muted: rgba(200, 210, 224, 0.6);
+	--hk-muted: var(--text-color-medium, var(--text-2, var(--mc-ink-secondary, var(--oc-text-muted, #9ca8bc))));
 }
 
+html[data-honk-dark="1"] .honk-page .honk-seg-btn[aria-selected="true"],
 body.dark .honk-page .honk-seg-btn[aria-selected="true"],
 html.dark .honk-page .honk-seg-btn[aria-selected="true"],
 body[data-theme="dark"] .honk-page .honk-seg-btn[aria-selected="true"],
@@ -1130,6 +1136,7 @@ body[data-darkmode="1"] .honk-page .honk-seg-btn[aria-selected="true"],
 html[data-darkmode="1"] .honk-page .honk-seg-btn[aria-selected="true"],
 body[data-darkmode="true"] .honk-page .honk-seg-btn[aria-selected="true"],
 html[data-darkmode="true"] .honk-page .honk-seg-btn[aria-selected="true"],
+html[data-honk-dark="1"] .honk-page .honk-seg-btn.is-active,
 body.dark .honk-page .honk-seg-btn.is-active,
 html.dark .honk-page .honk-seg-btn.is-active,
 body[data-theme="dark"] .honk-page .honk-seg-btn.is-active,
@@ -1145,6 +1152,7 @@ html[data-darkmode="true"] .honk-page .honk-seg-btn.is-active {
 	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
 }
 
+html[data-honk-dark="1"] .honk-page .honk-log-output,
 body.dark .honk-page .honk-log-output,
 html.dark .honk-page .honk-log-output,
 body[data-theme="dark"] .honk-page .honk-log-output,
@@ -1231,9 +1239,9 @@ html[data-darkmode="true"] .honk-page .honk-log-output {
 }
 
 .honk-page .honk-btn-stop {
-	background: rgba(255, 69, 58, 0.12) !important;
-	border-color: rgba(255, 69, 58, 0.42) !important;
-	color: #ff6961 !important;
+	background: rgba(217, 45, 32, 0.1) !important;
+	border-color: rgba(217, 45, 32, 0.42) !important;
+	color: var(--hk-red) !important;
 	font-weight: 600 !important;
 }
 
@@ -1274,8 +1282,8 @@ html[data-darkmode="true"] .honk-page .honk-log-output {
 	gap: 10px;
 	padding: 9px 14px;
 	border-radius: 10px;
-	border: 1px solid rgba(128, 128, 128, 0.18);
-	background: rgba(128, 128, 128, 0.04);
+	border: 1px solid var(--hk-card-border);
+	background: var(--hk-subcard-bg);
 	font-size: 13px;
 	min-width: 0;
 }
@@ -1313,11 +1321,11 @@ html[data-darkmode="true"] .honk-page .honk-log-output {
 	font-variant-numeric: tabular-nums;
 }
 
-.honk-page .honk-tone-green { color: #30d158; }
-.honk-page .honk-tone-warn { color: #ff9f0a; }
-.honk-page .honk-tone-red { color: #ff6961; }
+.honk-page .honk-tone-green { color: var(--hk-green); }
+.honk-page .honk-tone-warn { color: var(--hk-orange); }
+.honk-page .honk-tone-red { color: var(--hk-red); }
 .honk-page .honk-tone-udp { color: var(--hk-accent, #0a84ff); }
-.honk-page .honk-tone-pending { opacity: 0.6; }
+.honk-page .honk-tone-pending { color: var(--hk-muted); }
 
 .honk-page .honk-signal {
 	display: inline-flex;
@@ -1381,9 +1389,9 @@ html[data-darkmode="true"] .honk-page .honk-log-output {
 	min-height: 0 !important;
 	padding: 12px 14px !important;
 	margin: 0 !important;
-	border: 1px solid rgba(128, 128, 128, 0.18) !important;
+	border: 1px solid var(--hk-card-border) !important;
 	border-radius: 10px !important;
-	background: rgba(128, 128, 128, 0.04) !important;
+	background: var(--hk-subcard-bg) !important;
 	color: inherit !important;
 	text-align: left;
 	box-shadow: none !important;
@@ -1399,7 +1407,7 @@ html[data-darkmode="true"] .honk-page .honk-log-output {
 .honk-page .honk-ov-label {
 	font-size: 11.5px;
 	font-weight: 500;
-	opacity: 0.6;
+	color: var(--hk-muted);
 	line-height: 1.3;
 }
 
@@ -1413,7 +1421,7 @@ html[data-darkmode="true"] .honk-page .honk-log-output {
 
 .honk-page .honk-ov-sub {
 	font-size: 11.5px;
-	opacity: 0.56;
+	color: var(--hk-muted);
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -1548,7 +1556,7 @@ html[data-darkmode="true"] .honk-page .honk-log-output {
 .honk-page .honk-speed-meta {
 	flex: 0 0 auto;
 	font-size: 11px;
-	opacity: 0.54;
+	color: var(--hk-muted);
 	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
@@ -1574,8 +1582,8 @@ html[data-darkmode="true"] .honk-page .honk-log-output {
 .honk-page .honk-health-item {
 	padding: 10px 13px;
 	border-radius: 10px;
-	border: 1px solid rgba(128, 128, 128, 0.18);
-	background: rgba(128, 128, 128, 0.035);
+	border: 1px solid var(--hk-card-border);
+	background: var(--hk-subcard-bg);
 }
 
 /* Quiet neutral when healthy; only highlight warnings/errors. */
@@ -1594,7 +1602,7 @@ html[data-darkmode="true"] .honk-page .honk-log-output {
 	align-items: center;
 	gap: 6px;
 	font-size: 11.5px;
-	opacity: 0.62;
+	color: var(--hk-muted);
 }
 
 .honk-page .honk-health-dot {

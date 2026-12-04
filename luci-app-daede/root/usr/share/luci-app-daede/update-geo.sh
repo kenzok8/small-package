@@ -28,7 +28,7 @@ case "$TYPE" in
 esac
 [ -n "$URL" ] || URL="$DEF_URL"
 
-LOCK="/tmp/luci-app-daede.${TYPE}.lock"
+LOCK="/tmp/openwrt-geodata.${TYPE}.lock"
 LOG="/tmp/luci-app-daede.${TYPE}.log"
 RLOCK="/tmp/luci-app-daede.geo-reload.lock"
 
@@ -129,7 +129,7 @@ fi
 	trap 'rm -f "$LOCK"' EXIT INT TERM
 
 	rc=0
-	TMP="${DEST}.new"
+	TMP="${DEST}.daede-new.$$"
 	mkdir -p "$(dirname "$DEST")"
 	echo "$(date '+%F %T') begin: $URL"
 
@@ -173,8 +173,12 @@ fi
 			rc=5
 		else
 			[ -f "$DEST" ] && cp -p "$DEST" "${DEST}.previous" 2>/dev/null || true
-			mv "$TMP" "$DEST"
+			chmod 0644 "$TMP" 2>/dev/null || true
+			mv -f "$TMP" "$DEST"
 			echo "$(date '+%F %T') updated $DEST ($size bytes)"
+			if /bin/pidof honk-core >/dev/null 2>&1 && [ -x /usr/bin/honk-core ]; then
+				/usr/bin/honk-core reload >/dev/null 2>&1 && echo "$(date '+%F %T') reloaded honk-core" || true
+			fi
 			schedule_backend_reload
 		fi
 	fi
