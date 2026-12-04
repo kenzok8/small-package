@@ -404,11 +404,20 @@ function diy_send(){
 		[ -z "$ntfy_url" ] && return 1
 		local ntfy_msg=`echo "$2"|sed 's/\*\*//g; s/<font[^>]*>//g; s/<\/font>//g'`
 		local ntfy_ct=`/usr/bin/jq -r '.content_type' ${3}` 2>/dev/null; [ -z "$ntfy_ct" ] && local ntfy_ct="text/plain"
-		local ntfy_extra=""
-		[ ! -z "$ntfy_token" ] && local ntfy_extra="-H \"Authorization: Bearer ${ntfy_token}\""
-		[ ! -z "$ntfy_priority" ] && [ "$ntfy_priority" != "default" ] && local ntfy_extra="${ntfy_extra} -H \"Priority: ${ntfy_priority}\""
-		curl -s -m 15 --fail -H "Title: ${1}" -H "Content-Type: ${ntfy_ct}" ${ntfy_extra} -d "${ntfy_msg}" "${ntfy_url}"
-		return $?
+		# 可选头用 set -- 逐条拼进位置参数再整体交给 curl。
+		# 不能存进字符串变量再未加引号展开：变量值里的转义引号不会被二次解析，
+		# 按空格切词后 -H 的值被切碎（如 `"Authorization:` / `Bearer` / `token"`），
+		# 头损坏导致 ntfy 401，启用 token 时必现。
+		set -- -H "Title: ${1}" -H "Content-Type: ${ntfy_ct}"
+		[ -n "$ntfy_token" ] && set -- "$@" -H "Authorization: Bearer ${ntfy_token}"
+		[ -n "$ntfy_priority" ] && [ "$ntfy_priority" != "default" ] && set -- "$@" -H "Priority: ${ntfy_priority}"
+		# 先声明局部变量再单独赋值：local x=$(cmd) 会把 $? 吃成 local 自身的退出码
+		local ntfy_http ntfy_rc
+		ntfy_http=$(curl -s -m 15 --fail -o /dev/null -w '%{http_code}' "$@" -d "${ntfy_msg}" "${ntfy_url}")
+		ntfy_rc=$?
+		# 失败时记真实 HTTP 状态码（连接层失败为 000），区分 401 鉴权 / 5xx 服务端 / 网络不通
+		[ $ntfy_rc -ne 0 ] && echo "`date "+%Y-%m-%d %H:%M:%S"` 【！！！】ntfy 推送失败 HTTP_CODE=${ntfy_http} rc=${ntfy_rc}" >> ${logfile}
+		return $ntfy_rc
 	fi
 	# gotify: 自建服务器推送(调试中), X-Gotify-Key 认证 + JSON body
 	if ( echo "${3}"|grep -q "gotify" ); then
