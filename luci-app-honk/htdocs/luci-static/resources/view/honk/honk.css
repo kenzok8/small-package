@@ -304,6 +304,7 @@
    窄屏（手机）自动堆叠，标签改成左对齐放在控件上方。 */
 .honk-page .cbi-value {
 	display: flex;
+	flex-direction: row;
 	align-items: center;
 	gap: 12px;
 	padding: 9px 0;
@@ -337,7 +338,7 @@
 	min-width: 0;
 }
 
-@media (max-width: 719px) {
+@media (max-width: 760px) {
 	.honk-page .cbi-value {
 		flex-direction: column;
 		align-items: stretch;
@@ -349,6 +350,10 @@
 		padding: 0;
 		text-align: left;
 		white-space: normal;
+	}
+
+	.honk-page .cbi-value-field {
+		width: 100%;
 	}
 }
 
@@ -379,10 +384,15 @@
 	padding: 7px 12px;
 	border: 1px solid var(--hk-field-border);
 	border-radius: var(--hk-radius-sm);
-	background: var(--hk-field-bg);
+	background-color: var(--hk-field-bg);
 	color: inherit;
 	transition: border-color 0.18s ease, box-shadow 0.18s ease,
 		background-color 0.18s ease;
+}
+
+.honk-page select,
+.honk-page .cbi-input-select {
+	padding-right: 30px;
 }
 
 .honk-page textarea,
@@ -417,7 +427,7 @@
 	outline: 0;
 	border-color: var(--hk-accent-border);
 	box-shadow: 0 0 0 3px var(--hk-accent-soft);
-	background: transparent;
+	background-color: var(--hk-field-bg);
 }
 
 .honk-page .cbi-input-text::placeholder,
@@ -436,6 +446,14 @@
 .honk-page .cbi-value-field .cbi-input-select,
 .honk-page .cbi-value-field select,
 .honk-page .cbi-value-field input[type="file"] {
+	max-width: 400px;
+}
+
+/* Override Vantage's field-sizing:content / --field-max so selects match input width */
+.honk-page .cbi-value > .cbi-value-field > select:not([multiple]) {
+	field-sizing: fixed;
+	width: 100%;
+	min-width: 0;
 	max-width: 400px;
 }
 
@@ -933,12 +951,21 @@
 /* ---------- Page actions footer ---------- */
 
 .honk-page .cbi-page-actions {
+	position: static;
+	bottom: auto;
+	z-index: auto;
 	display: flex;
 	flex-wrap: wrap;
 	gap: 8px;
 	align-items: center;
-	background: transparent;
-	border: 0;
+	justify-content: flex-start;
+	width: auto;
+	background: transparent !important;
+	backdrop-filter: none !important;
+	-webkit-backdrop-filter: none !important;
+	border: 0 !important;
+	border-radius: 0 !important;
+	box-shadow: none !important;
 	padding: 12px 0 0;
 	margin: 0;
 }
