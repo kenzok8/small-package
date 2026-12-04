@@ -57,12 +57,12 @@ mkdir -p luci-theme-carbon/docs/screenshots
 cp luci-theme-carbon/.github/screenshots/*.jpg luci-theme-carbon/docs/screenshots/
 sed -i 's|\.github/screenshots/|docs/screenshots/|g' luci-theme-carbon/README.md luci-theme-carbon/README.zh-CN.md
 rm -rf luci-theme-carbon/scripts luci-theme-carbon/styles luci-theme-carbon/tests luci-theme-carbon/preview luci-theme-carbon/keys luci-theme-carbon/package.json luci-theme-carbon/package-lock.json luci-theme-carbon/docs/*.md luci-theme-carbon/docs/releases
-# ── luci-theme-vantage + luci-app-vantage：上游仓库除两包外还有 docs/dev/ ──
-# ── tests 等杂物，只把两个包目录移出来；另把 README/CHANGELOG/截图留进 ──
+# ── luci-theme-vantage + luci-app-vantage + 3 个卫星包：上游仓库除五包外还有 docs/dev/ ──
+# ── tests 等杂物，只把五个包目录移出来；另把 README/CHANGELOG/截图留进 ──
 # ── 主题包（README 里的图是相对路径，截图不带就全断），README 只改 logo ──
 # ── 与 NOTICE 两处路径 ──
 git clone --depth 1 https://github.com/anothaDev/luci-theme-vantage vantage
-mv -n vantage/luci-theme-vantage vantage/luci-app-vantage ./
+mv -n vantage/luci-theme-vantage vantage/luci-app-vantage vantage/luci-app-vantage-aps vantage/luci-app-vantage-tailscale vantage/luci-app-vantage-traffic ./
 cp vantage/README.md vantage/CHANGELOG.md luci-theme-vantage/
 mkdir -p luci-theme-vantage/docs/screenshots
 cp vantage/docs/screenshots/*.png vantage/docs/screenshots/*.webp luci-theme-vantage/docs/screenshots/
