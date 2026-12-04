@@ -32,7 +32,7 @@ boot() {
 }
 
 start_service() {
-	local enabled config_file ready_token ready_hash ready_runtime ready_api_enabled ready_api_listen ready_clash_api_listen ready_clash_api_secret_set old_ready_token
+	local enabled config_file ready_token ready_hash ready_runtime ready_api_enabled ready_api_listen ready_clash_api_listen ready_clash_api_secret_set old_ready_token drain_i
 	config_load honk
 	config_get_bool enabled main enabled 0
 	[ "$enabled" -eq 1 ] || {
@@ -44,6 +44,13 @@ start_service() {
 		logger -t honk "refusing non-default config path"
 		return 1
 	}
+	# 兼容从旧包升级：旧版 prerm stop 不等排空就返回，这里若看到 dae0 或退出中的进程先等最多 10 秒。
+	drain_i=0
+	while [ "$drain_i" -lt 10 ]; do
+		ip link show dev dae0 >/dev/null 2>&1 || pidof honk-core >/dev/null 2>&1 || break
+		sleep 1
+		drain_i=$((drain_i + 1))
+	done
 	"$HONK_CONTROL" preflight || return 1
 	unset HONK_MAINT_CAP
 
@@ -86,6 +93,17 @@ start_service() {
 	procd_set_param respawn 3600 5 5
 	procd_set_param term_timeout 20
 	procd_close_instance
+}
+
+service_stopped() {
+	# procd stop 异步发 SIGTERM，等 honk-core 和 dae0 真正排空再返回，
+	# 避免 opkg/apk prerm stop → postinst start 或手工 stop && start 撞上残留报错。
+	local i=0
+	while [ "$i" -lt 10 ]; do
+		pidof honk-core >/dev/null 2>&1 || ip link show dev dae0 >/dev/null 2>&1 || break
+		sleep 1
+		i=$((i + 1))
+	done
 }
 
 # procd 默认的 stop→start 太快，start 的 preflight 会把还没清掉的 dae0 当残留
