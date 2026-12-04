@@ -449,13 +449,10 @@ load_uci_values() {
 	u_clash_enabled=$(get_uci clash_api_enabled 2>/dev/null || printf 0)
 	u_clash_port=$(get_uci clash_api_port 2>/dev/null || printf 9090)
 	u_clash_secret=$(get_uci clash_api_secret 2>/dev/null || true)
-	u_geo_auto=$(get_uci geo_auto 2>/dev/null || printf 0)
-	u_geo_auto_freq=$(get_uci geo_auto_freq 2>/dev/null || printf daily)
 	case "$u_enabled:$u_boot:$u_initialized" in 0:0:0|0:0:1|0:1:0|0:1:1|1:0:0|1:0:1|1:1:0|1:1:1) ;; *) return 1 ;; esac
 	case "$u_config_mode" in ''|managed|manual) ;; *) return 1 ;; esac
-	case "$u_geo_auto:$u_geo_auto_freq" in 0:daily|0:weekly|1:daily|1:weekly) ;; *) return 1 ;; esac
 	[ "$u_config" = /etc/honk/config.dae ] || return 1
-	# Legacy port and network options are backup-only, no longer a run-config source.
+	# Legacy port, network and geo_* options stay in the allowlist for old devices and backups.
 }
 
 check_sqlite() {
@@ -493,7 +490,7 @@ checkpoint_sqlite() {
 
 is_excluded() {
 	case "$1" in
-		*/logs/*|logs/*|*/log/*|log/*|*.log|*.tmp|*.pid|*.lock|*/.lock|*/honk.db-wal|*/honk.db-shm|*/honk.db-journal)
+		*/logs/*|logs/*|*/log/*|log/*|*.log|*.tmp|*.pid|*.lock|*/.lock|*/honk.db-wal|*/honk.db-shm|*/honk.db-journal|geoip.dat|geosite.dat|geoip.dat.*|geosite.dat.*|*/geoip.dat|*/geosite.dat|*/geoip.dat.*|*/geosite.dat.*)
 			return 0 ;;
 		*) return 1 ;;
 	esac
@@ -1126,6 +1123,9 @@ reset_data() {
 	uci -c "$reset_uci" -t "$temp_dir/uci-tmp" set honk.main.enabled=0 || { error reset_profile_stage_failed; return 1; }
 	uci -c "$reset_uci" -t "$temp_dir/uci-tmp" set honk.main.boot_enabled=0 || { error reset_profile_stage_failed; return 1; }
 	uci -c "$reset_uci" -t "$temp_dir/uci-tmp" delete honk.main.config_mode >/dev/null 2>&1 || :
+	for _legacy_geo in geoip_url geosite_url geo_auto geo_auto_freq; do
+		uci -c "$reset_uci" -t "$temp_dir/uci-tmp" delete "honk.main.$_legacy_geo" >/dev/null 2>&1 || :
+	done
 	uci -c "$reset_uci" -t "$temp_dir/uci-tmp" set honk.main.listen_port=9527 || { error reset_profile_stage_failed; return 1; }
 	uci -c "$reset_uci" -t "$temp_dir/uci-tmp" set honk.main.lan_network=lan || { error reset_profile_stage_failed; return 1; }
 	uci -c "$reset_uci" -t "$temp_dir/uci-tmp" set honk.main.clash_api_enabled=0 || { error reset_profile_stage_failed; return 1; }

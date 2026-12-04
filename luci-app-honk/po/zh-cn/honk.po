@@ -108,9 +108,6 @@ msgstr "正在应用已审核的配置……"
 msgid "Applying the staged data…"
 msgstr "正在应用暂存的数据……"
 
-msgid "Auto-update"
-msgstr "自动更新"
-
 msgid "Backup created."
 msgstr "备份已创建。"
 
@@ -195,11 +192,11 @@ msgstr "配置备份"
 msgid "Configuration"
 msgstr "配置"
 
-msgid "The %s data file is incomplete (under 4 MiB). Download it again from Maintenance → Geo data."
-msgstr "%s 数据文件不完整（小于 4 MiB），请到「维护 → Geo 数据」重新下载。"
+msgid "The %s data file is incomplete. Update it from the Doona panel."
+msgstr "%s 数据文件不完整，请到 Doona 面板重新更新。"
 
-msgid "The %s data file is missing. Download it from Maintenance → Geo data."
-msgstr "缺少 %s 数据文件，请到「维护 → Geo 数据」下载。"
+msgid "The %s data file is missing. Update it from the Doona panel."
+msgstr "缺少 %s 数据文件，请到 Doona 面板更新。"
 
 msgid "Configuration applied and Honk is running."
 msgstr "配置已生效，Honk 已启动。"
@@ -306,17 +303,8 @@ msgstr "正在创建备份……"
 msgid "Current configuration loaded from /etc/honk/config.dae."
 msgstr "已载入 /etc/honk/config.dae 的当前配置。"
 
-msgid "Custom"
-msgstr "自定义"
-
 msgid "DNS"
 msgstr "DNS"
-
-msgid "Daily"
-msgstr "每天"
-
-msgid "Data source and auto-update"
-msgstr "数据源与自动更新"
 
 msgid "Debug and above"
 msgstr "调试及以上"
@@ -395,21 +383,6 @@ msgstr "完整配置请核对 lan_interface 与分组名称是否对得上节点
 
 msgid "Full dae configuration"
 msgstr "完整 dae 配置"
-
-msgid "Geo data"
-msgstr "Geo 数据"
-
-msgid "Geo data source saved."
-msgstr "Geo 数据源已保存。"
-
-msgid "GeoIP URL"
-msgstr "GeoIP 地址"
-
-msgid "GeoIP and GeoSite routing data can be updated here. Updates run in the background and reload Honk when done."
-msgstr "可在此更新 GeoIP 与 GeoSite 路由数据。更新在后台运行，完成后自动重载 Honk。"
-
-msgid "GeoSite URL"
-msgstr "GeoSite 地址"
 
 msgid "Go to overview"
 msgstr "前往概况页"
@@ -545,9 +518,6 @@ msgstr "初始化 Honk"
 
 msgid "Initializing…"
 msgstr "正在初始化……"
-
-msgid "Invalid %s: must be an http(s) URL."
-msgstr "无效的 %s：必须是 http(s) 链接。"
 
 msgid "Kernel"
 msgstr "内核"
@@ -803,9 +773,6 @@ msgstr "运行系统检查"
 msgid "Running"
 msgstr "运行中"
 
-msgid "Save"
-msgstr "保存"
-
 msgid "Save and apply"
 msgstr "保存并应用"
 
@@ -814,9 +781,6 @@ msgstr "已取消保存。"
 
 msgid "Save draft"
 msgstr "保存草稿"
-
-msgid "Save failed"
-msgstr "保存失败"
 
 msgid "Save failed. Check the settings and system status."
 msgstr "保存失败，请检查设置和系统状态。"
@@ -868,9 +832,6 @@ msgstr "当前显示最新的 %d 条匹配日志。"
 
 msgid "Up to 200 lines or 32 KiB, refreshed every 5 s while live, sensitive data redacted."
 msgstr "最多 200 行或 32 KiB，实时模式每 5 秒刷新，敏感信息已隐藏。"
-
-msgid "Source"
-msgstr "数据源"
 
 msgid "Start"
 msgstr "启动"
@@ -1133,9 +1094,6 @@ msgstr "OpenWrt 的透明代理核心。启动、停止并管理 Honk 服务。"
 msgid "Unavailable"
 msgstr "不可用"
 
-msgid "Update"
-msgstr "更新"
-
 msgid "Upgrade"
 msgstr "升级"
 
@@ -1168,9 +1126,6 @@ msgstr "正在等待操作开始……"
 
 msgid "Warnings and errors"
 msgstr "警告和错误"
-
-msgid "Weekly"
-msgstr "每周"
 
 msgid "Working…"
 msgstr "正在处理……"
@@ -1222,9 +1177,6 @@ msgstr "最新版本未知"
 
 msgid "luci-app-honk 的软件包配置不完整，请重新安装。"
 msgstr "luci-app-honk 的软件包配置不完整，请重新安装。"
-
-msgid "missing — click Update to fetch"
-msgstr "缺失 — 点击更新获取"
 
 msgid "no recognised sections"
 msgstr "未识别到段落"

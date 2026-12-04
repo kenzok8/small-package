@@ -3,9 +3,19 @@
 # 不再提供单独的 boot_enabled 开关。
 /etc/init.d/honk enable
 
-# 配置模式已取消：只清遗留键，活动配置与启停状态一概不动。
-legacy_mode=$(uci -q get honk.main.config_mode 2>/dev/null)
-if [ -n "$legacy_mode" ]; then
-	uci -q delete honk.main.config_mode && uci -q commit honk
+# 清理已废弃的遗留 UCI 键，活动配置与启停状态一概不动。
+uci_dirty=0
+for legacy_key in config_mode geoip_url geosite_url geo_auto geo_auto_freq; do
+	if uci -q get "honk.main.$legacy_key" >/dev/null 2>&1; then
+		uci -q delete "honk.main.$legacy_key" && uci_dirty=1
+	fi
+done
+[ "$uci_dirty" = 1 ] && uci -q commit honk
+
+# 清理旧版 LuCI Geo 自动更新留下的定时任务（不动其他插件的任务）。
+if [ -f /etc/crontabs/root ] && grep -qF -e '# luci-app-honk geo-update' -e '/usr/share/luci-app-honk/update-geo.sh' /etc/crontabs/root 2>/dev/null; then
+	grep -vF -e '# luci-app-honk geo-update' -e '/usr/share/luci-app-honk/update-geo.sh' /etc/crontabs/root > /etc/crontabs/root.honk-clean 2>/dev/null || :
+	mv -f /etc/crontabs/root.honk-clean /etc/crontabs/root
+	/etc/init.d/cron reload >/dev/null 2>&1 || /etc/init.d/cron restart >/dev/null 2>&1 || :
 fi
 exit 0
