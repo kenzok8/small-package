@@ -423,6 +423,7 @@ core_commit() {
 load_uci_values() {
 	uci_bin=${1:-uci}
 	uci_config=${2:-}
+	uci_allow_extra=${3:-0}
 	# Run uci with optional -c/-t flags without eval: keep args in "$@" style
 	# via a helper so later callers can't inject through string concatenation.
 	if [ -n "$uci_config" ]; then
@@ -431,10 +432,10 @@ load_uci_values() {
 		uci_run() { "$uci_bin" "$@"; }
 	fi
 	uci_show=$(uci_run -q show honk 2>/dev/null) || return 1
-	printf '%s\n' "$uci_show" | awk -F= '
+	printf '%s\n' "$uci_show" | awk -F= -v allow_extra="$uci_allow_extra" '
 		/^honk\.main=/ { main++ ; next }
-		/^honk\.main\.(enabled|boot_enabled|initialized|config_mode|config_file|listen_port|lan_network|geoip_url|geosite_url|geo_auto|geo_auto_freq|clash_api_enabled|clash_api_port|clash_api_secret|system_managed)=/ { next }
-		/^honk\.main\./ { bad=1; next }
+		/^honk\.main\.(enabled|boot_enabled|initialized|config_mode|config_file|listen_port|lan_network|dial_mode|geoip_url|geosite_url|geo_auto|geo_auto_freq|clash_api_enabled|clash_api_port|clash_api_secret|system_managed)=/ { next }
+		/^honk\.main\./ { if (!allow_extra) bad=1; next }
 		/^honk\.[A-Za-z0-9_.-]+=/ { bad=1; next }
 		END { exit (bad || main != 1) }
 	' || return 1
@@ -452,7 +453,7 @@ load_uci_values() {
 	case "$u_enabled:$u_boot:$u_initialized" in 0:0:0|0:0:1|0:1:0|0:1:1|1:0:0|1:0:1|1:1:0|1:1:1) ;; *) return 1 ;; esac
 	case "$u_config_mode" in ''|managed|manual) ;; *) return 1 ;; esac
 	[ "$u_config" = /etc/honk/config.dae ] || return 1
-	# Legacy port, network and geo_* options stay in the allowlist for old devices and backups.
+	# Legacy port, network, dial_mode and geo_* options stay in the allowlist for old devices and backups.
 }
 
 check_sqlite() {
@@ -992,7 +993,7 @@ restore() {
 	if [ "$archive_state" = present ]; then
 		archive_sqlite_check "$restore_stage/etc/honk/state/honk.db" || { error invalid_sqlite_state; return 1; }
 	fi
-	load_uci_values || { error current_uci_invalid; return 1; }
+	load_uci_values '' '' 1 || { error current_uci_invalid; return 1; }
 	old_enabled=$u_enabled
 	old_boot=$u_boot
 	old_initialized=$u_initialized
@@ -1095,7 +1096,7 @@ reset_data() {
 	else managed_core_pid >/dev/null 2>&1 && { error service_state_changed; return 1; }; fi
 	temp_dir=$(mktemp -d /tmp/honk-maint.XXXXXX) || { error temporary_storage_unavailable; return 1; }
 	chmod 0700 "$temp_dir" || { error temporary_storage_unavailable; return 1; }
-	load_uci_values || { error current_uci_invalid; return 1; }
+	load_uci_values '' '' 1 || { error current_uci_invalid; return 1; }
 	old_enabled=$u_enabled
 	old_boot=$u_boot
 	old_initialized=$u_initialized
@@ -1119,20 +1120,24 @@ reset_data() {
 	# No secret after reset: comments only, so config.dae stays writable.
 	honk_secrets_render > "$reset_stage/etc/honk/secrets.dae" || { error reset_stage_failed; return 1; }
 	chmod 0600 "$reset_stage/etc/honk/secrets.dae" || { error reset_stage_failed; return 1; }
-	uci -c "$reset_uci" -t "$temp_dir/uci-tmp" import honk < "$temp_dir/old-uci" || { error reset_profile_stage_failed; return 1; }
-	uci -c "$reset_uci" -t "$temp_dir/uci-tmp" set honk.main.enabled=0 || { error reset_profile_stage_failed; return 1; }
-	uci -c "$reset_uci" -t "$temp_dir/uci-tmp" set honk.main.boot_enabled=0 || { error reset_profile_stage_failed; return 1; }
-	uci -c "$reset_uci" -t "$temp_dir/uci-tmp" delete honk.main.config_mode >/dev/null 2>&1 || :
-	for _legacy_geo in geoip_url geosite_url geo_auto geo_auto_freq; do
-		uci -c "$reset_uci" -t "$temp_dir/uci-tmp" delete "honk.main.$_legacy_geo" >/dev/null 2>&1 || :
-	done
-	uci -c "$reset_uci" -t "$temp_dir/uci-tmp" set honk.main.listen_port=9527 || { error reset_profile_stage_failed; return 1; }
-	uci -c "$reset_uci" -t "$temp_dir/uci-tmp" set honk.main.lan_network=lan || { error reset_profile_stage_failed; return 1; }
-	uci -c "$reset_uci" -t "$temp_dir/uci-tmp" set honk.main.clash_api_enabled=0 || { error reset_profile_stage_failed; return 1; }
-	uci -c "$reset_uci" -t "$temp_dir/uci-tmp" set honk.main.clash_api_port=9090 || { error reset_profile_stage_failed; return 1; }
-	uci -c "$reset_uci" -t "$temp_dir/uci-tmp" set honk.main.clash_api_secret= || { error reset_profile_stage_failed; return 1; }
-	uci -c "$reset_uci" -t "$temp_dir/uci-tmp" set honk.main.system_managed=1 || { error reset_profile_stage_failed; return 1; }
-	uci -c "$reset_uci" -t "$temp_dir/uci-tmp" commit honk || { error reset_profile_stage_failed; return 1; }
+	cat > "$reset_uci/honk" <<EOF
+config honk 'main'
+	option enabled '0'
+	option boot_enabled '0'
+	option initialized '$old_initialized'
+	option config_file '/etc/honk/config.dae'
+	option system_managed '1'
+	option listen_port '9527'
+	option clash_api_enabled '0'
+	option clash_api_port '9090'
+	option clash_api_secret ''
+	option lan_network 'lan'
+	option geoip_url ''
+	option geosite_url ''
+	option geo_auto '0'
+	option geo_auto_freq 'daily'
+EOF
+	chmod 0600 "$reset_uci/honk" || { error reset_profile_stage_failed; return 1; }
 	load_uci_values uci "$reset_uci" || { error reset_profile_stage_failed; return 1; }
 	# Keep an unreferenced system.dae for compatibility; runtime no longer uses it.
 	write_live_system "$reset_stage/etc/honk/system.dae" "$reset_target_device" "$reset_target_ip" "$u_port" 0 true || { error system_config_render_failed; return 1; }

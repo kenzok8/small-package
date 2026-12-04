@@ -19,8 +19,8 @@ global {
     tcp_check_http_method: HEAD
     udp_check_dns: dns.google.com:53, 8.8.8.8
     check_interval: 300s
-    # DNS 上游写域名时用它自举；写死 IP 时不会用到。
-    bootstrap_resolver: '1.1.1.1:53'
+    # DNS 上游写域名或直连下载自举时使用国内可达地址，避免 1.1.1.1 不可达导致 bootstrap_unavailable。
+    bootstrap_resolver: '223.5.5.5:53'
     store_subscribe: true
     nfqueue_enable: true
 }
@@ -41,6 +41,14 @@ experimental {
     # 缓存解析结果与订阅，重启后首包更快。
     cache_file {
         enabled: true
+    }
+}
+
+# Geo 自动更新由 LuCI 维护页统一接管，关闭核心内置定时更新避免两套任务互相覆盖；
+# Doona 面板内仍可随时手动点击更新。
+assets {
+    geodata {
+        auto_update: false
     }
 }
 

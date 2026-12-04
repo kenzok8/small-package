@@ -193,25 +193,12 @@ kernel_btf_path() {
 	return 1
 }
 
-geodata_asset_dir() {
-	_geo_asset_dir=$(sed -n "s/^[[:space:]]*data_dir:[[:space:]]*'\([^']*\)'.*/\1/p" /etc/honk/config.dae 2>/dev/null | head -n 1)
-	case "$_geo_asset_dir" in /*) ;; *) _geo_asset_dir=/etc/honk ;; esac
-	printf '%s' "$_geo_asset_dir"
-}
-
 # Truncated geo assets silently break splits; a full flash truncates the download.
 check_geo() {
 	geo_error=
-	_geo_dir=$(geodata_asset_dir)
 	for _geo in geoip geosite; do
-		_geo_path=
-		for _geo_cand in "$_geo_dir/$_geo.dat" "/usr/share/honk/$_geo.dat" "/usr/share/v2ray/$_geo.dat"; do
-			if [ -f "$_geo_cand" ]; then
-				_geo_path=$_geo_cand
-				break
-			fi
-		done
-		if [ -z "$_geo_path" ]; then
+		_geo_path=/usr/share/v2ray/$_geo.dat
+		if [ ! -f "$_geo_path" ]; then
 			geo_error="geo_asset_missing:$_geo"
 			return 1
 		fi
@@ -1136,7 +1123,7 @@ api_discovery() {
 mock_start() {
 	mock_config=$1
 	mock_log=$2
-	"$HONK_CORE" --config "$mock_config" --mock-ebpf > "$mock_log" 2>&1 &
+	DAE_LOCATION_ASSET=/usr/share/v2ray "$HONK_CORE" --config "$mock_config" --mock-ebpf > "$mock_log" 2>&1 &
 	mock_pid=$!
 	mock_identity=""
 	attempt=0

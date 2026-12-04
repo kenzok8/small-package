@@ -5,7 +5,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-honk
-PKG_VERSION:=2026.12.04
+PKG_VERSION:=2026.12.04.1
 PKG_RELEASE:=1
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)
 
@@ -66,6 +66,8 @@ define Package/luci-app-honk/install
 	$(INSTALL_BIN) ./root/usr/share/luci-app-honk/pkg-info.sh $(1)/usr/share/luci-app-honk/pkg-info.sh
 	$(INSTALL_BIN) ./root/usr/share/luci-app-honk/refresh-index.sh $(1)/usr/share/luci-app-honk/refresh-index.sh
 	$(INSTALL_BIN) ./root/usr/share/luci-app-honk/update-pkg.sh $(1)/usr/share/luci-app-honk/update-pkg.sh
+	$(INSTALL_BIN) ./root/usr/share/luci-app-honk/update-geo.sh $(1)/usr/share/luci-app-honk/update-geo.sh
+	$(INSTALL_BIN) ./root/usr/share/luci-app-honk/geo-cron.sh $(1)/usr/share/luci-app-honk/geo-cron.sh
 	$(INSTALL_BIN) ./root/usr/share/luci-app-honk/node-speedtest.uc $(1)/usr/share/luci-app-honk/node-speedtest.uc
 	$(INSTALL_BIN) ./root/usr/share/luci-app-honk/proxy-check.sh $(1)/usr/share/luci-app-honk/proxy-check.sh
 	$(INSTALL_BIN) ./root/usr/share/luci-app-honk/sys-health.sh $(1)/usr/share/luci-app-honk/sys-health.sh
@@ -95,11 +97,6 @@ endef
 define Package/luci-app-honk/postinst
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] || { \
-	if [ -f /etc/crontabs/root ] && grep -qF -e '# luci-app-honk geo-update' -e '/usr/share/luci-app-honk/update-geo.sh' /etc/crontabs/root 2>/dev/null; then \
-		grep -vF -e '# luci-app-honk geo-update' -e '/usr/share/luci-app-honk/update-geo.sh' /etc/crontabs/root > /etc/crontabs/root.honk-clean 2>/dev/null || :; \
-		mv -f /etc/crontabs/root.honk-clean /etc/crontabs/root; \
-		/etc/init.d/cron reload >/dev/null 2>&1 || /etc/init.d/cron restart >/dev/null 2>&1 || :; \
-	fi
 	rm -f /tmp/luci-indexcache.*
 	rm -rf /tmp/luci-modulecache/
 	/etc/init.d/rpcd reload 2>/dev/null

@@ -3,6 +3,7 @@
 'use strict';
 'require fs';
 'require poll';
+'require uci';
 'require ui';
 'require view';
 'require view.honk.rpc as honk';
@@ -12,9 +13,39 @@ const RESTORE_PATH = '/tmp/honk-maintenance/restore.tar.gz';
 const PKG_INFO = '/usr/share/luci-app-honk/pkg-info.sh';
 const UPDATE_PKG = '/usr/share/luci-app-honk/update-pkg.sh';
 const REFRESH_INDEX = '/usr/share/luci-app-honk/refresh-index.sh';
+const UPDATE_GEO = '/usr/share/luci-app-honk/update-geo.sh';
+const GEO_CRON = '/usr/share/luci-app-honk/geo-cron.sh';
 const SYS_HEALTH = '/usr/share/luci-app-honk/sys-health.sh';
 const PKGS = [ 'honk', 'luci-app-honk' ];
 const PKG_NAMES = { honk: 'Honk', 'luci-app-honk': 'luci-app-honk' };
+
+const DATA_PATHS = {
+	geoip: '/usr/share/v2ray/geoip.dat',
+	geosite: '/usr/share/v2ray/geosite.dat'
+};
+
+// Geo data source presets. `loyalsoldier` keeps both URLs empty so the actual
+// default lives in one place — update-geo.sh — avoiding UI/script drift.
+const GEO_PRESETS = {
+	loyalsoldier: { geoip: '', geosite: '' },
+	v2fly: {
+		geoip: 'https://github.com/v2fly/geoip/releases/latest/download/geoip.dat',
+		geosite: 'https://github.com/v2fly/domain-list-community/releases/latest/download/dlc.dat'
+	}
+};
+
+function fmtBytes(n) {
+	if (!n && n !== 0) return '-';
+	if (n < 1024) return n + ' B';
+	if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+	return (n / 1024 / 1024).toFixed(1) + ' MB';
+}
+
+function fmtMtime(epoch) {
+	if (!epoch) return '';
+	const d = new Date(epoch * 1000);
+	return d.toISOString().slice(0, 10);
+}
 
 // Compare two version strings like `sort -V`. Returns <0 / 0 / >0.
 function cmpVer(a, b) {
@@ -39,6 +70,10 @@ return view.extend({
 	handleSave: null,
 	handleSaveApply: null,
 	handleReset: null,
+
+	load: function() {
+		return uci.load('honk').catch(function() {});
+	},
 
 	render: function() {
 		honk.installStyles();
@@ -85,7 +120,7 @@ return view.extend({
 			writeControls.forEach(function(button) { button.disabled = true; });
 		}
 
-		/* Shared log pane and row helper for package updates. */
+		/* Shared log pane and row helper for both data and package updates. */
 		const updateLog = E('pre', { 'class': 'honk-up-log', 'hidden': true }, '');
 
 		function mkPkgRow(icon, iconCls, name, meta, btn) {
@@ -97,6 +132,171 @@ return view.extend({
 				btn || E('span', {}, '')
 			]);
 		}
+
+		function probeFile(path) {
+			return fs.stat(path).then(function(st) {
+				return { exists: true, size: st.size, mtime: st.mtime };
+			}).catch(function() {
+				return { exists: false, size: 0, mtime: 0 };
+			});
+		}
+
+		/* --- Geo data card (manual one-click update into shared /usr/share/v2ray) --- */
+		const dataSection = E('section', { 'class': 'honk-card' });
+		const dataBody = E('div', { 'id': 'honk-geo' }, E('em', {}, _('Probing…')));
+
+		function updateGeo(kind, btn) {
+			const orig = btn.textContent;
+			btn.disabled = true;
+			btn.textContent = '…';
+			let tries = 0;
+			const pollLog = function() {
+				return fs.read_direct('/tmp/luci-app-honk.' + kind + '.log', 'text').then(function(c) {
+					if (c) {
+						updateLog.textContent = c;
+						updateLog.hidden = false;
+					}
+					if (/[✓✗]/.test(c)) { refreshData(); return; }
+					if (tries++ > 90) return;
+					return new Promise(function(r) { setTimeout(r, 2000); }).then(pollLog);
+				}).catch(function() {});
+			};
+			return fs.exec(UPDATE_GEO, [ kind ]).then(function(res) {
+				if (res.code === 0) return pollLog();
+			}).catch(function() {}).finally(function() {
+				btn.disabled = false;
+				btn.textContent = orig;
+			});
+		}
+
+		function refreshData() {
+			return Promise.all([ probeFile(DATA_PATHS.geoip), probeFile(DATA_PATHS.geosite) ]).then(function(r) {
+				while (dataBody.firstChild)
+					dataBody.removeChild(dataBody.firstChild);
+				[
+					{ k: 'geoip', name: 'GeoIP', r: r[0] },
+					{ k: 'geosite', name: 'GeoSite', r: r[1] }
+				].forEach(function(entry) {
+					const btn = E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button' }, _('Update'));
+					btn.addEventListener('click', function(ev) { ev.preventDefault(); updateGeo(entry.k, btn); });
+					const meta = entry.r.exists
+						? fmtBytes(entry.r.size) + (entry.r.mtime ? ' · ' + fmtMtime(entry.r.mtime) : '')
+						: _('missing — click Update to fetch');
+					dataBody.appendChild(mkPkgRow(
+						entry.r.exists ? '✓' : '✗',
+						entry.r.exists ? 'honk-pkg-ok' : 'honk-pkg-err',
+						entry.name,
+						meta,
+						btn
+					));
+				});
+			});
+		}
+
+		function geoField(label, input) {
+			return E('div', { 'class': 'cbi-value' }, [
+				E('label', { 'class': 'cbi-value-title', 'for': input.id }, label),
+				E('div', { 'class': 'cbi-value-field' }, input)
+			]);
+		}
+
+		const geoSettings = (function() {
+			const gi0 = uci.get('honk', 'main', 'geoip_url') || '';
+			const gs0 = uci.get('honk', 'main', 'geosite_url') || '';
+			const auto0 = uci.get('honk', 'main', 'geo_auto') === '1';
+			const freq0 = uci.get('honk', 'main', 'geo_auto_freq') || 'daily';
+			const preset0 = (!gi0 && !gs0) ? 'loyalsoldier' :
+				(gi0 === GEO_PRESETS.v2fly.geoip && gs0 === GEO_PRESETS.v2fly.geosite) ? 'v2fly' : 'custom';
+
+			const presetSel = E('select', { 'class': 'cbi-input-select', 'id': 'honk-geo-preset' }, [
+				E('option', { 'value': 'loyalsoldier' }, 'Loyalsoldier'),
+				E('option', { 'value': 'v2fly' }, 'v2fly'),
+				E('option', { 'value': 'custom' }, _('Custom'))
+			]);
+			presetSel.value = preset0;
+
+			const giInput = E('input', { 'class': 'cbi-input-text', 'type': 'text', 'id': 'honk-geo-ip', 'placeholder': 'https://…/geoip.dat' });
+			const gsInput = E('input', { 'class': 'cbi-input-text', 'type': 'text', 'id': 'honk-geo-site', 'placeholder': 'https://…/geosite.dat' });
+			giInput.value = preset0 === 'custom' ? gi0 : '';
+			gsInput.value = preset0 === 'custom' ? gs0 : '';
+
+			const customRows = E('div', {}, [
+				geoField(_('GeoIP URL'), giInput),
+				geoField(_('GeoSite URL'), gsInput)
+			]);
+			const syncCustom = function() { customRows.style.display = presetSel.value === 'custom' ? '' : 'none'; };
+			presetSel.addEventListener('change', syncCustom);
+			syncCustom();
+
+			const autoSel = E('select', { 'class': 'cbi-input-select', 'id': 'honk-geo-auto' }, [
+				E('option', { 'value': 'off' }, _('Disabled')),
+				E('option', { 'value': 'daily' }, _('Daily')),
+				E('option', { 'value': 'weekly' }, _('Weekly'))
+			]);
+			autoSel.value = auto0 ? freq0 : 'off';
+
+			const saveBtn = E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button' }, _('Save'));
+			saveBtn.addEventListener('click', function() {
+				const p = presetSel.value;
+				let gi = '', gs = '';
+				const geoAuto = autoSel.value !== 'off';
+				const geoFreq = autoSel.value === 'weekly' ? 'weekly' : 'daily';
+				if (p === 'v2fly') { gi = GEO_PRESETS.v2fly.geoip; gs = GEO_PRESETS.v2fly.geosite; }
+				else if (p === 'custom') {
+					gi = giInput.value.trim(); gs = gsInput.value.trim();
+					for (const [label, url] of [['GeoIP URL', gi], ['GeoSite URL', gs]]) {
+						if (url) {
+							try {
+								const u = new URL(url);
+								if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('bad protocol');
+							} catch (e) {
+								document.getElementById('honk-geo-msg').textContent = _('Invalid %s: must be an http(s) URL.').format(label);
+								return;
+							}
+						}
+					}
+				}
+				uci.set('honk', 'main', 'geoip_url', gi);
+				uci.set('honk', 'main', 'geosite_url', gs);
+				uci.set('honk', 'main', 'geo_auto', geoAuto ? '1' : '0');
+				uci.set('honk', 'main', 'geo_auto_freq', geoFreq);
+				const orig = saveBtn.textContent;
+				saveBtn.disabled = true; saveBtn.textContent = '…';
+				uci.save().then(function() {
+					return uci.changes();
+				}).then(function(changes) {
+					if (changes && Object.keys(changes).length)
+						return uci.apply();
+				}).then(function() {
+					return fs.exec(GEO_CRON, [ geoAuto ? 'enable' : 'disable' ]);
+				}).then(function() {
+					updateLog.textContent = _('Geo data source saved.');
+					updateLog.hidden = false;
+					ui.changes.init();
+				}).catch(function(e) {
+					updateLog.textContent = _('Save failed') + ': ' + (e && e.message ? e.message : e);
+					updateLog.hidden = false;
+				}).finally(function() {
+					saveBtn.disabled = false; saveBtn.textContent = orig;
+				});
+			});
+
+			return E('details', {}, [
+				E('summary', {}, _('Data source and auto-update')),
+				E('div', {}, [
+					geoField(_('Source'), presetSel),
+					customRows,
+					geoField(_('Auto-update'), autoSel),
+					E('div', { 'class': 'honk-actions' }, [ saveBtn ]),
+					E('p', { 'class': 'honk-note', 'id': 'honk-geo-msg' })
+				])
+			]);
+		})();
+
+		dataSection.appendChild(E('h3', { 'class': 'honk-card-title' }, _('Geo data')));
+		dataSection.appendChild(E('p', { 'class': 'honk-note' }, _('Shared /usr/share/v2ray routing data (honk, Doona, daede and HonkLoom). Enabling auto-update here automatically disables honk-core built-in scheduled updates to avoid conflicts.')));
+		dataSection.appendChild(dataBody);
+		dataSection.appendChild(geoSettings);
 
 		/* --- Software package updates card --- */
 		const updateSection = E('section', { 'class': 'honk-card' });
@@ -496,6 +696,7 @@ return view.extend({
 		page.appendChild(recoveryMessage);
 		page.appendChild(E('div', { 'class': 'honk-actions' }, [ recoverBtn ]));
 		page.appendChild(recoverMessage);
+		page.appendChild(dataSection);
 		page.appendChild(updateSection);
 		page.appendChild(backupSection);
 		page.appendChild(health);
@@ -503,7 +704,9 @@ return view.extend({
 
 		// Background index refresh so new versions show on the next poll.
 		fs.exec(REFRESH_INDEX, []).catch(function() {});
+		refreshData();
 		refreshPkgs();
+		poll.add(refreshData, 15);
 		poll.add(refreshPkgs, 15);
 
 		honk.status().then(function(result) {

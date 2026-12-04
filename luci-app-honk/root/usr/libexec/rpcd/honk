@@ -522,10 +522,7 @@ experimental {
     }
 }
 EOF
-	for _geo in geoip.dat geosite.dat; do
-		[ -f "/etc/honk/$_geo" ] && ln -s "/etc/honk/$_geo" "$temp/$_geo" 2>/dev/null || :
-	done
-	"$CORE" --config "$temp/config.dae" --mock-ebpf \
+	DAE_LOCATION_ASSET=/usr/share/v2ray "$CORE" --config "$temp/config.dae" --mock-ebpf \
 		--data-dir "$temp" --log-file "$temp/core.log" > "$temp/core.console" 2>&1 &
 	core_pid=$!
 	ready=0
