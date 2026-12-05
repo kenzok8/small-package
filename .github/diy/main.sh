@@ -68,6 +68,14 @@ mkdir -p luci-theme-vantage/docs/screenshots
 cp vantage/docs/screenshots/*.png vantage/docs/screenshots/*.webp luci-theme-vantage/docs/screenshots/
 sed -i 's|luci-theme-vantage/htdocs/luci-static/vantage/logo.svg|htdocs/luci-static/vantage/logo.svg|; s|(luci-theme-vantage/NOTICE)|(NOTICE)|' luci-theme-vantage/README.md
 rm -rf vantage
+# ── luci-theme-maofan + luci-app-maofan + maofan-data + maofan-stun：上游 packages/ 目录恰好只有 4 个包，整目录移进来；另把根 README 与 docs/images ──
+# ── 留进主题包（README 里的图是相对路径，图片不带就全断） ──
+git clone --depth 1 https://github.com/huladabang/luci-theme-maofan maofan
+mv -n maofan/packages/* ./
+cp maofan/README.md luci-theme-maofan/
+mkdir -p luci-theme-maofan/docs/images
+cp maofan/docs/images/*.jpg luci-theme-maofan/docs/images/
+rm -rf maofan
 git clone --depth 1 https://github.com/tty228/luci-app-wechatpush
 git clone --depth 1 https://github.com/4IceG/luci-app-sms-tool smstool && mvdir smstool
 git clone --depth 1 https://github.com/silime/luci-app-xunlei
