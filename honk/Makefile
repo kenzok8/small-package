@@ -6,7 +6,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=honk
 PKG_VERSION:=2026.12.04.3
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 # Pinned honk-core revision (upstream daeuniverse/honk main), cross-compiled by
 # ci/build-core.sh. Every release run publishes its core archives under an
@@ -46,9 +46,19 @@ PKG_LICENSE:=AGPL-3.0-only
 PKG_LICENSE_FILES:=LICENSE
 PKG_MAINTAINER:=kenzok8
 
+# OpenWrt registers Download/default whenever PKG_SOURCE_URL is non-empty and
+# requires FILE (= PKG_SOURCE). HONK_ASSET is only filled for x86_64 / aarch64* /
+# arm_*; on other arches (e.g. mips_24kc in compile-jell) leave download unset
+# so BuildPackage does not die with "Download/default is missing the FILE field".
+# Clear PKG_SOURCE_URL in the else branch in case generated-stage.mk already
+# injected one — package.mk only calls Download when the URL strips non-empty.
+ifneq ($(HONK_ASSET),)
 PKG_SOURCE:=$(HONK_ASSET)
 PKG_SOURCE_URL?=$(HONK_SOURCE_URL)/
 PKG_HASH:=$(HONK_HASH)
+else
+PKG_SOURCE_URL:=
+endif
 
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)
 
@@ -82,7 +92,11 @@ endef
 
 define Build/Prepare
 	mkdir -p $(PKG_BUILD_DIR)
+ifneq ($(PKG_SOURCE),)
 	$(TAR) -xzf $(DL_DIR)/$(PKG_SOURCE) -C $(PKG_BUILD_DIR) --strip-components=1
+else
+	@echo "ERROR: honk has no prebuilt core for ARCH_PACKAGES=$(ARCH_PACKAGES) (need x86_64, aarch64*, or arm_*)" >&2; exit 1
+endif
 endef
 
 define Build/Compile
