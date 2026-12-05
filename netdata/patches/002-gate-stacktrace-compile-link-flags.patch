@@ -1,0 +1,11 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -119,7 +119,7 @@ include(NetdataCompilerFlags)
+ # statement order; instrumenting everything was decided deliberately, on the
+ # measurement that it costs zero bytes of shipped .text on the default build
+ # and keeps a crash inside bundled code (sqlite above all) readable.
+-if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
++if((ENABLE_LIBBACKTRACE OR ENABLE_LIBUNWIND OR ENABLE_SENTRY) AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+     # -fno-omit-frame-pointer = add frame pointers to all functions
+     # -funwind-tables = generate unwind tables for all functions
+     # -fasynchronous-unwind-tables = the unwind table generated is precise at instruction boundary, instead of function boundary
