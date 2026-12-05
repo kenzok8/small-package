@@ -175,13 +175,13 @@ msgstr ""
 msgid "Client name color"
 msgstr ""
 
-msgid "Client name: Zed-Mi17PM"
+msgid "Client name: Phone-01"
 msgstr ""
 
-msgid "Client name: Zed-PC"
+msgid "Client name: PC-01"
 msgstr ""
 
-msgid "Client name: Zed-iPhone17PM"
+msgid "Client name: Phone-02"
 msgstr ""
 
 msgid "Confirm"
@@ -412,6 +412,9 @@ msgid "Ignore devices in list"
 msgstr ""
 
 msgid "Ignore list"
+msgstr ""
+
+msgid "Include traffic"
 msgstr ""
 
 msgid "Instant notification preview (example, updates with colors)"
@@ -916,6 +919,9 @@ msgstr ""
 msgid "Warning"
 msgstr ""
 
+msgid "When off, the client list no longer includes total traffic."
+msgstr ""
+
 msgid "When the traffic source is nlbwmon, resetting the traffic database at midnight has no effect. Are you sure you want to enable it?"
 msgstr ""
 
@@ -946,10 +952,10 @@ msgstr ""
 msgid "XX:XX:XX:XX:XX:XX-MyPhone"
 msgstr ""
 
-msgid "[Zed-OP] Device status changed"
+msgid "[OpenWrt] Device status changed"
 msgstr ""
 
-msgid "[Zed-OP] Test-OpenWRT status:"
+msgid "[OpenWrt] Router status:"
 msgstr ""
 
 msgid "[ Note: If you use a \"Global Interconnect\" style plugin, please add the following APIs to the whitelist to avoid being identified as an overseas IP. ]"

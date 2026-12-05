@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-pushbot
 PKG_VERSION:=6.01
-PKG_RELEASE:=25
+PKG_RELEASE:=26
 
 PKG_MAINTAINER:=tty228 <tty228@yeah.net>  zzsj0928
 
@@ -54,7 +54,7 @@ define Package/$(PKG_NAME)/preinst
 # apk 只存 conffiles/conffiles_static 清单却不据此保留用户修改（升级即覆盖），
 # 故在覆盖【前】对比"设备当前 csum vs 上一版打包 csum"，不一致=用户改过→备份；
 # postinst 再恢复（改过保留 / 未改更新 / 首装装初始）。
-# opkg 系统原生按 conffiles 保留（10.253 已验证），此处直接跳过。
+# opkg 系统原生按 conffiles 保留（已验证保留用户修改），此处直接跳过。
 [ -d /lib/apk/packages ] || exit 0
 BK=/tmp/pushbot/cf.bak
 STATIC=$$(ls /lib/apk/packages/luci-app-pushbot*.conffiles_static 2>/dev/null | head -n1)
@@ -77,7 +77,7 @@ define Package/$(PKG_NAME)/postinst
 # 公钥信任不在此处写（去冗余，同 luci-theme-liquid v0.9-r9）：
 # 固件构建带 --no-scripts 不跑本脚本，故 IPKG_INSTROOT 分支是死代码；
 # 公钥统一由包内 etc/uci-defaults/99-zed-apk-key-pushbot 写入 ——
-# 固件场景随镜像首启执行、在线装机由 default_postinst 当次执行；
+# 固件场景随镜像首启执行、在线安装由 default_postinst 当次执行；
 # OTA 老设备由 controller act_install 装前自举兜底。
 # 恢复 preinst 备份的用户 conffile（apk 系统"改过则保留"；无备份即原生行为）
 if [ -d /tmp/pushbot/cf.bak ]; then

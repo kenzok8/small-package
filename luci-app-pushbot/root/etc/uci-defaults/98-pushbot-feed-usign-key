@@ -5,7 +5,7 @@
 # 方案同 99-zed-apk-key-pushbot（见其注释）走 uci-defaults 而非 postinst：
 #   - 固件构建调用 apk 带 --no-scripts，postinst 不会执行；uci-defaults 随
 #     rootfs 落盘，设备首开机由 /etc/init.d/boot 执行
-#   - 在线装机时 default_postinst 会立即执行包内 uci-defaults，当次安装即建立信任
+#   - 在线安装时 default_postinst 会立即执行包内 uci-defaults，当次安装即建立信任
 # apk 设备无 opkg：直接退出不写任何文件，本脚本随后被 uci-defaults 机制删除，
 # 设备上不留痕迹（这就是"apk 设备不安装它"的判断）。
 #

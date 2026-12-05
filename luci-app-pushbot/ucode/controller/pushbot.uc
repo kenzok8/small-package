@@ -413,6 +413,7 @@ return {
 			"pushbot_interface","macmechanism2","crontab","regular_time",
 			"regular_time_2","regular_time_3","interval_time","send_title",
 			"router_status","router_temp","router_wan","client_list",
+			"client_list_traffic",
 			"google_check_count","pushbot_up","pushbot_down","table_format",
 			"ntfy_srv_enable","ntfy_server","ntfy_topic","ntfy_token_enable","ntfy_token","ntfy_priority","gotify_server","gotify_token","gotify_priority",
 			"wxpusher_app_token","wxpusher_uids_enable","wxpusher_uids","wxpusher_topics_enable","wxpusher_topics",
@@ -1005,7 +1006,7 @@ return {
 		let ifile = "/tmp/pushbot/ota_install.log";
 		/* 包文件统一放 /tmp/pushbot/pkgs/（OTA 下载也写入该目录）。
 		   历史 bug：etc/uci-defaults/luci-pushbot 的 "rm -rf /tmp/luci-*"
-		   在主包装机过程中被新版 OpenWrt 立即执行 → 删掉 /tmp 下待装的
+		   在主包安装过程中被新版 OpenWrt 立即执行 → 删掉 /tmp 下待装的
 		   i18n 包 → (2/2) "No such file or directory" → i18n 升级失败
 		   （页面无翻译）。pkgs/ 不在该清理 glob 内；uci-defaults 的 rm
 		   已移除，此处为双保险。 */
@@ -1028,7 +1029,7 @@ return {
 			cmd_i18n = "opkg install --force-reinstall /tmp/pushbot/pkgs/luci-i18n-pushbot-zh-cn_*.ipk";
 		}
 
-		/* 后台分步安装（主包装机期间任何 /tmp 根目录的清理都伤不到 pkgs/）。
+		/* 后台分步安装（主包安装期间任何 /tmp 根目录的清理都伤不到 pkgs/）。
 		   world 哈希锁【装前+装后各一次】清理（学习 luci-theme-liquid
 		   v0.8-r77/r78 breaks-world 修复）：apk 本地文件安装写 pkg><hash
 		   锁，失配会卡死后续所有 apk 事务；heal 降级为裸包名。

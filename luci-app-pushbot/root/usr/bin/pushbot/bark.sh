@@ -85,8 +85,9 @@ bark_send() {
 		[ "$bark_call" = 1 ] && call=1
 	fi
 
+	# jq 1.6 strips trailing NULs from raw input. A final marker preserves empty TTL and ID fields.
 	payload=$(printf '%s\0' "$1" "$body" "$group" "$bark_sound" "$icon" \
-		"$level" "$volume" "$call" "$bark_url" "${bark_archive:-1}" "$ttl" "$id" |
+		"$level" "$volume" "$call" "$bark_url" "${bark_archive:-1}" "$ttl" "$id" . |
 		/usr/bin/jq -cRs '
 			split("\u0000") as [$title, $body, $group, $sound, $icon, $level,
 			                   $volume, $call, $url, $archive, $ttl, $id]

@@ -7,7 +7,7 @@
 #   包脚本 postinst 在构建期不会跑 —— "第三方编译固件包含本插件"时
 #   postinst 方案无法把公钥带进镜像。本脚本随包文件落在 rootfs：
 #     - 固件场景：文件随镜像保留，设备首次开机由 /etc/init.d/boot 执行
-#     - 在线装机：apk 装机的 default_postinst 会立即执行包内 uci-defaults，
+#     - 在线安装：apk 安装时 default_postinst 会立即执行包内 uci-defaults，
 #       当次安装即建立公钥信任
 #   两个场景一个入口，postinst 不再重复写（去冗余，换 key 只改这一处 +
 #   controller 的 OTA 自举两处）。

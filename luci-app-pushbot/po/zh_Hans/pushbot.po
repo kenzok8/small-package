@@ -188,14 +188,14 @@ msgstr "客户端名"
 msgid "Client name color"
 msgstr "客户端名颜色"
 
-msgid "Client name: Zed-Mi17PM"
-msgstr "客户端名： Zed-Mi17PM"
+msgid "Client name: Phone-01"
+msgstr "客户端名： Phone-01"
 
-msgid "Client name: Zed-PC"
-msgstr "客户端名： Zed-PC"
+msgid "Client name: PC-01"
+msgstr "客户端名： PC-01"
 
-msgid "Client name: Zed-iPhone17PM"
-msgstr "客户端名： Zed-iPhone17PM"
+msgid "Client name: Phone-02"
+msgstr "客户端名： Phone-02"
 
 msgid "Confirm"
 msgstr "确认"
@@ -427,6 +427,9 @@ msgstr "忽略列表内设备"
 
 msgid "Ignore list"
 msgstr "忽略列表"
+
+msgid "Include traffic"
+msgstr "包含流量"
 
 msgid "Instant notification preview (example, updates with colors)"
 msgstr "即时通知 预览（示例，随左侧颜色实时变化）"
@@ -975,6 +978,9 @@ msgstr "WiFi 连接提醒"
 msgid "Warning"
 msgstr "警告"
 
+msgid "When off, the client list no longer includes total traffic."
+msgstr "关闭后，客户端列表不再附带总计流量。"
+
 msgid "When the traffic source is nlbwmon, resetting the traffic database at midnight has no effect. Are you sure you want to enable it?"
 msgstr "当前流量源为 nlbwmon，每天零点重置流量数据库不会生效。确定要启用吗？"
 
@@ -1005,11 +1011,11 @@ msgstr "Web 登录提醒"
 msgid "XX:XX:XX:XX:XX:XX-MyPhone"
 msgstr "XX:XX:XX:XX:XX:XX-我的手机"
 
-msgid "[Zed-OP] Device status changed"
-msgstr "【Zed-OP】设备状态变化"
+msgid "[OpenWrt] Device status changed"
+msgstr "【OpenWrt】设备状态变化"
 
-msgid "[Zed-OP] Test-OpenWRT status:"
-msgstr "【Zed-OP】Test-OpenWRT状态："
+msgid "[OpenWrt] Router status:"
+msgstr "【OpenWrt】路由状态："
 
 msgid "[ Note: If you use a \"Global Interconnect\" style plugin, please add the following APIs to the whitelist to avoid being identified as an overseas IP. ]"
 msgstr "[ 注意：若使用“全球互联”类插件，请把下列 API 加入白名单，避免识别为境外 IP。 ]"

@@ -1049,7 +1049,7 @@ function pushbot_cron(){
 	function re_cron(){
 		# 不再 stop/start cron：该操作在高频执行时存在竞态（stop 后 start 失败
 		# → procd 服务对象被删除 → crond 永久死亡 → 所有定时任务静默失效，
-		# 已实测 6/14 台因此挂掉）。busybox crond 每分钟检测 crontab mtime
+		# 实测确会因此挂掉）。busybox crond 每分钟检测 crontab mtime
 		# 自动重读，改写 crontab 后无需任何重启动作。
 		:
 	}
@@ -2661,7 +2661,7 @@ function send(){
 	fi
 	[ ! -z "$1" ] && echo "`date "+%Y-%m-%d %H:%M:%S"` 【测试】开始测试渠道" >> ${logfile} || echo "`date "+%Y-%m-%d %H:%M:%S"` 【定时数据】创建定时任务" >> ${logfile}
 	pushbot_disturb;local send_disturb=$?
-	get_config "send_title" "router_status" "router_temp" "router_wan" "client_list" "google_check_count"
+	get_config "send_title" "router_status" "router_temp" "router_wan" "client_list" "client_list_traffic" "google_check_count"
 
 	[ -z "$send_title" ] && local send_title="路由状态："
 	[ -z "$google_check_count" ] && local google_check_count="3"
@@ -2756,6 +2756,9 @@ function send(){
 
 	if [ -z "$1" ] && [ ! -z "$client_list" ] && [ "$client_list" -eq "1" ]; then
 		wait
+		# 流量列开关：client_list_traffic=0 时不推送总计流量；缺省（空/未设置）视为开，老配置行为不变
+		local show_traffic=1
+		[ "$client_list_traffic" = "0" ] && show_traffic=0
 		local IPLIST=`cat ${dir}ipAddress 2>/dev/null|awk '{print $1}'`
 		[ -f ${dir}ipAddress ] && local logrow=$(grep -c "" ${dir}ipAddress) || local logrow="0"
 		[ "$logrow" -eq "0" ] && local send_content="${send_content}${str_splitline}${str_title_start}${font_fail} 当前无在线设备${font_end}${str_title_end}" || local send_content="${send_content}${str_splitline}${str_title_start}${font_module} 现有在线设备 ${logrow} 台${font_end}${str_title_end}"
@@ -2768,7 +2771,10 @@ function send(){
 			local time1=$(time_for_humans `expr ${time1} - ${time_up}`)
 			local ip_mac=`getmac ${ip}`
 			local ip_name=`getname ${ip} ${ip_mac}`
-			local ip_total=`usage get ${ip_mac}`
+			local ip_total=""
+			if [ "$show_traffic" = "1" ]; then
+				ip_total=`usage get ${ip_mac}`
+			fi
 			if [ "$table_enable" = "1" ]; then
 				[ ! -z "$ip_total" ] && local ip_total="${ip_total}"
 			else
@@ -2777,7 +2783,13 @@ function send(){
 			local ip_name=`cut_str $ip_name 27`
 			if [ "$table_enable" = "1" ]; then
 				# 每个设备 2 行 2 列: 第一行 设备名+流量, 第二行 IP+时长
-				local send_content="${send_content}$(table_rows "${font_client}${ip_name}${font_end}" "${ip_total}" "${ip}" "${time1}")"
+				# 关闭流量后改为单行：md/html 表格无单元格合并能力，保留原两行会留下空单元格，
+				# 故 IP 与在线时长合入同一单元格，格内 <br> 换行显示
+				if [ "$show_traffic" = "1" ]; then
+					local send_content="${send_content}$(table_rows "${font_client}${ip_name}${font_end}" "${ip_total}" "${ip}" "${time1}")"
+				else
+					local send_content="${send_content}$(table_rows "${font_client}${ip_name}${font_end}" "${ip}<br>${time1}")"
+				fi
 			else
 				local send_content="${send_content}${str_linefeed}${str_tab}${font_client}【${ip_name}】${font_end2}  ${ip}${str_linefeed}${str_tab}${ip_total}在线 ${time1}"
 			fi

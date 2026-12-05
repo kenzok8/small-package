@@ -2790,6 +2790,8 @@ cuSub.appendChild(mkBtn('{{ _('Traffic DND') }}',cdOn,function(on){updateFlagInp
 	var router_temp = PB_bool('router_temp');
 	var router_wan = PB_bool('router_wan');
 	var client_list = PB_bool('client_list');
+	/* 流量子开关缺省为开：老配置没有该选项时保持原有推送行为 */
+	var client_list_traffic = PB_val('client_list_traffic', '1') === '1';
 	var google_check_count = PB_val('google_check_count', '3');
 
 	var card = document.createElement('div');
@@ -2983,11 +2985,35 @@ cuSub.appendChild(mkBtn('{{ _('Traffic DND') }}',cdOn,function(on){updateFlagInp
 				e.preventDefault();on=!on;updateFlagInput(f.opt, on);
 				b.className='pushbot-choice-button '+(on?'is-on':'is-off');
 				if(f.opt==='router_wan') wanNote.style.display = on ? '' : 'none';
+				if(f.opt==='client_list') trfWrap.style.display = on ? '' : 'none';
 			});
 			fc.appendChild(b);
 		});
 		contentBody.appendChild(fc);
 		contentBody.appendChild(wanNote);
+
+		/* 流量子开关：从属于"客户端列表"，仅其点亮时出现 */
+		var trfWrap=document.createElement('div');
+		trfWrap.style.cssText='margin-top:6px;padding-left:18px';
+		trfWrap.style.display=client_list?'':'none';
+		var trf=document.createElement('div');
+		trf.className='pushbot-choice-list';
+		var trfOn=client_list_traffic;
+		var trfBtn=document.createElement('button');trfBtn.type='button';
+		trfBtn.className='pushbot-choice-button '+(trfOn?'is-on':'is-off');
+		trfBtn.innerHTML='<span>{{ _('Include traffic') }}</span>';
+		trfBtn.addEventListener('click',function(e){
+			e.preventDefault();trfOn=!trfOn;updateFlagInput('client_list_traffic', trfOn);
+			trfBtn.className='pushbot-choice-button '+(trfOn?'is-on':'is-off');
+		});
+		trf.appendChild(trfBtn);
+		trfWrap.appendChild(trf);
+		var trfNote=document.createElement('div');
+		trfNote.className='pushbot-inline-description';
+		trfNote.style.cssText='margin:2px 0 0 2px;font-size:12px;color:inherit;opacity:0.75';
+		trfNote.textContent='{{ _('When off, the client list no longer includes total traffic.') }}';
+		trfWrap.appendChild(trfNote);
+		contentBody.appendChild(trfWrap);
 
 		/* bottom row: push title + global connectivity timeout */
 		var br = document.createElement('div');
@@ -3356,42 +3382,42 @@ function initMonitorCard() {
 
 		function renderImmediate(c) {
 			var L = [];
-			L.push('<span style="color:' + c.font_title + ';font-weight:bold;font-size:14px">{{ _('[Zed-OP] Device status changed') }}</span>');
+			L.push('<span style="color:' + c.font_title + ';font-weight:bold;font-size:14px">{{ _('[OpenWrt] Device status changed') }}</span>');
 			L.push('2026-09-28 17:17:17');
 			L.push('<div class="pushbot-preview-divider"></div>');
 			L.push('<span style="color:' + c.font_success + ';font-weight:bold">{{ _('New device connected') }}</span>');
-			L.push('{{ _('Client name: Zed-PC') }}');
+			L.push('{{ _('Client name: PC-01') }}');
 			L.push('{{ _('Client IP: 192.168.1.2') }}');
 			L.push('{{ _('Client MAC: a1:b2:c3:d4:e5:f6') }}');
 			L.push('{{ _('Network interface: br-lan') }}');
 			L.push('<div class="pushbot-preview-divider"></div>');
-			L.push('{{ _('Client name: Zed-Mi17PM') }}');
+			L.push('{{ _('Client name: Phone-01') }}');
 			L.push('{{ _('Client IP: 192.168.1.7') }}');
 			L.push('{{ _('Client MAC: f1:e2:d3:c4:b5:a6') }}');
 			L.push('{{ _('Network interface: br-lan') }}');
 			L.push('<div class="pushbot-preview-divider"></div>');
 			L.push('<span style="color:' + c.font_fail + ';font-weight:bold">{{ _('Device disconnected') }}</span>');
-			L.push('{{ _('Client name: Zed-iPhone17PM') }}');
+			L.push('{{ _('Client name: Phone-02') }}');
 			L.push('{{ _('Client IP: 192.168.1.5') }}');
 			L.push('{{ _('Client MAC: a6:b5:c4:d3:e2:f1') }}');
 			L.push('{{ _('Network interface: br-lan') }}');
 			L.push('<div class="pushbot-preview-divider"></div>');
 			L.push('<span style="color:' + c.font_module + ';font-weight:bold">{{ _('3 devices online:') }}</span>');
 			L.push(padR('{{ _('IP address') }}', 28) + '{{ _('Client name') }}');
-			L.push(padR('192.168.1.2', 16) + padR('928bytes', 12) + 'Zed-PC');
-			L.push(padR('192.168.1.7', 16) + padR('9.28G', 12) + 'Zed-Mi17PM');
-			L.push(padR('192.168.1.9', 16) + padR('9.28M', 12) + 'Zed-MacBook');
+			L.push(padR('192.168.1.2', 16) + padR('928bytes', 12) + 'PC-01');
+			L.push(padR('192.168.1.7', 16) + padR('9.28G', 12) + 'Phone-01');
+			L.push(padR('192.168.1.9', 16) + padR('9.28M', 12) + 'Laptop-01');
 			L.push('<div class="pushbot-preview-divider"></div>');
 			L.push('<span style="color:' + c.font_success + ';font-weight:bold">{{ _('Login source') }}</span>');
 			L.push('{{ _('Time:            09:28:00') }}');
 			L.push('{{ _('Device IP:        192.168.1.28') }}');
 			L.push('{{ _('Login method:    Pubkey') }}');
-			L.push('<span style="color:' + c.font_title + '">{{ _('[Zed-OP] Device status changed') }}</span>');
+			L.push('<span style="color:' + c.font_title + '">{{ _('[OpenWrt] Device status changed') }}</span>');
 			return L.join('\n');
 		}
 		function renderScheduled(c) {
 			var L = [];
-			L.push('<span style="color:' + c.font_title + ';font-weight:bold;font-size:14px">{{ _('[Zed-OP] Test-OpenWRT status:') }}</span>');
+			L.push('<span style="color:' + c.font_title + ';font-weight:bold;font-size:14px">{{ _('[OpenWrt] Router status:') }}</span>');
 			L.push('2026-09-28 17:17:17');
 			L.push('<div class="pushbot-preview-divider"></div>');
 			L.push('<span style="color:' + c.font_module + ';font-weight:bold">{{ _('System status') }}</span>');
@@ -3404,13 +3430,13 @@ function initMonitorCard() {
 			L.push('{{ _('Unable to obtain device temperature') }}');
 			L.push('<div class="pushbot-preview-divider"></div>');
 			L.push('<span style="color:' + c.font_module + ';font-weight:bold">{{ _('3 devices online') }}</span>');
-			L.push('<span style="color:' + c.font_client + '">' + padR('【Zed-PC】', 20) + '</span>192.168.1.2');
+			L.push('<span style="color:' + c.font_client + '">' + padR('【PC-01】', 20) + '</span>192.168.1.2');
 			L.push('{{ _('Total traffic:') }} ' + padR('928bytes', 12) + '{{ _('online 9d 28h') }}');
-			L.push('<span style="color:' + c.font_client + '">' + padR('【Zed-iPhone17PM】', 20) + '</span>192.168.1.5');
+			L.push('<span style="color:' + c.font_client + '">' + padR('【Phone-02】', 20) + '</span>192.168.1.5');
 			L.push('{{ _('Total traffic:') }} ' + padR('9.28M', 12) + '{{ _('online 1d 9h') }}');
-			L.push('<span style="color:' + c.font_client + '">' + padR('【Zed-Mi17PM】', 20) + '</span>192.168.1.7');
+			L.push('<span style="color:' + c.font_client + '">' + padR('【Phone-01】', 20) + '</span>192.168.1.7');
 			L.push('{{ _('Total traffic:') }} ' + padR('9.28G', 12) + '{{ _('online 92d 8h') }}');
-			L.push('<span style="color:' + c.font_title + '">{{ _('[Zed-OP] Test-OpenWRT status:') }}</span>');
+			L.push('<span style="color:' + c.font_title + '">{{ _('[OpenWrt] Router status:') }}</span>');
 			return L.join('\n');
 		}
 		function refreshPreviews() {
@@ -4320,6 +4346,7 @@ var PB_LABELS = {
 	crontab:'{{ _('Scheduled tasks') }}', regular_time:'{{ _('Scheduled time') }}', regular_time_2:'{{ _('Scheduled time 2') }}', regular_time_3:'{{ _('Scheduled time 3') }}',
 	interval_time:'{{ _('Interval send') }}', send_title:'{{ _('Push title') }}',
 	router_status:'{{ _('Router status') }}', router_temp:'{{ _('Router temperature') }}', router_wan:'{{ _('WAN status') }}', client_list:'{{ _('Device list') }}',
+	client_list_traffic:'{{ _('Include traffic') }}',
 	google_check_count:'{{ _('Network check retries') }}',
 	pushbot_up:'{{ _('WAN redial') }}', pushbot_down:'{{ _('WAN offline') }}', cpuload_enable:'{{ _('CPU load') }}', cpuload:'{{ _('CPU threshold') }}',
 	temperature_enable:'{{ _('Temperature monitor') }}', temperature:'{{ _('Temperature threshold') }}',
