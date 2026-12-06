@@ -9,7 +9,6 @@ config homeproxy 'infra'
 	option tun_addr4 '172.19.0.1/30'
 	option tun_addr6 'fdfe:dcba:9876::1/126'
 	option tun_mtu '9000'
-	option clash_api_port 'auto'
 
 config homeproxy 'config'
 	option routing_mode 'bypass_mainland_china'

@@ -183,9 +183,12 @@ function getResources(o) {
 
 	return callResStatus().then((initial) => {
 		let running = false;
+		let starting = false;
 		let observedJob = null;
-		let notifiedJob = null;
-		const progress = E('span', { 'role': 'status', 'aria-live': 'polite' });
+		let lastResult = '';
+		let statusRequest;
+		const progress = E('span', { 'role': 'status', 'aria-live': 'polite',
+			'style': 'min-width:0;overflow-wrap:anywhere' });
 		const table = E('table', { 'class': 'table' }, [
 			E('tr', { 'class': 'tr table-titles' }, [
 				E('th', { 'class': 'th' }, _('Name')),
@@ -194,53 +197,43 @@ function getResources(o) {
 			])
 		]);
 
-		const notifyResult = (res) => {
-			let message, severity = 'info';
-			if (res.apply_failed) {
-				message = _('Resources were updated, but HomeProxy failed to reload. Check the log for details.');
-				severity = 'error';
-			} else if (res.error === 'interrupted') {
-				message = _('Resource update was interrupted. You can try again.');
-				severity = 'error';
-			} else if (res.error === 'deadline_exceeded') {
-				message = _('Resource update timed out. Failed resources were left unchanged.');
-				severity = 'warning';
-			} else {
-				switch (res.status) {
-				case 0:
-					message = res.core_updated && !res.dashboard_updated ?
-						_('Rule sets updated. HomeProxy was not restarted.') : _('Successfully updated.');
-					break;
-				case 2:
-					message = _('Update already in progress.');
-					break;
-				case 3:
-					message = _('Already at the latest version.');
-					break;
-				case 4:
-					message = _('Some resources failed to update. Check the log for details.');
-					severity = 'warning';
-					break;
-				default:
-					message = _('Update failed.');
-					severity = 'error';
-				}
-			}
-			ui.addNotification(null, E('p', message), severity);
+		const showProgress = (message) => {
+			if (progress.textContent !== message)
+				dom.content(progress, message);
 		};
-		const updateState = (state = {}) => {
+		const resultMessage = (res) => {
+			if (res.apply_failed)
+				return _('Resources were updated, but HomeProxy failed to reload. Check the log for details.');
+			if (res.error === 'interrupted')
+				return _('Resource update was interrupted. You can try again.');
+			if (res.error === 'deadline_exceeded')
+				return _('Resource update timed out. Failed resources were left unchanged.');
+
+			switch (res.status) {
+			case 0:
+				return res.core_updated && !res.dashboard_updated ?
+					_('Rule sets updated. HomeProxy was not restarted.') : _('Successfully updated.');
+			case 2:
+				return _('Update already in progress.');
+			case 3:
+				return _('Already at the latest version.');
+			case 4:
+				return _('Some resources failed to update. Check the log for details.');
+			default:
+				return _('Update failed.');
+			}
+		};
+		const updateState = (state = {}, fromUpdate = false) => {
 			running = !!state.running;
 			updateButton.disabled = running;
 			if (running) {
 				observedJob = state.job_id;
 				const resource = resources.find((entry) => entry.type === state.phase);
-				dom.content(progress, resource ? _('Updating %s...').format(resource.name) : _('Updating resources...'));
+				showProgress(resource ? _('Updating %s...').format(resource.name) : _('Updating resources...'));
 			} else {
-				dom.content(progress, '');
-				if (observedJob && observedJob === state.job_id && notifiedJob !== state.job_id) {
-					notifiedJob = state.job_id;
-					notifyResult(state);
-				}
+				if (fromUpdate || (observedJob && observedJob === state.job_id))
+					lastResult = resultMessage(state);
+				showProgress(lastResult);
 			}
 		};
 		const updateRows = (result) => {
@@ -255,25 +248,40 @@ function getResources(o) {
 			}));
 			updateState(result.update);
 		};
-		const refresh = () => callResStatus().then(updateRows).catch(() => {
-			dom.content(progress, _('Update status is temporarily unavailable. Retrying...'));
-		});
+		const refresh = () => {
+			if (starting)
+				return Promise.resolve();
+
+			const request = statusRequest = callResStatus();
+			return request.then((result) => {
+				if (request === statusRequest)
+					updateRows(result);
+			}, () => {
+				if (request === statusRequest && (running || !lastResult))
+					showProgress(_('Update status is temporarily unavailable. Retrying...'));
+			});
+		};
 		const updateButton = E('button', {
+			'type': 'button',
 			'class': 'btn cbi-button cbi-button-action',
 			'style': 'margin-left:4px',
 			'click': () => {
-				if (running)
+				if (running || starting)
 					return;
+				starting = true;
+				observedJob = null;
+				lastResult = '';
+				statusRequest = null;
 				updateButton.disabled = true;
+				showProgress(_('Updating resources...'));
 				return callResUpdate().then((state) => {
-					updateState(state);
-					if (!state.running && (!state.job_id || notifiedJob !== state.job_id)) {
-						notifiedJob = state.job_id;
-						notifyResult(state);
-					}
+					starting = false;
+					updateState(state, true);
 					return refresh();
-				}).catch(() => {
-					ui.addNotification(null, E('p', _('Unable to start or query the resource update. Check its status before retrying.')), 'warning');
+				}, () => {
+					starting = false;
+					lastResult = _('Unable to start or query the resource update. Check its status before retrying.');
+					showProgress(lastResult);
 					updateButton.disabled = running;
 					return refresh();
 				});

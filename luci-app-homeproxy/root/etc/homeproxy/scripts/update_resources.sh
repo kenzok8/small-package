@@ -70,8 +70,10 @@ finish() {
 	if [ -z "$ERROR" ] && [ -n "$FAILED_BRANCHES" ] && [ "$(date +%s)" -ge "$DEADLINE" ]; then
 		ERROR="deadline_exceeded"
 	fi
-	if [ "${HOMEPROXY_APPLY_DASHBOARD:-0}" = 1 ] &&
-	   [ "$DASHBOARD_UPDATED" = 1 ] && /etc/init.d/homeproxy running >/dev/null 2>&1; then
+	if [ "$RUN_DIR" = "/var/run/homeproxy" ] && [ -s "$DASHBOARD_DIR/index.html" ] &&
+	   [ "$(uci -q get homeproxy.config.dashboard_enabled)" = 1 ] &&
+	   /etc/init.d/homeproxy running sing-box-c >/dev/null 2>&1 &&
+	   [ "$(jsonfilter -i "$RUN_DIR/sing-box-c.json" -e '@.services[@.tag="api"].dashboard.enabled')" != true ]; then
 		PHASE="applying"
 		write_result "$1"
 		/etc/init.d/homeproxy reload >/dev/null 2>&1 || APPLY_FAILED=1
@@ -267,7 +269,7 @@ fi
 if [ "${1:-}" = --background ]; then
 	WORKER_PID=0
 	write_result 0 || exit 1
-	HOMEPROXY_JOB_ID="$JOB_ID" HOMEPROXY_JOB_STARTED="$STARTED_AT" HOMEPROXY_APPLY_DASHBOARD=1 \
+	HOMEPROXY_JOB_ID="$JOB_ID" HOMEPROXY_JOB_STARTED="$STARTED_AT" \
 		"$0" --worker </dev/null >>"$LOG_PATH" 2>&1 &
 	exit 0
 fi

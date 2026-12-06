@@ -166,6 +166,25 @@ let stubValidator = {
 	}
 };
 
+function validateDNSServer(defaultProtocol, sectionId, value) {
+	if (!sectionId || value === 'wan')
+		return true;
+	if (!value)
+		return _('Expecting: %s').format(_('non-empty value'));
+	const scheme = value.match(/^([a-zA-Z]+):\/\//);
+	const protocol = scheme ? scheme[1].toLowerCase() : defaultProtocol;
+	let target = scheme ? value.slice(scheme[0].length) : value;
+	if (!scheme && target.includes(':') && stubValidator.apply('ip6addr', target))
+		target = '[' + target + ']';
+	const parts = target.match(/^(\[[-0-9a-fA-F:.]+\]|[A-Za-z0-9_.-]+)(?::([0-9]{1,5}))?([/?].*)?$/);
+	if (/[\s#\\]/.test(value) || !['udp', 'tcp', 'https', 'tls', 'quic'].includes(protocol) ||
+	    !parts || (parts[2] && (+parts[2] < 1 || +parts[2] > 65535)) ||
+	    (parts[3] && parts[3] !== '/' && protocol !== 'https') ||
+	    !stubValidator.apply(parts[1].startsWith('[') ? 'ip6addr' : 'host', parts[1].replace(/[\[\]]/g, '')))
+		return _('Expecting: %s').format(_('valid DNS server address'));
+	return true;
+}
+
 return view.extend({
 	load() {
 		return Promise.all([
@@ -460,30 +479,7 @@ return view.extend({
 		o.depends('routing_mode', 'bypass_mainland_china');
 		o.depends('routing_mode', 'global');
 		o.retain = true;
-		o.validate = function(section_id, value) {
-			if (section_id && !['wan'].includes(value)) {
-				if (!value)
-					return _('Expecting: %s').format(_('non-empty value'));
-
-				try {
-					let url = new URL(value.replace(/^.*:\/\//, 'http://'));
-					if (stubValidator.apply('hostname', url.hostname))
-						return true;
-					else if (stubValidator.apply('ip4addr', url.hostname))
-						return true;
-					else if (stubValidator.apply('ip6addr', url.hostname.match(/^\[(.+)\]$/)?.[1]))
-						return true;
-					else
-						return _('Expecting: %s').format(_('valid DNS server address'));
-				} catch(e) {}
-
-				if (!stubValidator.apply('ipaddr', value))
-					return _('Expecting: %s').format(_('valid DNS server address'));
-			}
-
-			return true;
-		}
-
+		o.validate = validateDNSServer.bind(null, 'tcp');
 		o = s.taboption('routing', form.Value, 'china_dns_server', _('China DNS server'),
 			_('The dns server for resolving China domains. Support UDP, TCP, DoH, DoQ, DoT.'));
 		o.value('wan', _('WAN DNS (read from interface)'));
@@ -494,30 +490,7 @@ return view.extend({
 		o.default = 'https://dns.alidns.com/dns-query';
 		o.rmempty = false;
 		o.retain = true;
-		o.validate = function(section_id, value) {
-			if (section_id && !['wan'].includes(value)) {
-				if (!value)
-					return _('Expecting: %s').format(_('non-empty value'));
-
-				try {
-					let url = new URL(value.replace(/^.*:\/\//, 'http://'));
-					if (stubValidator.apply('hostname', url.hostname))
-						return true;
-					else if (stubValidator.apply('ip4addr', url.hostname))
-						return true;
-					else if (stubValidator.apply('ip6addr', url.hostname.match(/^\[(.+)\]$/)?.[1]))
-						return true;
-					else
-						return _('Expecting: %s').format(_('valid DNS server address'));
-				} catch(e) {}
-
-				if (!stubValidator.apply('ipaddr', value))
-					return _('Expecting: %s').format(_('valid DNS server address'));
-			}
-
-			return true;
-		}
-
+		o.validate = validateDNSServer.bind(null, 'udp');
 		o = s.taboption('routing', form.ListValue, 'routing_mode', _('Routing mode'));
 		o.value('bypass_mainland_china', _('Bypass mainland China'));
 		o.value('global', _('Global'));

@@ -1,0 +1,157 @@
+--- a/cmd/sing-box/cmd_api_group_list.go
++++ b/cmd/sing-box/cmd_api_group_list.go
+@@ -1,9 +1,14 @@
+ package main
+ 
+ import (
++	"encoding/json"
++	"os"
++
+ 	"github.com/spf13/cobra"
+ )
+ 
++var commandAPIGroupListJSON bool
++
+ var commandAPIGroupList = &cobra.Command{
+ 	Use:   "list",
+ 	Short: "List outbound groups",
+@@ -14,6 +19,7 @@
+ }
+ 
+ func init() {
++	commandAPIGroupList.Flags().BoolVar(&commandAPIGroupListJSON, "json", false, "Output groups and URL test history as JSON")
+ 	commandAPIGroup.AddCommand(commandAPIGroupList)
+ }
+ 
+@@ -27,6 +33,9 @@
+ 	if err != nil {
+ 		return err
+ 	}
++	if commandAPIGroupListJSON {
++		return json.NewEncoder(os.Stdout).Encode(groups)
++	}
+ 	table := tableWriter{
+ 		header:       []string{"TAG", "TYPE", "SELECTED"},
+ 		emptyMessage: "no groups",
+--- /dev/null
++++ b/cmd/sing-box/cmd_tools_urltest.go
+@@ -0,0 +1,71 @@
++package main
++
++import (
++	"context"
++	"encoding/json"
++	"errors"
++	"net"
++	"os"
++	"sync"
++	"time"
++
++	"github.com/sagernet/sing-box/common/urltest"
++
++	"github.com/spf13/cobra"
++)
++
++var commandToolsURLTestURL string
++
++var commandToolsURLTest = &cobra.Command{
++	Use:   "urltest <tag>...",
++	Short: "Measure outbound HTTP latency and return JSON",
++	Args:  cobra.RangeArgs(1, 16),
++	RunE: func(cmd *cobra.Command, args []string) error {
++		return runToolsURLTest(args)
++	},
++}
++
++func init() {
++	commandToolsURLTest.Flags().StringVar(&commandToolsURLTestURL, "url", "", "HTTP(S) probe URL")
++	commandTools.AddCommand(commandToolsURLTest)
++}
++
++type urlTestResult struct {
++	Delay   uint16 `json:"delay"`
++	Error   string `json:"error,omitempty"`
++	Timeout bool   `json:"timeout,omitempty"`
++}
++
++func runToolsURLTest(tags []string) error {
++	instance, err := createPreStartedClient()
++	if err != nil {
++		return err
++	}
++	defer instance.Close()
++
++	results := make([]urlTestResult, len(tags))
++	var tests sync.WaitGroup
++	for i, tag := range tags {
++		tests.Go(func() {
++			dialer, err := createDialer(instance, tag)
++			if err != nil {
++				results[i].Error = err.Error()
++				return
++			}
++			ctx, cancel := context.WithTimeout(globalCtx, 5*time.Second)
++			defer cancel()
++			delay, err := urltest.URLTest(ctx, commandToolsURLTestURL, dialer)
++			if err == nil {
++				results[i].Delay = delay
++				return
++			}
++			var netError net.Error
++			results[i] = urlTestResult{
++				Error:   err.Error(),
++				Timeout: errors.Is(ctx.Err(), context.DeadlineExceeded) || (errors.As(err, &netError) && netError.Timeout()),
++			}
++		})
++	}
++	tests.Wait()
++	return json.NewEncoder(os.Stdout).Encode(results)
++}
+--- /dev/null
++++ b/cmd/sing-box/cmd_tools_yaml.go
+@@ -0,0 +1,45 @@
++package main
++
++import (
++	"bytes"
++	"encoding/json"
++	"errors"
++	"io"
++	"os"
++
++	"github.com/spf13/cobra"
++	"go.yaml.in/yaml/v3"
++)
++
++const yamlInputLimit = 4 << 20
++
++var commandToolsYAML = &cobra.Command{
++	Use:   "yaml-proxies",
++	Short: "Read a YAML proxy subscription from stdin and return its proxies as JSON",
++	Args:  cobra.NoArgs,
++	RunE: func(cmd *cobra.Command, args []string) error {
++		input, err := io.ReadAll(io.LimitReader(cmd.InOrStdin(), yamlInputLimit+1))
++		if err != nil {
++			return err
++		}
++		if len(input) > yamlInputLimit {
++			return errors.New("YAML subscription exceeds 4 MiB")
++		}
++		var subscription struct {
++			Proxies []any `yaml:"proxies" json:"proxies"`
++		}
++		decoder := yaml.NewDecoder(bytes.NewReader(input))
++		if err := decoder.Decode(&subscription); err != nil {
++			return err
++		}
++		var extra yaml.Node
++		if err := decoder.Decode(&extra); err != io.EOF {
++			return errors.New("expected a single YAML document")
++		}
++		return json.NewEncoder(os.Stdout).Encode(subscription)
++	},
++}
++
++func init() {
++	commandTools.AddCommand(commandToolsYAML)
++}

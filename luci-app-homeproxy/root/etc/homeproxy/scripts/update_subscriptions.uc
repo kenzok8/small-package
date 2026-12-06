@@ -8,14 +8,14 @@
 'use strict';
 
 import { md5 } from 'digest';
-import { open } from 'fs';
+import { mkdtemp, open, popen, rmdir, unlink, writefile } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 
 import { urldecode, urlencode } from 'luci.http';
 
 import {
-	wGET, decodeBase64Str, getTime, isEmpty, normalizeCertificateSHA256, parseECHConfig, parseURL, realityFingerprint,
+	wGET, decodeBase64Str, getTime, isBinary, isEmpty, normalizeCertificateSHA256, parseECHConfig, parseURL, realityFingerprint, shellQuote,
 	reconcileUrltestNodes, reserveUniqueLabel, synchronizeNodeLabels,
 	validation, HP_DIR, RUN_DIR
 } from 'homeproxy';
@@ -37,7 +37,6 @@ const allow_insecure = uci.get(uciconfig, ucisubscription, 'allow_insecure') || 
       subscription_urls = uci.get(uciconfig, ucisubscription, 'subscription_url') || [],
       user_agent = uci.get(uciconfig, ucisubscription, 'user_agent'),
       via_proxy = uci.get(uciconfig, ucisubscription, 'update_via_proxy') || '0';
-const dashboard_updated = getenv('HOMEPROXY_DASHBOARD_UPDATED') === '1';
 const mixed_port = int(uci.get(uciconfig, uciinfra, 'mixed_port')) || 5330;
 const update_proxy = (via_proxy === '1') ? `http://127.0.0.1:${mixed_port}` : null;
 const service_running = system('/etc/init.d/homeproxy running >/dev/null 2>&1') === 0;
@@ -112,21 +111,17 @@ function filter_check(name) {
 }
 /* String helper end */
 
-function restart_service(message) {
+function reload_service() {
 	if (!service_running)
 		return true;
 
-	log(message || 'Restarting service...');
-	if (system('/etc/init.d/homeproxy restart >/dev/null 2>&1') !== 0) {
-		log('Failed to restart HomeProxy; the updated configuration has not been applied.');
+	log('Reloading service...');
+	if (system('/etc/init.d/homeproxy reload >/dev/null 2>&1') !== 0) {
+		log('Failed to apply the updated HomeProxy configuration.');
 		return false;
 	}
 
 	return true;
-}
-
-function apply_updated_dashboard() {
-	return !dashboard_updated || restart_service('Restarting service to apply the updated dashboard...');
 }
 
 function has_value(value) {
@@ -597,7 +592,7 @@ function parse_uri(uri) {
 				label: uri.remarks,
 				type: 'shadowsocks',
 				address: uri.server,
-				port: uri.server_port,
+				port: to_string(uri.server_port),
 				shadowsocks_encrypt_method: uri.method,
 				password: uri.password,
 				shadowsocks_plugin: uri.plugin,
@@ -1004,44 +999,47 @@ function parse_uri(uri) {
 	return config;
 }
 
-function parse_mihomo_yaml(text) {
-	if (isEmpty(text) || type(text) !== 'string')
-		return null;
+function decode_subscription(text, allow_base64) {
+	let data;
+	try {
+		data = json(text);
+	} catch (e) {}
 
-	let in_proxies = false;
-	let proxies = [];
-	for (let line in split(text, '\n')) {
-		line = trim(line);
-		if (line === 'proxies:' || match(line, /^proxies:\s*$/)) {
-			in_proxies = true;
-			continue;
-		}
-		if (!in_proxies)
-			continue;
+	const servers = data?.servers || data;
+	if (type(servers) === 'array')
+		return map(servers, (server) => type(server) === 'object' ? { ...server, nodetype: 'sip008' } : server);
 
-		if (!line)
-			continue;
+	if (type(data?.proxies) === 'array')
+		return map(data.proxies, (proxy) => type(proxy) === 'object' ? { ...proxy, nodetype: 'mihomo' } : null);
 
-		if (match(line, /^\w+:\s*$/) && line !== '-')
-			break;
+	const lines = filter(map(split(text, '\n'), (line) => trim(line)), (line) => line && substr(line, 0, 1) !== '#');
+	if (length(lines) && match(lines[0], /^[-a-zA-Z0-9+.]+:\/\//))
+		return lines;
 
-		const m = match(line, /^-\s*(\{.*\})\s*$/);
-		if (!m)
-			continue;
-
-		let obj;
-		try {
-			obj = json(m[1]);
-		} catch(e) {
-			obj = null;
-		}
-		if (obj) {
-			obj.nodetype = 'mihomo';
-			push(proxies, obj);
-		}
+	const encoded = join('', lines);
+	if (allow_base64 && match(encoded, /^[A-Za-z0-9+/=_-]+$/)) {
+		const decoded = decodeBase64Str(encoded);
+		if (decoded && !isBinary(decoded))
+			return decode_subscription(trim(decoded), false);
 	}
 
-	return length(proxies) ? proxies : null;
+	const dir = mkdtemp(RUN_DIR + '/subscription.XXXXXX');
+	if (!dir)
+		return [];
+	const path = dir + '/response';
+	let output;
+	if (writefile(path, text)) {
+		const reader = popen('/usr/bin/timeout 8 /usr/bin/sing-box tools yaml-proxies < ' + shellQuote(path) + ' 2>/dev/null');
+		if (reader) {
+			output = reader.read('all');
+			if (reader.close() !== 0)
+				output = null;
+		}
+	}
+	unlink(path);
+	rmdir(dir);
+	const proxies = output ? json(output)?.proxies : null;
+	return map(proxies || [], (proxy) => type(proxy) === 'object' ? { ...proxy, nodetype: 'mihomo' } : null);
 }
 
 function main() {
@@ -1049,7 +1047,7 @@ function main() {
 	for (let configured_url in subscription_urls) {
 		const url = replace(configured_url, /#.*$/, '');
 		if (seen_urls[url]) {
-			log(sprintf('Skipping duplicate subscription URL: %s.', url));
+			log(sprintf('Skipping duplicate subscription %s.', md5(url)));
 			continue;
 		}
 		seen_urls[url] = true;
@@ -1061,28 +1059,11 @@ function main() {
 		try {
 			const res = wGET(url, user_agent, update_proxy);
 			if (isEmpty(res)) {
-				log(sprintf('Failed to fetch resources from %s.', url));
+				log(sprintf('Failed to fetch subscription %s.', groupHash));
 				continue;
 			}
 
-			let nodes;
-			try {
-				nodes = json(res).servers || json(res);
-
-				/* Shadowsocks SIP008 format */
-				if (nodes[0].server && nodes[0].method)
-					map(nodes, (_, i) => nodes[i].nodetype = 'sip008');
-			} catch(e) {
-				nodes = parse_mihomo_yaml(res);
-				if (isEmpty(nodes)) {
-					nodes = decodeBase64Str(res);
-					const decoded_nodes = parse_mihomo_yaml(nodes);
-					if (!isEmpty(decoded_nodes))
-						nodes = decoded_nodes;
-					else
-						nodes = nodes ? split(trim(replace(nodes, / /g, '_')), '\n') : [];
-				}
-			}
+			const nodes = decode_subscription(res, true);
 
 			let count = 0, parse_complete = true;
 			const label_occurrences = {};
@@ -1091,8 +1072,10 @@ function main() {
 					let config;
 					if (!isEmpty(node))
 						config = parse_uri(node);
-					if (isEmpty(config))
+					if (isEmpty(config)) {
+						parse_complete = false;
 						continue;
+					}
 					config.tls_utls = realityFingerprint(config, sing_features.with_utls);
 
 					const label = config.label;
@@ -1130,26 +1113,24 @@ function main() {
 					}
 				} catch (e) {
 					parse_complete = false;
-					log_error(sprintf('Skipping an invalid node from %s', url), e);
+					log_error(sprintf('Skipping an invalid node from subscription %s', groupHash), e);
 				}
 			}
 			reconcile_group[groupHash] = parse_complete;
 
 			if (count == 0)
-				log(sprintf('No valid node found in %s.', url));
+				log(sprintf('No valid node found in subscription %s.', groupHash));
 			else
-				log(sprintf('Successfully fetched %s nodes of total %s from %s.', count, length(nodes), url));
+				log(sprintf('Successfully fetched %s nodes of total %s from subscription %s.', count, length(nodes), groupHash));
 			if (!parse_complete)
-				log(sprintf('Preserving unmatched existing nodes from %s because part of the response could not be parsed.', url));
+				log(sprintf('Preserving unmatched nodes in subscription %s after an incomplete parse.', groupHash));
 		} catch (e) {
-			log_error(sprintf('Failed to process subscription %s', url), e);
+			log_error(sprintf('Failed to process subscription %s', groupHash), e);
 		}
 	}
 
 	if (isEmpty(node_result)) {
 		log('Failed to update subscriptions: no valid node found.');
-
-		apply_updated_dashboard();
 
 		return false;
 	}
@@ -1184,10 +1165,12 @@ function main() {
 
 		/* Empty object - failed to fetch nodes */
 		const cached_group = node_cache[cfg.grouphash];
-		if (!cached_group || length(cached_group) === 0 || reconcile_group[cfg.grouphash] !== true)
+		if (!cached_group || length(cached_group) === 0)
 			return null;
 
 		if (!cached_group[cfg['.name']]) {
+			if (reconcile_group[cfg.grouphash] !== true)
+				return null;
 			uci.delete(uciconfig, cfg['.name']);
 			removed++;
 
@@ -1238,7 +1221,7 @@ function main() {
 	const config_changed = !isEmpty(uci.changes(uciconfig));
 	if (config_changed && uci.commit(uciconfig) !== true)
 		die('failed to commit subscription changes');
-	if ((config_changed || dashboard_updated) && !restart_service())
+	if (config_changed && !reload_service())
 		return false;
 
 	log(sprintf('%s added, %s updated, %s removed.', added, updated, removed));
@@ -1251,6 +1234,5 @@ if (!isEmpty(subscription_urls))
 			exit(1);
 	} catch(e) {
 		log_error('[FATAL ERROR] An error occurred during updating subscriptions', e);
-		apply_updated_dashboard();
 		exit(1);
 	}

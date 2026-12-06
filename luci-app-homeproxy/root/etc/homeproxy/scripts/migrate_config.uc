@@ -98,7 +98,7 @@ deleteOptions('config', [
 deleteOptions('infra', [
 	'china_dns_port', 'dns_redirect', 'redirect_port', 'tun_mark', 'tun_gso',
 	'tproxy_port', 'table_mark', 'self_mark', 'tproxy_mark',
-	'sniff_override', 'github_token'
+	'sniff_override', 'github_token', 'clash_api_port', 'clash_api_port_initialized'
 ]);
 
 if (uci.get(uciconfig, 'config', 'routing_port') === 'all')

@@ -7,13 +7,13 @@
 
 'use strict';
 
-import { lstat, open, popen, readfile, rename, unlink, writefile } from 'fs';
+import { lstat, mkdtemp, open, popen, readfile, rename, rmdir, unlink, writefile } from 'fs';
 import { cursor } from 'uci';
 import { task } from 'uloop';
 
 import {
 	HP_DIR, RUN_DIR, addECHDNS, createNodeOutboundTags, domainListPath,
-	findDomainGroupConflict, isBinary, normalizeDomainList, removeBlankAttrs, renderEndpoint, renderOutbound,
+	findDomainGroupConflict, getTime, isBinary, normalizeDomainList, removeBlankAttrs, renderEndpoint, renderOutbound,
 	shellQuote, splitDomainList, validation
 } from '/etc/homeproxy/scripts/homeproxy.uc';
 
@@ -133,6 +133,26 @@ function readClientConfig() {
 	}
 }
 
+function readCommand(command) {
+	const fd = popen(command);
+	if (!fd)
+		return null;
+	const output = fd.read('all');
+	return fd.close() === 0 ? output : null;
+}
+
+function readNativeAPI(command) {
+	const config = readClientConfig();
+	const api = filter(config.services || [], (service) => service.type === 'api' && service.tag === 'api')[0];
+	const port = int(api?.listen_port);
+	if (port < 1 || port > 65535)
+		return null;
+	return readCommand(sprintf(
+		'BOX_API_SECRET=%s /usr/bin/timeout 5 /usr/bin/sing-box api --url http://127.0.0.1:%d %s 2>/dev/null',
+		shellQuote(api.secret || ''), port, command
+	));
+}
+
 const methods = {
 	tailscale_status: {
 		call: function() {
@@ -140,19 +160,8 @@ const methods = {
 			uci.load('homeproxy');
 			if (uci.get('homeproxy', 'tailscale', 'enabled') !== '1')
 				return { state: 'disabled' };
-			const config = readClientConfig();
-			const api = filter(config.services || [], (service) => service.type === 'api' && service.tag === 'api')[0];
-			const port = int(api?.listen_port);
-			if (!port || port < 1 || port > 65535)
-				return { state: 'unavailable' };
-			const fd = popen(sprintf(
-				'BOX_API_SECRET=%s /usr/bin/timeout 5 /usr/bin/sing-box api --url %s tailscale status 2>/dev/null',
-				shellQuote(api.secret || ''), shellQuote(`http://127.0.0.1:${port}`)
-			));
-			if (!fd)
-				return { state: 'unavailable' };
-			const output = fd.read('all') || '';
-			if (fd.close() !== 0)
+			const output = readNativeAPI('tailscale status');
+			if (!output)
 				return { state: 'unavailable' };
 			let active = false, result = { state: 'unavailable' };
 			for (let line in split(output, '\n')) {
@@ -525,18 +534,11 @@ const methods = {
 				return result;
 
 			/* Read all group selections and their histories in one local request. */
-			let proxies;
-			const port = int(uci.get('homeproxy', 'infra', 'clash_api_port'));
-			if (port > 0 && port <= 65535) {
-				const fd = popen(`/usr/bin/curl -fsS --connect-timeout 1 --max-time 2 --max-filesize 1048576 http://127.0.0.1:${port}/proxies 2>/dev/null`);
-				if (fd) {
-					const payload = fd.read('all');
-					if (fd.close() === 0)
-						try {
-							proxies = json(payload)?.proxies;
-						} catch (e) {}
-				}
-			}
+			let api_groups;
+			try {
+				const payload = readNativeAPI('group list --json');
+				api_groups = payload ? json(payload) : null;
+			} catch (e) {}
 			let node_ids = {};
 			for (let id, tag in createNodeOutboundTags(uci, 'homeproxy'))
 				node_ids[tag] = id;
@@ -544,16 +546,16 @@ const methods = {
 				node_ids['main-out'] = main_node;
 
 			function current(tag) {
-				const group = proxies?.[tag];
-				const selected = trim(group?.now || '');
+				const group = filter(api_groups || [], (entry) => entry.tag === tag)[0];
+				const selected = group?.selected;
 				if (!selected)
-					return { active: null, error: proxies ? 'missing_current_proxy' : 'clash_api_unavailable' };
+					return { active: null, error: api_groups ? 'missing_current_proxy' : 'api_unavailable' };
 				const legacy_id = match(selected, /^cfg-(.*)-out$/)?.[1];
-				const history = group.history?.[0];
+				const history = filter(group.items || [], (item) => item.tag === selected)[0];
 				return {
 					active: formatNode(node_ids[selected] || legacy_id || selected, selected),
-					latency_ms: type(history?.delay) in ['int', 'double'] ? history.delay : null,
-					measured_at: history?.time,
+					latency_ms: history?.urlTestTime ? (history.urlTestDelay || 0) : null,
+					measured_at: history?.urlTestTime ? getTime(history.urlTestTime) : null,
 					error: null
 				};
 			}
@@ -573,317 +575,106 @@ const methods = {
 	node_latency_test: {
 		args: { nodes: [] },
 		call: function(req) {
-			const error_codes = {
-				invalid_node: 'invalid_node',
-				invalid_outbound: 'invalid_outbound',
-				runtime_prepare_failed: 'runtime_prepare_failed',
-				runtime_launch_failed: 'runtime_launch_failed',
-				runtime_timeout: 'runtime_timeout',
-				delay_timeout: 'delay_timeout',
-				delay_failed: 'delay_failed',
-				backend_execution_failed: 'backend_execution_failed'
-			};
-			const probe_url_encoded = 'https%3A%2F%2Fcp.cloudflare.com%2Fgenerate_204';
-			const delay_timeout_ms = 5000;
-			const probe_parallelism = 16;
-			const hpuci = cursor();
-			hpuci.load('homeproxy');
-			const dns_strategy = hpuci.get('homeproxy', 'config', 'ipv6_support') === '1' ?
+			const uci = cursor();
+			uci.load('homeproxy');
+			const dns_strategy = uci.get('homeproxy', 'config', 'ipv6_support') === '1' ?
 				'prefer_ipv6' : 'prefer_ipv4';
-			const reserved_controller_port = int(hpuci.get('homeproxy', 'infra', 'clash_api_port')) || 0;
 			const running_config = readClientConfig();
 			const tun = filter(running_config.inbounds || [], (inbound) => inbound.type === 'tun' && inbound.auto_redirect)[0];
-
-			const formatResult = (node, state, latency_ms, err) => ({
-				node,
-				state,
-				latency_ms,
-				measured_at: time(),
-				error: err
+			const result = (node, state, latency_ms, code, message) => ({
+				node, state, latency_ms, measured_at: time(), error: code ? { code, message } : null
 			});
 
-			const readCommand = (command) => {
-				const fd = popen(command);
-				if (!fd)
-					return null;
-
-				let payload = '', line;
-				while (true) {
-					line = fd.read('line');
-					if (line === null || line === '')
-						break;
-					payload += line;
-				}
-				fd.close();
-				return payload;
-			};
-
-			const getRuntimePid = (runtime_meta) => {
-				const pid = trim(readfile(runtime_meta?.pid_path) || '');
-				if (!match(pid, /^[0-9]+$/))
-					return null;
-
-				const cmdline = readfile(`/proc/${pid}/cmdline`) || '';
-				if (index(cmdline, 'sing-box') === -1 || index(cmdline, runtime_meta.config_path) === -1)
-					return null;
-
-				return pid;
-			};
-
-			const buildProbeRuntime = (entries) => {
-				const runtime_root = RUN_DIR + '/latency-test';
-				const session_id = sprintf('%d-%d', time(), int(readfile('/proc/uptime') || '0'));
-				const session_dir = `${runtime_root}/${session_id}`;
-				const config_path = `${session_dir}/sing-box.json`;
-				const pid_path = `${session_dir}/sing-box.pid`;
-				const port_output = readCommand(sprintf(
-					'/usr/libexec/homeproxy-random-port %s 2>"/dev/null"',
-					shellQuote(reserved_controller_port)
-				));
-				const controller_port = int(trim(port_output || ''));
-				if (controller_port <= 0 || controller_port > 65535)
-					return { error: 'failed to allocate temporary controller port' };
-
-				const config = {
-					log: { disabled: true },
-					dns: {
-						servers: [{ type: 'local', tag: 'local-dns' }],
-						strategy: dns_strategy
-					},
-					outbounds: [{ type: 'direct', tag: 'direct-out' }],
-					endpoints: [],
-					route: {
-						final: 'direct-out',
-						auto_detect_interface: true,
-						/* Probe sockets must bypass the main core's TUN redirection. */
-						default_mark: tun ? (tun.auto_redirect_output_mark || 0x2024) : null,
-						default_domain_resolver: { server: 'local-dns', strategy: dns_strategy }
-					},
-					experimental: {
-						clash_api: {
-							external_controller: `127.0.0.1:${controller_port}`
-						}
-					}
-				};
-
-				try {
-					for (let entry in entries) {
-						push(entry.endpoint ? config.endpoints : config.outbounds, entry.outbound);
-						addECHDNS(config, entry.section, { server: 'local-dns', strategy: dns_strategy });
-					}
-				} catch (e) {
-					return { error: e.message };
-				}
-
-				if (system(`/bin/mkdir -p ${shellQuote(session_dir)}`) !== 0)
-					return { error: 'failed to prepare temporary runtime directory' };
-
-				if (!writefile(config_path, sprintf('%.J\n', removeBlankAttrs(config)))) {
-					system(`/bin/rm -rf ${shellQuote(session_dir)}`);
-					return { error: 'failed to write temporary sing-box config' };
-				}
-
-				return {
-					session_dir,
-					config_path,
-					pid_path,
-					controller_port,
-					controller_url: `http://127.0.0.1:${controller_port}`
-				};
-			};
-
-			const launchProbeRuntime = (runtime_meta) => {
-				const launch_cmd = sprintf(
-					'/usr/bin/sing-box run --config %s >/dev/null 2>&1 & pid=$!; printf "%%s\\n" "$pid" > %s; /bin/kill -0 "$pid" >/dev/null 2>&1',
-					shellQuote(runtime_meta.config_path),
-					shellQuote(runtime_meta.pid_path)
-				);
-
-				return system(`/bin/sh -c ${shellQuote(launch_cmd)}`) === 0;
-			};
-
-			const waitControllerReady = (runtime_meta) => {
-				for (let i = 0; i < 10; i++) {
-					if (getRuntimePid(runtime_meta)) {
-						const payload = readCommand(`/usr/bin/curl -fsS --connect-timeout 1 --max-time 1 ${shellQuote(runtime_meta.controller_url + '/version')} 2>"/dev/null"`);
-						if (trim(payload || ''))
-							return true;
-					}
-
-					if (i + 1 < 10)
-						sleep(200);
-				}
-
-				return false;
-			};
-
-			const cleanupProbeRuntime = (runtime_meta) => {
-				const pid = getRuntimePid(runtime_meta);
-				if (pid)
-					system(`/bin/kill ${shellQuote(pid)} >/dev/null 2>&1`);
-
-				system(`/bin/rm -rf ${shellQuote(runtime_meta.session_dir)}`);
-			};
-
-			const parseDelayResponse = (entry) => {
-				const payload = readfile(entry.response_path);
-				if (!trim(payload || '')) {
-					return formatResult(entry.node, 'timeout', null, {
-						code: error_codes.delay_timeout,
-						message: sprintf('sing-box delay request timed out after %dms', delay_timeout_ms)
-					});
-				}
-
-				let data;
-				try {
-					data = json(payload);
-				} catch (e) {
-					return formatResult(entry.node, 'error', null, {
-						code: error_codes.delay_failed,
-						message: 'sing-box delay response is not valid JSON'
-					});
-				}
-
-				const delay_ms = int(data?.delay || '0');
-				if (delay_ms > 0)
-					return formatResult(entry.node, 'success', delay_ms, null);
-
-				const message = trim(sprintf('%s', data?.message || data?.error || '')) || 'sing-box delay request failed';
-				return formatResult(entry.node, match(message, /timeout/i) ? 'timeout' : 'error', null, {
-					code: match(message, /timeout/i) ? error_codes.delay_timeout : error_codes.delay_failed,
-					message
-				});
-			};
-
-			const probeDelays = (runtime_meta, entries) => {
-				let commands = [];
-				for (let i = 0; i < length(entries); i++) {
-					const entry = entries[i];
-					const delay_endpoint = sprintf(
-						'%s/proxies/%s/delay?url=%s&timeout=%d',
-						runtime_meta.controller_url,
-						entry.tag,
-						probe_url_encoded,
-						delay_timeout_ms
-					);
-					entry.response_path = `${runtime_meta.session_dir}/${entry.tag}.json`;
-					push(commands, sprintf(
-						'/usr/bin/curl -fsS --connect-timeout 1 --max-time %d -o %s %s 2>"/dev/null" &',
-						int((delay_timeout_ms + 999) / 1000),
-						shellQuote(entry.response_path),
-						shellQuote(delay_endpoint)
-					));
-
-					if (length(commands) === probe_parallelism || i + 1 === length(entries)) {
-						system(`/bin/sh -c ${shellQuote(join(' ', commands) + ' wait')}`);
-						commands = [];
-					}
-				}
-
-				for (let entry in entries)
-					entry.result = parseDelayResponse(entry);
-			};
-
-			let requested_nodes = req.args?.nodes;
-			if (type(requested_nodes) !== 'array')
-				requested_nodes = requested_nodes ? [requested_nodes] : [];
-
+			let nodes = req.args?.nodes || [];
+			if (type(nodes) !== 'array')
+				nodes = [nodes];
 			let slots = [], entries = [], seen = {};
-			for (let value in requested_nodes) {
+			for (let value in nodes) {
 				const node = trim(sprintf('%s', value || ''));
 				if (!node || seen[node])
 					continue;
 				seen[node] = true;
 
-				const section = hpuci.get_all('homeproxy', node);
-				if (!section || section['.type'] !== 'node') {
-					push(slots, {
-						result: formatResult(node, 'error', null, {
-							code: error_codes.invalid_node,
-							message: 'node section does not exist or is not a node section'
-						})
-					});
+				const section = uci.get_all('homeproxy', node);
+				if (section?.['.type'] !== 'node') {
+					push(slots, { result: result(node, 'error', null, 'invalid_node', 'node section does not exist') });
 					continue;
 				}
 
-				const endpoint = section.type === 'wireguard';
-				let outbound;
 				try {
-					outbound = endpoint ? renderEndpoint(section) : renderOutbound(section);
+					const endpoint = section.type === 'wireguard';
+					const outbound = endpoint ? renderEndpoint(section) : renderOutbound(section);
+					if (!outbound?.type)
+						die('failed to render sing-box outbound for node');
+					outbound.tag = `probe-${length(entries)}`;
+					const entry = { node, section, endpoint, outbound };
+					push(slots, entry);
+					push(entries, entry);
 				} catch (e) {
-					push(slots, { result: formatResult(node, 'error', null, {
-						code: error_codes.invalid_outbound, message: e.message
-					}) });
-					continue;
+					push(slots, { result: result(node, 'error', null, 'invalid_outbound', e.message) });
 				}
-				const tag = `probe-${length(entries)}`;
-				if (!outbound || type(outbound) !== 'object' || !outbound.type) {
-					push(slots, {
-						result: formatResult(node, 'error', null, {
-							code: error_codes.invalid_outbound,
-							message: 'failed to render sing-box outbound for node'
-						})
-					});
-					continue;
-				}
-
-				outbound.tag = tag;
-				const entry = { node, tag, endpoint, outbound, section };
-				push(slots, entry);
-				push(entries, entry);
 			}
-
 			if (!length(entries))
 				return { results: map(slots, (slot) => slot.result) };
 
-			system(`/bin/mkdir -p ${shellQuote(RUN_DIR)}`);
-			let lockfd = open(`${RUN_DIR}/latency-test.lock`, 'w', 0600);
+			const lockfd = open(`${RUN_DIR}/latency-test.lock`, 'w', 0600);
 			if (!lockfd || lockfd.lock('xn') !== true) {
 				lockfd?.close();
 				for (let entry in entries)
-					entry.result = formatResult(entry.node, 'error', null, {
-						code: error_codes.runtime_prepare_failed,
-						message: 'another latency test is running or the runtime lock is unavailable'
-					});
+					entry.result = result(entry.node, 'error', null, 'runtime_prepare_failed', 'another latency test is running or the runtime lock is unavailable');
 				return { results: map(slots, (slot) => slot.result) };
 			}
 
-			const releaseLock = () => {
-				lockfd.lock('u');
-				lockfd.close();
-				lockfd = null;
-			};
-			const setPendingError = (state, code, message) => {
-				for (let entry in entries)
-					if (!entry.result)
-						entry.result = formatResult(entry.node, state, null, { code, message });
-			};
-
-			let runtime_meta = buildProbeRuntime(entries);
-			if (runtime_meta?.error) {
-				setPendingError('error', error_codes.runtime_prepare_failed, runtime_meta.error);
-				releaseLock();
-				return { results: map(slots, (slot) => slot.result) };
-			}
-
+			const dir = mkdtemp(`${RUN_DIR}/latency-test.XXXXXX`);
+			const path = dir ? `${dir}/config.json` : null;
 			try {
-				if (!launchProbeRuntime(runtime_meta))
-					setPendingError('error', error_codes.runtime_launch_failed, 'failed to launch temporary sing-box runtime');
-				else if (!waitControllerReady(runtime_meta))
-					setPendingError('timeout', error_codes.runtime_timeout, 'temporary sing-box runtime did not become ready in time');
-				else
-					probeDelays(runtime_meta, entries);
+				if (!dir)
+					die('failed to create temporary configuration directory');
+				for (let offset = 0; offset < length(entries); offset += 16) {
+					const batch = slice(entries, offset, offset + 16);
+					const config = {
+						log: { disabled: true },
+						dns: { servers: [{ type: 'local', tag: 'local-dns' }], strategy: dns_strategy },
+						outbounds: [{ type: 'direct', tag: 'direct-out' }],
+						endpoints: [],
+						route: {
+							final: 'direct-out',
+							auto_detect_interface: true,
+							/* Leave test sockets outside the main core's TUN. */
+							default_mark: tun ? (tun.auto_redirect_output_mark || 0x2024) : null,
+							default_domain_resolver: { server: 'local-dns', strategy: dns_strategy }
+						}
+					};
+					for (let entry in batch) {
+						push(entry.endpoint ? config.endpoints : config.outbounds, entry.outbound);
+						addECHDNS(config, entry.section, config.route.default_domain_resolver);
+					}
+					if (!writefile(path, sprintf('%.J\n', removeBlankAttrs(config))))
+						die('failed to write temporary sing-box configuration');
+					const tags = join(' ', map(batch, (entry) => shellQuote(entry.outbound.tag)));
+					const output = readCommand(`/usr/bin/timeout 8 /usr/bin/sing-box -c ${shellQuote(path)} tools urltest --url https://cp.cloudflare.com/generate_204 ${tags} 2>/dev/null`);
+					const delays = output ? json(output) : [];
+					for (let i = 0; i < length(batch); i++) {
+						const entry = batch[i], delay = delays[i];
+						if (!delay)
+							entry.result = result(entry.node, 'error', null, 'runtime_launch_failed', 'sing-box did not return a probe result');
+						else if (delay.error)
+							entry.result = result(entry.node, delay.timeout ? 'timeout' : 'error', null,
+								delay.timeout ? 'delay_timeout' : 'delay_failed', delay.error);
+						else
+							entry.result = result(entry.node, 'success', max(1, delay.delay), null, null);
+					}
+				}
 			} catch (e) {
-				setPendingError('error', error_codes.backend_execution_failed, 'unexpected backend error during latency test');
+				for (let entry in entries)
+					entry.result ??= result(entry.node, 'error', null, 'runtime_prepare_failed', e.message);
 			}
-
-			cleanupProbeRuntime(runtime_meta);
-			releaseLock();
-
-			return { results: map(slots, (slot) => slot.result || formatResult(slot.node, 'error', null, {
-				code: error_codes.backend_execution_failed,
-				message: 'latency test did not return a result'
-			})) };
+			if (path) {
+				unlink(path);
+				rmdir(dir);
+			}
+			lockfd.close();
+			return { results: map(slots, (slot) => slot.result) };
 		}
 	},
 
@@ -990,11 +781,6 @@ const methods = {
 			return { resources, update: resourceUpdateStatus() };
 		}
 	},
-	resources_update_status: {
-		call: function() {
-			return resourceUpdateStatus();
-		}
-	},
 	resources_update: {
 		call: function() {
 			const hpuci = cursor();
@@ -1010,8 +796,8 @@ const methods = {
 	}
 };
 
-/* Network diagnostics run outside rpcd's event loop, including their subprocess waits. */
-for (let name in ['connection_check', 'node_latency_test', 'tailscale_status']) {
+/* Run subprocess calls outside rpcd's event loop to avoid interrupted pipe reads. */
+for (let name in ['connection_check', 'current_node_get', 'node_latency_test', 'tailscale_status', 'singbox_get_features']) {
 	const handler = methods[name].call;
 	methods[name].call = function(req) {
 		const worker = task(() => {
