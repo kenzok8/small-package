@@ -319,6 +319,10 @@ msgstr "Cisco 公共DNS (DoH)"
 msgid "Clean log"
 msgstr "清空日志"
 
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:338
+msgid "Close"
+msgstr "关闭"
+
 #: luci-app-homeproxy/root/usr/share/luci/menu.d/luci-app-homeproxy.json:14
 msgid "Client Settings"
 msgstr "客户端设置"
@@ -1398,6 +1402,11 @@ msgstr "节点"
 msgid "Node Settings"
 msgstr "节点设置"
 
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:313
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:447
+msgid "Node information"
+msgstr "节点信息"
+
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:1720
 msgid "Nodes"
 msgstr "节点"
@@ -1436,6 +1445,10 @@ msgstr "开启后仅名单内的设备生效，非名单内设备全部直连。
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:602
 msgid "Only process traffic from specific interfaces. Leave empty for all."
 msgstr "只处理来自指定接口的流量。留空表示全部。"
+
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:190
+msgid "Only https:// supports a DNS URL path or query."
+msgstr "只有 https:// 支持 DNS URL 路径或查询参数。"
 
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:578
 msgid "Open dashboard"
@@ -1615,6 +1628,10 @@ msgstr "运行中"
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:1136
 msgid "Random version will be used if empty."
 msgstr "如留空，则使用随机版本。"
+
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:333
+msgid "Refresh"
+msgstr "刷新"
 
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:409
 msgid "Refresh every %s seconds."
@@ -2284,6 +2301,14 @@ msgid ""
 "Used to verify the hostname on the returned certificates unless insecure is "
 "given."
 msgstr "用于验证返回证书上的主机名。如允许不安全连接，此配置无效。"
+
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:188
+msgid "Use a port from 1 to 65535."
+msgstr "端口必须在 1 到 65535 之间。"
+
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:179
+msgid "Use udp://, tcp://, https://, tls://, or quic://."
+msgstr "请使用 udp://、tcp://、https://、tls:// 或 quic://。"
 
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:1891
 msgid "User-Agent"

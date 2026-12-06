@@ -3,7 +3,10 @@
 dashboard_port="$(uci -q get homeproxy.config.dashboard_port)"
 dashboard_port_initialized="$(uci -q get homeproxy.config.dashboard_port_initialized)"
 
-mkdir -p /var/run/homeproxy || exit 1
+mkdir -p /var/run/homeproxy || {
+	logger -t homeproxy 'Could not create the API runtime directory.'
+	exit 1
+}
 
 log() {
 	printf '%s [DAEMON] %s\n' "$(date "+%Y-%m-%d %H:%M:%S")" "$*" >> /var/run/homeproxy/homeproxy.log
@@ -23,8 +26,14 @@ fi
 
 if ! valid_port "$dashboard_port" || { [ "$dashboard_port" = 9095 ] && [ "$dashboard_port_initialized" != 1 ]; }; then
 	dashboard_port="$(/usr/libexec/homeproxy-random-port)"
-	valid_port "$dashboard_port" || exit 1
-	uci -q set "homeproxy.config.dashboard_port=$dashboard_port" || exit 1
+	if ! valid_port "$dashboard_port"; then
+		log 'Failed to allocate a runtime API port.'
+		exit 1
+	fi
+	if ! uci -q set "homeproxy.config.dashboard_port=$dashboard_port"; then
+		log 'Failed to set the runtime API port in UCI.'
+		exit 1
+	fi
 	dashboard_port_initialized=
 fi
 
@@ -33,4 +42,5 @@ if [ "$dashboard_port_initialized" != 1 ]; then
 		log 'Failed to commit runtime API port.'
 		exit 1
 	fi
+	log "Initialized the runtime API on port $dashboard_port."
 fi

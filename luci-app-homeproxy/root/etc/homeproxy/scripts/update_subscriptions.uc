@@ -15,7 +15,8 @@ import { cursor } from 'uci';
 import { urldecode, urlencode } from 'luci.http';
 
 import {
-	wGET, decodeBase64Str, getTime, isBinary, isEmpty, normalizeCertificateSHA256, parseECHConfig, parseURL, realityFingerprint, shellQuote,
+	fetchSubscription, decodeBase64Str, getTime, isBinary, isEmpty, normalizeCertificateSHA256, parseECHConfig, parseURL,
+	realityFingerprint, shellQuote,
 	reconcileUrltestNodes, reserveUniqueLabel, synchronizeNodeLabels,
 	validation, HP_DIR, RUN_DIR
 } from 'homeproxy';
@@ -55,6 +56,39 @@ const sing_features = ubus.call('luci.homeproxy', 'singbox_get_features', {}) ||
 
 /* Log */
 system(`mkdir -p ${RUN_DIR}`);
+const node_log = open(RUN_DIR + '/subscription-nodes.log', 'w', 0600);
+const node_log_limit = 256 * 1024;
+let node_log_size = 0, node_log_truncated = false;
+
+function log_node_detail(line) {
+	if (!node_log || node_log_truncated)
+		return;
+	line = replace(line, /[[:cntrl:]]/g, ' ') + '\n';
+	try {
+		if (node_log_size + length(line) > node_log_limit - 50) {
+			node_log.write('Node information truncated at 256 KiB.\n');
+			node_log_truncated = true;
+			return;
+		}
+		if (node_log.write(line) !== length(line))
+			node_log_truncated = true;
+		node_log_size += length(line);
+	} catch (e) {
+		node_log_truncated = true;
+	}
+}
+
+function subscription_origin(url) {
+	const parts = match(url, /^(https?):\/\/([^\/?#[:space:]@]*@)?(\[[0-9a-f:.]+\]|[a-z0-9._-]+)(:[0-9]{1,5})?([\/?#]|$)/i);
+	return parts ? lc(parts[1]) + '://' + parts[3] + (parts[4] || '') + '/' : '(unknown origin)';
+}
+
+function describe_node(node) {
+	const label = substr(node.label || '(unnamed node)', 0, 160);
+	const address = index(node.address || '', ':') >= 0 ? '[' + node.address + ']' : node.address;
+	return label + (address ? sprintf(' [%s %s:%s]', node.type, address, node.port) : '');
+}
+
 function log(...args) {
 	const logfile = open(`${RUN_DIR}/homeproxy.log`, 'a');
 	if (!logfile)
@@ -70,16 +104,16 @@ function log(...args) {
 
 function log_error(prefix, error) {
 	const error_type = error?.type || 'Error';
-	const error_message = error?.message || sprintf('%s', error || 'unknown error');
-	const error_context = error?.stacktrace?.[0]?.context;
+	const error_message = replace(error?.message || 'unknown error', /[[:cntrl:]]/g, ' ');
 
-	log(sprintf('%s: %s: %s', prefix, error_type, error_message));
-	if (error_context)
-		log(error_context);
+	log(sprintf('%s: %s: %s', prefix, error_type, substr(error_message, 0, 160)));
 }
 
-function log_missing_quic(protocol, node) {
-	log(sprintf('Skipping %s node without sing-box QUIC support: %s.', protocol, node));
+let node_rejections = {}, node_rejection;
+function reject_node(reason) {
+	node_rejections[reason] = (node_rejections[reason] || 0) + 1;
+	node_rejection = reason;
+	return null;
 }
 
 /* String helper start */
@@ -97,7 +131,7 @@ function filter_check(name) {
 		} catch (e) {
 			if (!invalid_filter_patterns[i]) {
 				invalid_filter_patterns[i] = true;
-				log(sprintf('Ignoring invalid subscription filter pattern: %s.', i));
+				log('Ignoring an invalid subscription filter expression.');
 			}
 			continue;
 		}
@@ -110,19 +144,6 @@ function filter_check(name) {
 	return ret;
 }
 /* String helper end */
-
-function reload_service() {
-	if (!service_running)
-		return true;
-
-	log('Reloading service...');
-	if (system('/etc/init.d/homeproxy reload >/dev/null 2>&1') !== 0) {
-		log('Failed to apply the updated HomeProxy configuration.');
-		return false;
-	}
-
-	return true;
-}
 
 function has_value(value) {
 	return value !== null && value !== '' && value !== 'nil';
@@ -300,8 +321,7 @@ function has_required_hysteria_bandwidth(config) {
 	    (has_value(config.hysteria_up_mbps) && has_value(config.hysteria_down_mbps)))
 		return true;
 
-	log(sprintf('Skipping Hysteria node without upload/download speed: %s.',
-		config.label || config.address || 'NULL'));
+	reject_node('missing Hysteria bandwidth');
 	return false;
 }
 
@@ -368,8 +388,7 @@ function parse_mihomo_proxy(proxy) {
 	}
 	case 'hysteria2':
 		if (!sing_features.with_quic) {
-			log_missing_quic(proxy.type, proxy.name || proxy.server);
-			return null;
+			return reject_node('requires QUIC support');
 		}
 		config = {
 			label: proxy.name,
@@ -391,8 +410,7 @@ function parse_mihomo_proxy(proxy) {
 		break;
 	case 'hysteria':
 		if (!sing_features.with_quic) {
-			log_missing_quic(proxy.type, proxy.name || proxy.server);
-			return null;
+			return reject_node('requires QUIC support');
 		}
 		config = {
 			label: proxy.name,
@@ -469,8 +487,7 @@ function parse_mihomo_proxy(proxy) {
 		break;
 	}
 	case 'ssr':
-		log(sprintf('Skipping unsupported ssr node: %s.', proxy.name || proxy.server));
-		return null;
+		return reject_node('unsupported SSR node');
 	case 'socks5':
 	case 'socks':
 	case 'socks4':
@@ -507,8 +524,7 @@ function parse_mihomo_proxy(proxy) {
 		break;
 	case 'tuic': {
 		if (!sing_features.with_quic) {
-			log_missing_quic(proxy.type, proxy.name || proxy.server);
-			return null;
+			return reject_node('requires QUIC support');
 		}
 		let tuic_heartbeat = proxy['heartbeat-interval'];
 		if (has_value(tuic_heartbeat)) {
@@ -646,14 +662,10 @@ function parse_uri(uri) {
 			url = parseURL('http://' + uri[1]) || {};
 			params = url.searchParams || {};
 
-			if (!sing_features.with_quic || (params.protocol && params.protocol !== 'udp')) {
-				if (!sing_features.with_quic)
-					log_missing_quic(uri[0], urldecode(url.hash) || url.hostname);
-				else
-					log(sprintf('Skipping unsupported %s node: %s.', uri[0], urldecode(url.hash) || url.hostname));
-
-				return null;
-			}
+			if (!sing_features.with_quic)
+				return reject_node('requires QUIC support');
+			if (params.protocol && params.protocol !== 'udp')
+				return reject_node('unsupported Hysteria transport');
 
 			config = {
 				label: url.hash ? urldecode(url.hash) : null,
@@ -679,10 +691,8 @@ function parse_uri(uri) {
 			url = parseURL('http://' + uri[1]) || {};
 			params = url.searchParams || {};
 
-			if (!sing_features.with_quic) {
-				log_missing_quic(uri[0], urldecode(url.hash) || url.hostname);
-				return null;
-			}
+			if (!sing_features.with_quic)
+				return reject_node('requires QUIC support');
 
 			config = {
 				label: url.hash ? urldecode(url.hash) : null,
@@ -802,11 +812,8 @@ function parse_uri(uri) {
 			url = parseURL('http://' + uri[1]) || {};
 			params = url.searchParams || {};
 
-			if (!sing_features.with_quic) {
-				log_missing_quic(uri[0], urldecode(url.hash) || url.hostname);
-
-				return null;
-			}
+			if (!sing_features.with_quic)
+				return reject_node('requires QUIC support');
 
 			config = {
 				label: url.hash ? urldecode(url.hash) : null,
@@ -830,17 +837,10 @@ function parse_uri(uri) {
 			params = url.searchParams || {};
 
 			/* Unsupported protocol */
-			if (params.type === 'kcp') {
-				log(sprintf('Skipping unsupported %s node: %s.', uri[0], urldecode(url.hash) || url.hostname));
-				return null;
-			} else if (params.type === 'quic' && ((params.quicSecurity && params.quicSecurity !== 'none') || !sing_features.with_quic)) {
-				if (!sing_features.with_quic)
-					log_missing_quic(uri[0], urldecode(url.hash) || url.hostname);
-				else
-					log(sprintf('Skipping unsupported %s node: %s.', uri[0], urldecode(url.hash) || url.hostname));
-
-				return null;
-			}
+			if (params.type === 'kcp')
+				return reject_node('unsupported VLESS transport');
+			if (params.type === 'quic' && ((params.quicSecurity && params.quicSecurity !== 'none') || !sing_features.with_quic))
+				return reject_node(sing_features.with_quic ? 'unsupported VLESS transport' : 'requires QUIC support');
 
 			config = {
 				label: url.hash ? urldecode(url.hash) : null,
@@ -890,34 +890,22 @@ function parse_uri(uri) {
 			break;
 		case 'vmess': {
 			/* "Lovely" shadowrocket format */
-			if (match(uri, /&/)) {
-				log(sprintf('Skipping unsupported %s format.', uri[0]));
-				return null;
-			}
+			if (match(uri, /&/))
+				return reject_node('unsupported VMess format');
 
 			/* https://github.com/2dust/v2rayN/wiki/Description-of-VMess-share-link */
 			try {
 				uri = json(decodeBase64Str(uri[1])) || {};
 			} catch(e) {
-				log(sprintf('Skipping unsupported %s format.', uri[0]));
-				return null;
+				return reject_node('unsupported VMess format');
 			}
 
-			if (uri.v != '2') {
-				log(sprintf('Skipping unsupported %s format.', uri[0]));
-				return null;
-			/* Unsupported protocol */
-			} else if (uri.net === 'kcp') {
-				log(sprintf('Skipping unsupported %s node: %s.', uri[0], uri.ps || uri.add));
-				return null;
-			} else if (uri.net === 'quic' && ((uri.type && uri.type !== 'none') || uri.path || !sing_features.with_quic)) {
-				if (!sing_features.with_quic)
-					log_missing_quic(uri[0], uri.ps || uri.add);
-				else
-					log(sprintf('Skipping unsupported %s node: %s.', uri[0], uri.ps || uri.add));
-
-				return null;
-			}
+			if (uri.v != '2')
+				return reject_node('unsupported VMess format');
+			if (uri.net === 'kcp')
+				return reject_node('unsupported VMess transport');
+			if (uri.net === 'quic' && ((uri.type && uri.type !== 'none') || uri.path || !sing_features.with_quic))
+				return reject_node(sing_features.with_quic ? 'unsupported VMess transport' : 'requires QUIC support');
 			/*
 			 * https://www.v2fly.org/config/protocols/vmess.html#vmess-md5-%E8%AE%A4%E8%AF%81%E4%BF%A1%E6%81%AF-%E6%B7%98%E6%B1%B0%E6%9C%BA%E5%88%B6
 			 * else if (uri.aid && int(uri.aid) !== 0) {
@@ -978,20 +966,17 @@ function parse_uri(uri) {
 
 	if (!isEmpty(config)) {
 		if (config.type in ['vless', 'vmess', 'trojan'] && !isEmpty(config.transport) &&
-		    !(config.transport in ['tcp', 'http', 'ws', 'grpc', 'httpupgrade', 'quic'])) {
-			log(sprintf('Skipping unsupported %s transport: %s (%s).', config.type, config.transport, config.label || config.address));
-			return null;
-		}
+		    !(config.transport in ['tcp', 'http', 'ws', 'grpc', 'httpupgrade', 'quic']))
+			return reject_node('unsupported transport');
 		if (!has_required_hysteria_bandwidth(config))
 			return null;
 
 		if (config.address)
 			config.address = replace(config.address, /\[|\]/g, '');
 
-		if (!validation('host', config.address) || !validation('port', config.port)) {
-			log(sprintf('Skipping invalid %s node: %s.', config.type, config.label || 'NULL'));
-			return null;
-		} else if (!config.label)
+		if (!validation('host', config.address) || !validation('port', config.port))
+			return reject_node('invalid node address or port');
+		if (!config.label)
 			config.label = (validation('ip6addr', config.address) ?
 				`[${config.address}]` : config.address) + ':' + config.port;
 	}
@@ -1046,8 +1031,9 @@ function main() {
 	const seen_urls = {};
 	for (let configured_url in subscription_urls) {
 		const url = replace(configured_url, /#.*$/, '');
+		const source = subscription_origin(url);
 		if (seen_urls[url]) {
-			log(sprintf('Skipping duplicate subscription %s.', md5(url)));
+			log(sprintf('Skipping duplicate subscription %s.', source));
 			continue;
 		}
 		seen_urls[url] = true;
@@ -1055,25 +1041,36 @@ function main() {
 		node_cache[groupHash] = {};
 		node_config_cache[groupHash] = {};
 		reconcile_group[groupHash] = false;
+		log_node_detail(sprintf('%s Subscription %s', getTime(), source));
 
 		try {
-			const res = wGET(url, user_agent, update_proxy);
-			if (isEmpty(res)) {
-				log(sprintf('Failed to fetch subscription %s.', groupHash));
+			const response = fetchSubscription(url, user_agent, update_proxy);
+			if (response.error) {
+				const reason = sprintf('Download failed (%s). Existing nodes preserved.', response.error);
+				log(sprintf('Subscription %s: %s', source, reason));
+				log_node_detail('  ' + reason);
 				continue;
 			}
 
-			const nodes = decode_subscription(res, true);
+			const nodes = decode_subscription(response.content, true);
 
-			let count = 0, parse_complete = true;
+			let count = 0, invalid = 0, filtered = 0, duplicate = 0;
+			node_rejections = {};
 			const label_occurrences = {};
+			let position = 0;
 			for (let node in nodes) {
+				position++;
+				node_rejection = null;
 				try {
 					let config;
 					if (!isEmpty(node))
 						config = parse_uri(node);
 					if (isEmpty(config)) {
-						parse_complete = false;
+						invalid++;
+						const label = type(node) === 'object' && (node.name || node.remarks);
+						log_node_detail(sprintf('  Invalid entry #%d%s: %s.', position,
+							label ? ' (' + substr(sprintf('%s', label), 0, 160) + ')' : '',
+							node_rejection || 'unsupported or invalid node'));
 						continue;
 					}
 					config.tls_utls = realityFingerprint(config, sing_features.with_utls);
@@ -1083,18 +1080,21 @@ function main() {
 					const confHash = md5(sprintf('%J', config));
 					config.label = label;
 
-					if (filter_check(config.label))
-						log(sprintf('Skipping blacklist node: %s.', config.label));
-					else if (node_config_cache[groupHash][confHash])
-						log(sprintf('Skipping duplicate node: %s.', config.label));
-					else {
+					if (filter_check(config.label)) {
+						filtered++;
+						log_node_detail('  Filtered: ' + describe_node(config));
+					} else if (node_config_cache[groupHash][confHash]) {
+						duplicate++;
+						log_node_detail('  Duplicate: ' + describe_node(config));
+					} else {
 						const occurrence = (label_occurrences[label] || 0) + 1;
 						label_occurrences[label] = occurrence;
 						const nameHash = md5(groupHash + ':' + label +
 							(occurrence > 1 ? ':' + occurrence : ''));
 
 						if (node_cache[groupHash][nameHash]) {
-							log(sprintf('Skipping duplicate node: %s.', config.label));
+							duplicate++;
+							log_node_detail('  Duplicate: ' + describe_node(config));
 							continue;
 						}
 
@@ -1110,28 +1110,33 @@ function main() {
 						node_cache[groupHash][nameHash] = config;
 
 						count++;
+						log_node_detail('  Accepted: ' + describe_node(config));
 					}
 				} catch (e) {
-					parse_complete = false;
-					log_error(sprintf('Skipping an invalid node from subscription %s', groupHash), e);
+					invalid++;
+					reject_node('node parsing error');
+					log_node_detail(sprintf('  Invalid entry #%d: node parsing error.', position));
 				}
 			}
-			reconcile_group[groupHash] = parse_complete;
+			reconcile_group[groupHash] = invalid === 0;
 
-			if (count == 0)
-				log(sprintf('No valid node found in subscription %s.', groupHash));
-			else
-				log(sprintf('Successfully fetched %s nodes of total %s from subscription %s.', count, length(nodes), groupHash));
-			if (!parse_complete)
-				log(sprintf('Preserving unmatched nodes in subscription %s after an incomplete parse.', groupHash));
+			const reasons = map(keys(node_rejections), (reason) => sprintf('%s: %d', reason, node_rejections[reason]));
+			const summary = sprintf('%d/%d accepted, %d invalid, %d filtered, %d duplicate.%s%s',
+				count, length(nodes), invalid, filtered, duplicate,
+				length(reasons) ? ' Reasons: ' + join(', ', reasons) + '.' : '',
+				!count || invalid ? ' Preserving unmatched nodes.' : '');
+			log(sprintf('Subscription %s: %s', source, summary));
+			log_node_detail('  ' + summary);
+			log_node_detail('');
 		} catch (e) {
-			log_error(sprintf('Failed to process subscription %s', groupHash), e);
+			log_error(sprintf('Failed to process subscription %s', source), e);
+			log_node_detail('  Failed to process subscription. Existing unmatched nodes preserved.');
 		}
 	}
 
 	if (isEmpty(node_result)) {
-		log('Failed to update subscriptions: no valid node found.');
-
+		log('No usable subscription nodes found. Existing configuration preserved.');
+		log_node_detail('No usable subscription nodes found. Existing configuration preserved.');
 		return false;
 	}
 
@@ -1148,7 +1153,8 @@ function main() {
 	for (let node in node_result)
 		node.label = reserveUniqueLabel(label_state.used, node.label, node.__section_id);
 
-	let added = 0, removed = 0, updated = label_state.changed;
+	let added = 0, removed = 0, updated = label_state.changed, save_failed = 0;
+	log_node_detail('Changes to saved nodes:');
 	uci.foreach(uciconfig, ucinode, (cfg) => {
 		/* Nodes created by the user */
 		if (!cfg.grouphash)
@@ -1158,8 +1164,7 @@ function main() {
 		if (!(cfg.grouphash in node_cache)) {
 			uci.delete(uciconfig, cfg['.name']);
 			removed++;
-
-			log(sprintf('Removing node: %s.', cfg.label || cfg['.name']));
+			log_node_detail('  Removed (subscription deleted): ' + describe_node(cfg));
 			return null;
 		}
 
@@ -1173,8 +1178,7 @@ function main() {
 				return null;
 			uci.delete(uciconfig, cfg['.name']);
 			removed++;
-
-			log(sprintf('Removing node: %s.', cfg.label || cfg['.name']));
+			log_node_detail('  Removed: ' + describe_node(cfg));
 		} else {
 			const next = cached_group[cfg['.name']];
 			let changed = false;
@@ -1191,8 +1195,10 @@ function main() {
 				}
 
 			next.isExisting = true;
-			if (changed)
+			if (changed) {
 				updated++;
+				log_node_detail('  Updated: ' + describe_node(next));
+			}
 		}
 	});
 
@@ -1209,30 +1215,58 @@ function main() {
 			});
 
 			added++;
-			log(sprintf('Adding node: %s.', node.label));
+			log_node_detail('  Added: ' + describe_node(node));
 		} catch (e) {
 			uci.delete(uciconfig, nameHash);
-			log_error(sprintf('Skipping node %s because it could not be saved', node.label), e);
+			save_failed++;
+			log_node_detail('  Write failed: ' + describe_node(node));
 		}
 	});
 
 	reconcileUrltestNodes(uci, uciconfig, (message) => log(message));
 
 	const config_changed = !isEmpty(uci.changes(uciconfig));
-	if (config_changed && uci.commit(uciconfig) !== true)
-		die('failed to commit subscription changes');
-	if (config_changed && !reload_service())
+	if (!config_changed) {
+		log(sprintf('Subscription configuration is unchanged (%d node writes failed).', save_failed));
+		log_node_detail('  No changes saved.');
+		return;
+	}
+	if (uci.commit(uciconfig) !== true) {
+		log('Failed to save subscription changes to UCI.');
+		log_node_detail('  Failed to save changes.');
 		return false;
-
-	log(sprintf('%s added, %s updated, %s removed.', added, updated, removed));
-	log('Successfully updated subscriptions.');
+	}
+	log(sprintf('Saved subscriptions: %d added, %d updated, %d removed, %d node writes failed.',
+		added, updated, removed, save_failed));
+	log_node_detail(sprintf('Saved: %d added, %d updated, %d removed, %d node writes failed.',
+		added, updated, removed, save_failed));
+	if (!service_running) {
+		log('Saved changes will be applied when HomeProxy starts.');
+		log_node_detail('Saved changes will be applied when HomeProxy starts.');
+		return;
+	}
+	if (system('/etc/init.d/homeproxy reload >/dev/null 2>&1') !== 0) {
+		log('Saved subscription changes, but the service could not apply them. See the service log.');
+		log_node_detail('Saved subscription changes, but the service could not apply them.');
+		return false;
+	}
+	log('Subscription changes applied to HomeProxy.');
+	log_node_detail('Subscription changes applied to HomeProxy.');
 }
 
-if (!isEmpty(subscription_urls))
-	try {
-		if (call(main) === false)
-			exit(1);
-	} catch(e) {
-		log_error('[FATAL ERROR] An error occurred during updating subscriptions', e);
-		exit(1);
-	}
+if (isEmpty(subscription_urls)) {
+	log('No subscription URLs configured.');
+	log_node_detail('No subscription URLs configured.');
+	exit(0);
+}
+log_node_detail(sprintf('%s Subscription update started (%s).', getTime(), getenv('HOMEPROXY_UPDATE_SOURCE') || 'manual'));
+let failed;
+try {
+	failed = main() === false;
+} catch (e) {
+	log_error('Subscription update failed', e);
+	failed = true;
+}
+log_node_detail(sprintf('%s Subscription update %s.', getTime(), failed ? 'failed' : 'completed'));
+node_log?.close();
+exit(failed ? 1 : 0);

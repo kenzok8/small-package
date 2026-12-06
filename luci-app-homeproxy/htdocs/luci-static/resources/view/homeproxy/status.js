@@ -302,6 +302,55 @@ function getResources(o) {
 	});
 }
 
+function readRuntimeLog(filename) {
+	return fs.read_direct(String.format('%s/%s.log', hp_dir, filename), 'text')
+		.then((content) => content || _('Log is empty.'))
+		.catch((err) => err.toString().includes('NotFoundError') ?
+			_('Log file does not exist.') : _('Unknown error: %s.').format(err));
+}
+
+function showSubscriptionNodes() {
+	const title = _('Node information');
+	const details = E('textarea', {
+		'id': 'homeproxy-subscription-nodes',
+		'class': 'cbi-input-textarea',
+		'aria-label': title,
+		'readonly': true,
+		'spellcheck': 'false',
+		'rows': 20,
+		'style': 'width:100%; max-height:60vh; resize:vertical; font-family:monospace;'
+	}, [ _('Collecting data...') ]);
+	const refresh = () => {
+		details.focus({ preventScroll: true });
+		return readRuntimeLog('subscription-nodes').then(content => {
+			if (details.value === content)
+				return;
+
+			const selectedAll = document.activeElement === details && details.selectionStart === 0 &&
+				details.selectionEnd === details.value.length;
+			details.value = content;
+			if (selectedAll)
+				details.select();
+		});
+	};
+	ui.showModal(title, [
+		details,
+		E('div', { 'class': 'right', 'style': 'display:flex; justify-content:flex-end; gap:4px; margin-top:8px;' }, [
+			E('button', {
+				'type': 'button',
+				'class': 'btn cbi-button cbi-button-action',
+				'click': ui.createHandlerFn(this, refresh)
+			}, [ _('Refresh') ]),
+			E('button', {
+				'type': 'button',
+				'class': 'btn cbi-button cbi-button-neutral',
+				'click': ui.hideModal
+			}, [ _('Close') ])
+		])
+	]);
+	return refresh();
+}
+
 function getRuntimeLog(o, name, _option_index, section_id, _in_table) {
 	const filename = o.option.split('_')[1];
 
@@ -384,23 +433,13 @@ function getRuntimeLog(o, name, _option_index, section_id, _in_table) {
 
 	if (o.logPoll)
 		poll.remove(o.logPoll);
-	o.logPoll = () => {
-		return fs.read_direct(String.format('%s/%s.log', hp_dir, filename), 'text')
-		.then((res) => {
-			updateLog(res || _('Log is empty.'));
-		}).catch((err) => {
-			if (err.toString().includes('NotFoundError'))
-				updateLog(_('Log file does not exist.'));
-			else
-				updateLog(_('Unknown error: %s.').format(err));
-		});
-	};
+	o.logPoll = () => readRuntimeLog(filename).then(updateLog);
 	poll.add(o.logPoll);
 	o.logPoll();
 
 	return E([
 		E('div', {'class': 'cbi-map'}, [
-			E('h3', {'name': 'content', 'style': 'align-items: center; display: flex;'}, [
+			E('h3', {'name': 'content', 'style': 'align-items:center; display:flex; flex-wrap:wrap;'}, [
 				_('%s Log').format(name),
 				log_level_el || '',
 				E('button', {
@@ -409,7 +448,13 @@ function getRuntimeLog(o, name, _option_index, section_id, _in_table) {
 					'click': ui.createHandlerFn(this, () => {
 						return L.resolveDefault(callLogClean(filename), {});
 					})
-				}, [ _('Clean log') ])
+				}, [ _('Clean log') ]),
+				filename === 'homeproxy' ? E('button', {
+					'type': 'button',
+					'class': 'btn cbi-button cbi-button-action',
+					'style': 'margin-left:4px;',
+					'click': ui.createHandlerFn(this, showSubscriptionNodes)
+				}, [ _('Node information') ]) : ''
 			]),
 			E('div', {'class': 'cbi-section'}, [
 				log_textarea,

@@ -171,17 +171,23 @@ function validateDNSServer(defaultProtocol, sectionId, value) {
 		return true;
 	if (!value)
 		return _('Expecting: %s').format(_('non-empty value'));
-	const scheme = value.match(/^([a-zA-Z]+):\/\//);
+	if (/[\s#\\]/.test(value))
+		return _('Expecting: %s').format(_('valid DNS server address'));
+	const scheme = value.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):\/\//);
 	const protocol = scheme ? scheme[1].toLowerCase() : defaultProtocol;
+	if (!['udp', 'tcp', 'https', 'tls', 'quic'].includes(protocol))
+		return _('Use udp://, tcp://, https://, tls://, or quic://.');
 	let target = scheme ? value.slice(scheme[0].length) : value;
 	if (!scheme && target.includes(':') && stubValidator.apply('ip6addr', target))
 		target = '[' + target + ']';
 	const parts = target.match(/^(\[[-0-9a-fA-F:.]+\]|[A-Za-z0-9_.-]+)(?::([0-9]{1,5}))?([/?].*)?$/);
-	if (/[\s#\\]/.test(value) || !['udp', 'tcp', 'https', 'tls', 'quic'].includes(protocol) ||
-	    !parts || (parts[2] && (+parts[2] < 1 || +parts[2] > 65535)) ||
-	    (parts[3] && parts[3] !== '/' && protocol !== 'https') ||
+	if (!parts ||
 	    !stubValidator.apply(parts[1].startsWith('[') ? 'ip6addr' : 'host', parts[1].replace(/[\[\]]/g, '')))
 		return _('Expecting: %s').format(_('valid DNS server address'));
+	if (parts[2] && (+parts[2] < 1 || +parts[2] > 65535))
+		return _('Use a port from 1 to 65535.');
+	if (parts[3] && parts[3] !== '/' && protocol !== 'https')
+		return _('Only https:// supports a DNS URL path or query.');
 	return true;
 }
 
@@ -710,6 +716,9 @@ return view.extend({
 		domainRoutes.anonymous = true;
 		domainRoutes.addremove = true;
 		domainRoutes.addbtntitle = _('Add diversion group');
+		domainRoutes.modaltitle = function(section_id) {
+			return this.map.addedSection === section_id ? this.addbtntitle : null;
+		};
 		domainRoutes.nodescriptions = true;
 		domainRoutes.render = function(/* ... */) {
 			return Promise.resolve(form.GridSection.prototype.render.apply(this, arguments)).then((node) => {

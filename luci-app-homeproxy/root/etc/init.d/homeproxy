@@ -31,14 +31,14 @@ log() {
 }
 
 clear_firewall() {
-	: > "$RUN_DIR/fw4_input.nft"
-	fw4 reload >"/dev/null" 2>&1
+	: > "$RUN_DIR/fw4_input.nft" &&
+		fw4 reload >"/dev/null" 2>&1
 }
 
 clear_dnsmasq() {
 	if [ -e "$DNSMASQ_DIR/../dnsmasq-homeproxy.conf" ] || [ -d "$DNSMASQ_DIR" ]; then
-		rm -rf "$DNSMASQ_DIR/../dnsmasq-homeproxy.conf" "$DNSMASQ_DIR"
-		/etc/init.d/dnsmasq restart >"/dev/null" 2>&1
+		rm -rf "$DNSMASQ_DIR/../dnsmasq-homeproxy.conf" "$DNSMASQ_DIR" &&
+			/etc/init.d/dnsmasq restart >"/dev/null" 2>&1
 	fi
 }
 
@@ -167,7 +167,13 @@ configure_subscription_cron() {
 	fi
 	lock -u "$CRON_LOCK" || return 1
 
-	[ "$changed" -eq 0 ] || notify_cron
+	[ "$changed" -eq 1 ] || return 0
+	notify_cron || return 1
+	if [ "$enabled" -eq 1 ] && validate_cron "$schedule"; then
+		log "Scheduled resource and subscription updates: $schedule."
+	else
+		log "Removed the scheduled resource and subscription update."
+	fi
 }
 
 sync_subscription_cron() {
@@ -203,7 +209,10 @@ instance_pid() {
 }
 
 prepare_apply() {
-	mkdir -p "$RUN_DIR" || return 1
+	mkdir -p "$RUN_DIR" || {
+		logger -t "$CONF" "Failed to create the runtime directory."
+		return 1
+	}
 	/usr/libexec/homeproxy-runtime-init || return 1
 	if ! ucode -S "$HP_DIR/scripts/cleanup_urltest.uc" >>"$LOG_PATH" 2>&1; then
 		log "Error: failed to reconcile URLTest nodes."
@@ -211,10 +220,14 @@ prepare_apply() {
 	fi
 	config_load "$CONF"
 
-	local main_node server_enabled role file
+	local main_node server_enabled role file diagnostics generator_status diagnostic
 	config_get main_node config main_node nil
 	config_get_bool server_enabled server enabled 0
-	apply_dir="$(mktemp -d "$RUN_DIR/apply.XXXXXX")" || return 1
+	apply_dir="$(mktemp -d "$RUN_DIR/apply.XXXXXX")" || {
+		log "Error: failed to create the configuration staging directory."
+		return 1
+	}
+	diagnostics="$apply_dir/generate.log"
 	rm -f "$RUN_DIR/sing-box-c.json.new" "$RUN_DIR/sing-box-s.json.new"
 
 	for role in c s; do
@@ -223,21 +236,44 @@ prepare_apply() {
 			file=generate_client.uc
 		else
 			[ "$server_enabled" -eq 1 ] || continue
-			prepare_server_certificates || return 1
+			prepare_server_certificates || {
+				log "Error: failed to prepare sing-box server certificate permissions."
+				return 1
+			}
 			file=generate_server.uc
 		fi
-		if ! (umask 077; ucode -S "$HP_DIR/scripts/$file") 2>>"$LOG_PATH" ||
-		   [ ! -s "$RUN_DIR/sing-box-$role.json.new" ] ||
-		   ! "$PROG" check --config "$RUN_DIR/sing-box-$role.json.new" 2>>"$LOG_PATH"; then
-			log "Error: rejected sing-box-$role candidate configuration."
+		generator_status=0
+		(umask 077; ucode -S "$HP_DIR/scripts/$file") 2>"$diagnostics" || generator_status=$?
+		# Status 2 is a validation rejection with a user-facing diagnostic.
+		if [ "$generator_status" -eq 2 ]; then
+			while IFS= read -r diagnostic; do
+				log "$diagnostic"
+				printf '%s\n' "$diagnostic" >&2
+			done < "$diagnostics"
+			return 1
+		fi
+		cat "$diagnostics" >> "$LOG_PATH"
+		if [ "$generator_status" -ne 0 ] || [ ! -s "$RUN_DIR/sing-box-$role.json.new" ]; then
+			log "Error: failed to generate the sing-box-$role candidate configuration (exit $generator_status)."
+			return 1
+		fi
+		if ! "$PROG" check --config "$RUN_DIR/sing-box-$role.json.new" >"$diagnostics" 2>&1; then
+			log "Error: sing-box check rejected the sing-box-$role candidate configuration."
+			tail -n 5 "$diagnostics" >> "$LOG_PATH"
 			return 1
 		fi
 	done
 
-	HOMEPROXY_SERVER_READY="$server_enabled" ucode "$HP_DIR/scripts/firewall_pre.uc" "$apply_dir/fw4_input.nft" 2>>"$LOG_PATH" || return 1
+	if ! HOMEPROXY_SERVER_READY="$server_enabled" ucode "$HP_DIR/scripts/firewall_pre.uc" "$apply_dir/fw4_input.nft" 2>>"$LOG_PATH"; then
+		log "Error: failed to generate the candidate firewall include."
+		return 1
+	fi
 
 	for file in sing-box-c.json sing-box-s.json fw4_input.nft; do
-		[ ! -f "$RUN_DIR/$file" ] || cp -p "$RUN_DIR/$file" "$apply_dir/$file.old" || return 1
+		[ ! -f "$RUN_DIR/$file" ] || cp -p "$RUN_DIR/$file" "$apply_dir/$file.old" || {
+			log "Error: failed to back up runtime file $file."
+			return 1
+		}
 	done
 
 	old_c="$(instance_pid c)" || old_c=
@@ -264,7 +300,11 @@ install_candidate() {
 	if ! cmp -s "$apply_dir/fw4_input.nft" "$RUN_DIR/fw4_input.nft"; then
 		mv -f "$apply_dir/fw4_input.nft" "$RUN_DIR/fw4_input.nft" || return 1
 		firewall_changed=1
-		fw4 reload >>"$LOG_PATH" 2>&1 || return 1
+		if ! fw4 reload >"$apply_dir/fw4.log" 2>&1; then
+			log "Error: fw4 rejected the candidate firewall include."
+			tail -n 5 "$apply_dir/fw4.log" >> "$LOG_PATH"
+			return 1
+		fi
 	fi
 }
 
@@ -278,7 +318,11 @@ restore_runtime() {
 		fi
 	done
 	if [ "${firewall_changed:-0}" -eq 1 ]; then
-		fw4 reload >>"$LOG_PATH" 2>&1 || status=1
+		if ! fw4 reload >"$apply_dir/fw4.log" 2>&1; then
+			log "Error: fw4 could not reapply the previous firewall include."
+			tail -n 5 "$apply_dir/fw4.log" >> "$LOG_PATH"
+			status=1
+		fi
 	fi
 	return "$status"
 }
@@ -341,8 +385,9 @@ register_instances() {
 }
 
 wait_instance() {
-	local role="$1" previous="$2" pid last= elapsed=0 stable=0
+	local role="$1" previous="$2" pid last='' elapsed=0 stable=0
 	local path="$RUN_DIR/sing-box-$role.json" dns_port api_port api_secret
+	instance_wait_failure="process did not start or remain running"
 	if [ "$role" = c ] && [ -s "$path" ]; then
 		dns_port="$(jsonfilter -i "$path" -e '@.inbounds[@.tag="dns-in"].listen_port')"
 		api_port="$(jsonfilter -i "$path" -e '@.services[@.tag="api"].listen_port')" || api_port=
@@ -352,13 +397,18 @@ wait_instance() {
 		pid="$(instance_pid "$role")" || pid=
 		if [ ! -s "$path" ]; then
 			[ -n "$pid" ] || return 0
+			instance_wait_failure="process did not stop"
 		elif [ -n "$pid" ] && [ "$pid" != "$previous" ] && kill -0 "$pid" 2>/dev/null; then
 			if [ "$role" = c ]; then
-				if netstat -lnptu 2>/dev/null | awk -v pid="$pid" -v port="$dns_port" '
+				if ! netstat -lnptu 2>/dev/null | awk -v pid="$pid" -v port="$dns_port" '
 					$4 ~ (":" port "$") && $NF == pid "/sing-box" { ready[substr($1, 1, 3)] = 1 }
 					END { exit !(ready["tcp"] && ready["udp"]) }
-				' && { [ -z "$api_port" ] ||
-					BOX_API_SECRET="$api_secret" timeout 2 "$PROG" api --url "http://127.0.0.1:$api_port" version >/dev/null 2>&1; }; then
+				'; then
+					instance_wait_failure="DNS listener did not become ready on port $dns_port"
+				elif [ -n "$api_port" ] &&
+				     ! BOX_API_SECRET="$api_secret" timeout 2 "$PROG" api --url "http://127.0.0.1:$api_port" version >/dev/null 2>&1; then
+					instance_wait_failure="native API did not become ready on port $api_port"
+				else
 					return 0
 				fi
 			else
@@ -402,7 +452,10 @@ apply_dnsmasq() {
 	else
 		rm -f "$rule" "$include" || return 1
 	fi
-	/etc/init.d/dnsmasq restart >>"$LOG_PATH" 2>&1
+	if ! /etc/init.d/dnsmasq restart >"$apply_dir/dnsmasq.log" 2>&1; then
+		tail -n 5 "$apply_dir/dnsmasq.log" >> "$LOG_PATH"
+		return 1
+	fi
 }
 
 restore_dnsmasq() {
@@ -418,8 +471,28 @@ restore_dnsmasq() {
 			rm -f "$path" || status=1
 		fi
 	done
-	/etc/init.d/dnsmasq restart >>"$LOG_PATH" 2>&1 || status=1
+	if ! /etc/init.d/dnsmasq restart >"$apply_dir/dnsmasq.log" 2>&1; then
+		tail -n 5 "$apply_dir/dnsmasq.log" >> "$LOG_PATH"
+		status=1
+	fi
 	return "$status"
+}
+
+describe_instance_result() {
+	local role="$1" before="$2" after="$3"
+	if [ -z "$after" ]; then
+		if [ -n "$before" ]; then
+			printf '%s stopped (previous PID %s).' "$role" "$before"
+		else
+			printf '%s disabled.' "$role"
+		fi
+	elif [ -z "$before" ]; then
+		printf '%s started (PID %s).' "$role" "$after"
+	elif [ "$before" = "$after" ]; then
+		printf '%s kept running (PID %s).' "$role" "$after"
+	else
+		printf '%s restarted (PID %s -> %s).' "$role" "$before" "$after"
+	fi
 }
 
 start_service() {
@@ -429,7 +502,11 @@ start_service() {
 		apply_failed=1
 	elif ! install_candidate; then
 		log "Error: failed to install candidate runtime files."
-		restore_runtime || log "Error: failed to restore the previous runtime files."
+		if restore_runtime; then
+			log "Restored the previous runtime files before starting any candidate instance."
+		else
+			log "Error: failed to restore the previous runtime files."
+		fi
 		finish_apply
 		apply_failed=1
 	fi
@@ -438,26 +515,51 @@ start_service() {
 
 service_started() {
 	[ "$apply_failed" -eq 0 ] || return 1
-	local client_ready=0
-	[ "${changed_c:-0}" -eq 1 ] || old_c=
-	[ "${changed_s:-0}" -eq 1 ] || old_s=
-	if ! wait_instance c "$old_c" || ! wait_instance s "$old_s" || ! apply_dnsmasq; then
-		log "Error: candidate activation failed, restoring previous runtime."
-		restore_runtime || log "Error: failed to restore the previous runtime files."
+	local client_ready=0 expected_old_c='' expected_old_s='' failure='' rollback_failed=0 new_c new_s integrations=''
+	[ "${changed_c:-0}" -ne 1 ] || expected_old_c="$old_c"
+	[ "${changed_s:-0}" -ne 1 ] || expected_old_s="$old_s"
+	if ! wait_instance c "$expected_old_c"; then
+		failure="sing-box client: $instance_wait_failure"
+	elif ! wait_instance s "$expected_old_s"; then
+		failure="sing-box server: $instance_wait_failure"
+	elif ! apply_dnsmasq; then
+		failure="failed to apply dnsmasq integration"
+	fi
+	if [ -n "$failure" ]; then
+		log "Error: $failure. Restoring the previous runtime."
+		if ! restore_runtime; then
+			log "Error: failed to restore the previous runtime files."
+			rollback_failed=1
+		fi
 		rc_procd register_instances
 		if ! wait_instance c '' || ! wait_instance s ''; then
-			log "Error: previous sing-box instances did not recover."
+			log "Error: previous sing-box instances did not recover ($instance_wait_failure)."
+			rollback_failed=1
 		fi
-		if [ "${dns_changed:-0}" -eq 1 ]; then
-			restore_dnsmasq || log "Error: failed to restore previous dnsmasq integration."
+		if [ "${dns_changed:-0}" -eq 1 ] && ! restore_dnsmasq; then
+			log "Error: failed to restore previous dnsmasq integration."
+			rollback_failed=1
+		fi
+		if [ "$rollback_failed" -eq 0 ]; then
+			log "Rollback complete. Previous HomeProxy runtime restored."
+		else
+			log "Error: HomeProxy rollback incomplete."
 		fi
 		finish_apply
 		return 1
 	fi
 	[ ! -s "$RUN_DIR/sing-box-c.json" ] || client_ready=1
 	sync_subscription_cron "$client_ready" || log "Error: failed to update the subscription update schedule."
+	new_c="$(instance_pid c)" || new_c=
+	new_s="$(instance_pid s)" || new_s=
+	if [ "$new_c" != "$old_c" ] || [ "$new_s" != "$old_s" ] ||
+	   [ "${changed_c:-0}" -eq 1 ] || [ "${changed_s:-0}" -eq 1 ] ||
+	   [ "${firewall_changed:-0}" -eq 1 ] || [ "${dns_changed:-0}" -eq 1 ]; then
+		[ "${firewall_changed:-0}" -ne 1 ] || integrations=" Firewall reloaded."
+		[ "${dns_changed:-0}" -ne 1 ] || integrations="$integrations dnsmasq restarted."
+		log "Applied HomeProxy configuration (sing-box $("$PROG" version -n)). $(describe_instance_result Client "$old_c" "$new_c") $(describe_instance_result Server "$old_s" "$new_s")$integrations"
+	fi
 	finish_apply
-	log "Applied HomeProxy configuration (sing-box $("$PROG" version -n))."
 }
 
 stop_service() {
@@ -467,10 +569,10 @@ stop_service() {
 
 	config_load "$CONF"
 	sync_subscription_cron 0 || log "Error: failed to clear the subscription update schedule."
-	clear_firewall
+	clear_firewall || log "Error: failed to clear HomeProxy firewall rules."
 
 	# Remove DNS hijack
-	clear_dnsmasq
+	clear_dnsmasq || log "Error: failed to clear HomeProxy dnsmasq integration."
 
 	rm -f "$RUN_DIR/sing-box-c.json" "$RUN_DIR/sing-box-c.json.new" \
 		"$RUN_DIR/sing-box-s.json" "$RUN_DIR/sing-box-s.json.new"

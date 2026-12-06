@@ -12,7 +12,7 @@ import { cursor } from 'uci';
 
 import {
 	isEmpty, strToBool, strToInt, strToTime,
-	removeBlankAttrs, renderV2RayTransport, HP_DIR, RUN_DIR
+	rejectConfig, removeBlankAttrs, renderV2RayTransport, HP_DIR, RUN_DIR
 } from 'homeproxy';
 
 /* UCI config start */
@@ -206,7 +206,7 @@ uci.foreach(uciconfig, uciserver, (cfg) => {
 });
 
 if (length(config.inbounds) === 0)
-	exit(1);
+	rejectConfig('Enable at least one HomeProxy server listener.');
 
 system('mkdir -p ' + RUN_DIR);
 if (!writefile(RUN_DIR + '/sing-box-s.json.new', sprintf('%.J\n', removeBlankAttrs(config))))

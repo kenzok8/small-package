@@ -13,6 +13,11 @@ export const HP_DIR = '/etc/homeproxy';
 export const RUN_DIR = '/var/run/homeproxy';
 /* Global variables end */
 
+export function rejectConfig(message) {
+	warn('Configuration rejected. ' + message + '\n');
+	exit(2);
+}
+
 /* Utilities start */
 /* Kanged from luci-app-commands */
 export function shellQuote(s) {
@@ -41,9 +46,9 @@ export function getTime(epoch) {
 
 };
 
-export function wGET(url, ua, proxyUrl) {
+export function fetchSubscription(url, ua, proxyUrl) {
 	if (!url || type(url) !== 'string')
-		return null;
+		return { error: 'invalid URL' };
 
 	if (!ua)
 		ua = 'homeproxy';
@@ -53,11 +58,11 @@ export function wGET(url, ua, proxyUrl) {
 	const outfd = popen(
 		`/usr/bin/curl -fsSL --compressed --retry 3 --retry-all-errors --retry-delay 1 ` +
 		`--connect-timeout 10 --max-time 60 ` +
-		`--max-filesize ${maxSize} ${proxyArg}-A ${shellQuote(ua)} ${shellQuote(url)} ` +
+		`--max-filesize ${maxSize} ${proxyArg}-A ${shellQuote(ua)} -- ${shellQuote(url)} ` +
 		`2>/dev/null`
 	);
 	if (!outfd)
-		return null;
+		return { error: 'could not start curl' };
 
 	let chunks = [], total = 0, oversized = false;
 	while (true) {
@@ -74,10 +79,14 @@ export function wGET(url, ua, proxyUrl) {
 	const exitcode = outfd.close();
 	const output = join('', chunks);
 
-	if (exitcode !== 0 || oversized || isBinary(output))
-		return null;
-
-	return trim(output);
+	if (oversized || exitcode === 63)
+		return { error: 'response exceeds 4 MiB' };
+	if (exitcode !== 0)
+		return { error: sprintf('curl exit %d', exitcode) };
+	if (isBinary(output))
+		return { error: 'response is not text' };
+	const content = trim(output);
+	return content ? { content } : { error: 'empty response' };
 };
 /* Utilities end */
 
@@ -245,10 +254,12 @@ export function reconcileUrltestNodes(uci, config, logger) {
 	function reconcileList(section, option) {
 		const current = uci.get(config, section, option);
 		const normalized = normalizeList(current);
-		const available = filterExistingNodes(uci, config, normalized, (node) => {
-			removed++;
-			log(sprintf('URLTest node %s is unavailable; removing it from %s.%s.', node, section, option));
-		});
+		let unavailable = 0;
+		const available = filterExistingNodes(uci, config, normalized, () => unavailable++);
+		if (unavailable) {
+			removed += unavailable;
+			log(sprintf('Removed %d unavailable URLTest nodes from %s.%s.', unavailable, section, option));
+		}
 
 		if (sprintf('%J', normalized) !== sprintf('%J', available)) {
 			if (length(available))

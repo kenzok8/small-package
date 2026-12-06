@@ -311,6 +311,10 @@ msgstr ""
 msgid "Clean log"
 msgstr ""
 
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:338
+msgid "Close"
+msgstr ""
+
 #: luci-app-homeproxy/root/usr/share/luci/menu.d/luci-app-homeproxy.json:14
 msgid "Client Settings"
 msgstr ""
@@ -1370,6 +1374,11 @@ msgstr ""
 msgid "Node Settings"
 msgstr ""
 
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:313
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:447
+msgid "Node information"
+msgstr ""
+
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:1720
 msgid "Nodes"
 msgstr ""
@@ -1407,6 +1416,10 @@ msgstr ""
 
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:602
 msgid "Only process traffic from specific interfaces. Leave empty for all."
+msgstr ""
+
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:190
+msgid "Only https:// supports a DNS URL path or query."
 msgstr ""
 
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:578
@@ -1586,6 +1599,10 @@ msgstr ""
 
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:1136
 msgid "Random version will be used if empty."
+msgstr ""
+
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:333
+msgid "Refresh"
 msgstr ""
 
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:409
@@ -2235,6 +2252,14 @@ msgstr ""
 msgid ""
 "Used to verify the hostname on the returned certificates unless insecure is "
 "given."
+msgstr ""
+
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:188
+msgid "Use a port from 1 to 65535."
+msgstr ""
+
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:179
+msgid "Use udp://, tcp://, https://, tls://, or quic://."
 msgstr ""
 
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:1891

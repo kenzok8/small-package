@@ -18,6 +18,7 @@ DASHBOARD_SOURCE="${DASHBOARD_SOURCE:-https://codeload.github.com/SagerNet/sing-
 DASHBOARD_VERSION_URL="${DASHBOARD_VERSION_URL:-https://github.com/SagerNet/sing-box-dashboard/commits/gh-pages.atom}"
 USER_AGENT="HomeProxy resource updater"
 UPDATE_PROXY="${HOMEPROXY_UPDATE_PROXY:-}"
+UPDATE_SOURCE="${HOMEPROXY_UPDATE_SOURCE:-manual}"
 SING_BOX="${SING_BOX:-/usr/bin/sing-box}"
 UPDATE_BUDGET="${HOMEPROXY_UPDATE_BUDGET:-180}"
 case "$UPDATE_BUDGET" in ''|*[!0-9]*) UPDATE_BUDGET=180 ;; esac
@@ -29,15 +30,20 @@ RUNNING=1
 PHASE="starting"
 APPLY_FAILED=0
 ERROR=""
-
-if ! mkdir -p "$RESOURCES_DIR" "$DASHBOARD_DIR" "$RUN_DIR"; then
-	printf '%s\n' "Failed to prepare HomeProxy resource directories." >&2
-	exit 1
-fi
+RESULT_WRITE_FAILED=0
 
 log() {
-	printf '%s %s\n' "$(date "+%Y-%m-%d %H:%M:%S")" "$*" >> "$LOG_PATH"
+	printf '%s [RESOURCES] %s\n' "$(date "+%Y-%m-%d %H:%M:%S")" "$*" >> "$LOG_PATH"
 }
+
+if ! mkdir -p "$RUN_DIR"; then
+	logger -t homeproxy 'Failed to prepare the resource update runtime directory.'
+	exit 1
+fi
+if ! mkdir -p "$RESOURCES_DIR" "$DASHBOARD_DIR"; then
+	log 'Failed to prepare resource and Dashboard directories.'
+	exit 1
+fi
 
 UPDATED_BRANCHES=""
 FAILED_BRANCHES=""
@@ -58,29 +64,60 @@ mark_failed() {
 
 write_result() {
 	local stage="$RESULT_PATH.$$.tmp"
-	(umask 077; printf 'status=%s\nrunning=%s\njob_id=%s\npid=%s\nstarted_at=%s\nphase=%s\ncore_updated=%s\ndashboard_updated=%s\napply_failed=%s\nupdated=%s\nfailed=%s\nerror=%s\n' \
+	if (umask 077; printf 'status=%s\nrunning=%s\njob_id=%s\npid=%s\nstarted_at=%s\nphase=%s\ncore_updated=%s\ndashboard_updated=%s\napply_failed=%s\nupdated=%s\nfailed=%s\nerror=%s\n' \
 		"$1" "$RUNNING" "$JOB_ID" "$WORKER_PID" "$STARTED_AT" "$PHASE" \
 		"$CORE_UPDATED" "$DASHBOARD_UPDATED" "$APPLY_FAILED" \
 		"$UPDATED_BRANCHES" "$FAILED_BRANCHES" "$ERROR" > "$stage") &&
-		mv -f "$stage" "$RESULT_PATH"
+	   mv -f "$stage" "$RESULT_PATH"; then
+		return 0
+	fi
+	if [ "$RESULT_WRITE_FAILED" -eq 0 ]; then
+		log "Could not save the update status during $PHASE."
+		RESULT_WRITE_FAILED=1
+	fi
+	return 1
 }
 
 finish() {
+	local elapsed
 	ERROR="${2:-}"
 	if [ -z "$ERROR" ] && [ -n "$FAILED_BRANCHES" ] && [ "$(date +%s)" -ge "$DEADLINE" ]; then
 		ERROR="deadline_exceeded"
 	fi
-	if [ "$RUN_DIR" = "/var/run/homeproxy" ] && [ -s "$DASHBOARD_DIR/index.html" ] &&
+	if [ "$ERROR" != interrupted ] &&
+	   [ "$RUN_DIR" = "/var/run/homeproxy" ] && [ -s "$DASHBOARD_DIR/index.html" ] &&
 	   [ "$(uci -q get homeproxy.config.dashboard_enabled)" = 1 ] &&
 	   /etc/init.d/homeproxy running sing-box-c >/dev/null 2>&1 &&
 	   [ "$(jsonfilter -i "$RUN_DIR/sing-box-c.json" -e '@.services[@.tag="api"].dashboard.enabled')" != true ]; then
 		PHASE="applying"
 		write_result "$1"
-		/etc/init.d/homeproxy reload >/dev/null 2>&1 || APPLY_FAILED=1
+		if /etc/init.d/homeproxy reload >/dev/null 2>&1; then
+			log "Activated the Dashboard in HomeProxy."
+		else
+			APPLY_FAILED=1
+			log "Dashboard files are available, but activation failed. See the service log."
+		fi
 	fi
 	RUNNING=0
 	PHASE="finished"
 	write_result "$1"
+	case "$1" in
+	0) log "Updated resources: $UPDATED_BRANCHES." ;;
+	3) log "You're already at the latest version." ;;
+	4) log "Updated resources: $UPDATED_BRANCHES. Failed: $FAILED_BRANCHES." ;;
+	*) case "$ERROR" in
+		interrupted) log "Update interrupted." ;;
+		staging_failed) log "Failed to prepare the temporary update directory." ;;
+		*) log "Resource update failed for: $FAILED_BRANCHES." ;;
+	   esac ;;
+	esac
+	[ "$ERROR" != deadline_exceeded ] || log "The update exceeded its time limit."
+	elapsed=$(($(date +%s) - STARTED_AT))
+	case "$1:$APPLY_FAILED" in
+	0:0|3:0) log "Update completed in ${elapsed}s." ;;
+	4:0) log "Update completed with errors in ${elapsed}s." ;;
+	*) log "Update did not complete successfully (${elapsed}s elapsed)." ;;
+	esac
 	exit "$1"
 }
 
@@ -166,7 +203,7 @@ install_rule_set() {
 		if [ -f "$stage_dir/$resource.srs.old" ]; then
 			if ! mv -f "$stage_dir/$resource.srs.old" "$RESOURCES_DIR/$resource.srs"; then
 				RESOURCE_RESTORE_FAILED=1
-				printf 'Failed to restore %s; backup retained at %s.\n' "$resource" "$stage_dir" >&2
+				log "Failed to restore $resource. Backup retained in $stage_dir."
 			fi
 		else
 			rm -f "$RESOURCES_DIR/$resource.srs" || RESOURCE_RESTORE_FAILED=1
@@ -180,29 +217,29 @@ update_rule_set() {
 	local version old_version
 
 	if ! version="$(fetch_release_version "$version_url")"; then
-		log "[$resource] Failed to get the latest version; continuing with other resources."
+		log "$resource: failed to get the latest version."
 		return 1
 	fi
 	old_version="$(cat "$RESOURCES_DIR/$resource.ver" 2>/dev/null)"
 	if [ "$old_version" = "$version" ] && validate_rule_set "$RESOURCES_DIR/$resource.srs"; then
-		log "[$resource] Current version: $version."
+		log "$resource current version: $version."
 		return 0
 	fi
-	log "[$resource] Local version: ${old_version:-NOT FOUND}, latest version: $version."
+	log "$resource: downloading version $version (current: ${old_version:-not installed})."
 	if ! download "$(versioned_url "$source_url" "$version")" "$TMP_DIR/$resource.srs"; then
-		log "[$resource] Update failed while downloading the rule set."
+		log "$resource: download of version $version failed."
 		return 1
 	fi
 	if ! validate_rule_set "$TMP_DIR/$resource.srs"; then
-		log "[$resource] Update failed: invalid binary rule set."
+		log "$resource: downloaded rule set is invalid."
 		return 1
 	fi
 	if ! install_rule_set "$TMP_DIR/$resource.srs" "$version" "$resource"; then
-		log "[$resource] Update failed while installing the rule set."
+		log "$resource: failed to install version $version."
 		return 1
 	fi
 	mark_updated "$resource"
-	log "[$resource] Successfully updated."
+	log "$resource: installed version $version (previous: ${old_version:-none})."
 }
 
 update_dashboard() {
@@ -210,21 +247,21 @@ update_dashboard() {
 	local backup_dir="${DASHBOARD_DIR}.old.$$"
 
 	if ! version="$(fetch_dashboard_version)"; then
-		log "[dashboard] Failed to get the latest version; continuing with other resources."
+		log "Dashboard: failed to get the latest version."
 		return 1
 	fi
 	old_version="$(cat "$DASHBOARD_DIR/dashboard.ver" 2>/dev/null)"
 	if [ "$old_version" = "$version" ] && [ -s "$DASHBOARD_DIR/index.html" ]; then
-		log "[dashboard] Current version: $version."
+		log "dashboard current version: $version."
 		return 0
 	fi
-	log "[dashboard] Local version: ${old_version:-NOT FOUND}, latest version: $version."
+	log "dashboard: downloading version $version (current: ${old_version:-not installed})."
 	if ! download "$(versioned_url "$DASHBOARD_SOURCE" "$version")" "$TMP_DIR/dashboard.zip"; then
-		log "[dashboard] Update failed while downloading the dashboard."
+		log "Dashboard: download of version $version failed."
 		return 1
 	fi
 	if ! unzip -q "$TMP_DIR/dashboard.zip" -d "$TMP_DIR/dashboard"; then
-		log "[dashboard] Update failed while extracting the dashboard."
+		log "Dashboard: failed to extract the archive."
 		return 1
 	fi
 	for index in "$TMP_DIR/dashboard/index.html" "$TMP_DIR"/dashboard/*/index.html; do
@@ -234,7 +271,7 @@ update_dashboard() {
 		fi
 	done
 	if [ -z "$source_dir" ]; then
-		log "[dashboard] Update failed: invalid dashboard archive."
+		log "Dashboard: archive is missing index.html."
 		return 1
 	fi
 	if ! mkdir -p "$DASHBOARD_STAGE" ||
@@ -242,28 +279,34 @@ update_dashboard() {
 	   ! rm -f "$DASHBOARD_STAGE/.etag" ||
 	   ! printf '%s\n' "$version" > "$DASHBOARD_STAGE/dashboard.ver" ||
 	   ! chmod -R a+rX "$DASHBOARD_STAGE"; then
-		log "[dashboard] Update failed while staging the dashboard."
+		log "Dashboard: failed to stage version $version."
 		return 1
 	fi
 	if ! mv "$DASHBOARD_DIR" "$backup_dir"; then
-		log "[dashboard] Update failed while backing up the dashboard."
+		log "Dashboard: failed to back up the current files."
 		return 1
 	fi
 	if ! mv "$DASHBOARD_STAGE" "$DASHBOARD_DIR"; then
-		mv "$backup_dir" "$DASHBOARD_DIR" || log "[dashboard] Unable to restore the dashboard; backup retained at $backup_dir."
-		log "[dashboard] Update failed: unable to replace dashboard files."
+		if mv "$backup_dir" "$DASHBOARD_DIR"; then
+			log "Dashboard: failed to install version $version. Previous files restored."
+		else
+			log "Dashboard: failed to install version $version and restore the previous files. Backup retained in $backup_dir."
+		fi
 		return 1
 	fi
 	rm -rf "$backup_dir"
 	mark_updated "dashboard"
-	log "[dashboard] Successfully updated."
+	log "Dashboard: installed version $version (previous: ${old_version:-none})."
 }
 
 if [ "${1:-}" != --worker ]; then
-	exec 9>"$RUN_DIR/update_resources.lock"
+	exec 9>"$RUN_DIR/update_resources.lock" || {
+		log 'Failed to open the resource update lock.'
+		exit 1
+	}
 fi
 if ! flock -n 9 >/dev/null 2>&1; then
-	log "[RESOURCES] A task is already running."
+	log "Skipped a $UPDATE_SOURCE request because an update is already running."
 	exit 2
 fi
 if [ "${1:-}" = --background ]; then
@@ -274,10 +317,10 @@ if [ "${1:-}" = --background ]; then
 	exit 0
 fi
 write_result 0 || exit 1
+log "Update started ($UPDATE_SOURCE)."
 
 TMP_DIR="$(mktemp -d "$RUN_DIR/resources-update.XXXXXX")" || {
-	log "[RESOURCES] Failed to prepare the temporary update directory."
-	finish 1
+	finish 1 staging_failed
 }
 DASHBOARD_STAGE="${DASHBOARD_DIR}.new.$$"
 RESOURCE_RESTORE_FAILED=0
@@ -295,17 +338,10 @@ write_result 0
 update_dashboard || mark_failed "dashboard"
 
 if [ -n "$FAILED_BRANCHES" ]; then
-	if [ -n "$UPDATED_BRANCHES" ]; then
-		log "[RESOURCES] Partially updated ($UPDATED_BRANCHES); failed branches: $FAILED_BRANCHES."
-		finish 4
-	fi
-	log "[RESOURCES] Update failed for: $FAILED_BRANCHES."
+	[ -z "$UPDATED_BRANCHES" ] || finish 4
 	finish 1
 fi
 
-if [ -z "$UPDATED_BRANCHES" ]; then
-	log "[RESOURCES] You're already at the latest version."
-	finish 3
-fi
+[ -n "$UPDATED_BRANCHES" ] || finish 3
 
 finish 0
