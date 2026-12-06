@@ -181,7 +181,7 @@ msgstr "所有设置保存成功。"
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/client-config.lua:1640
 msgid "Allow Insecure"
-msgstr ""
+msgstr "允许不安全连接"
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/control.lua:35
 msgid "Allow all except listed"
@@ -547,11 +547,11 @@ msgstr "连接超时"
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/client-config.lua:1173
 msgid "Connection reuse"
-msgstr ""
+msgstr "连接复用"
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/client-config.lua:1224
 msgid "Connections"
-msgstr ""
+msgstr "连接"
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/client-config.lua:1755
 msgid ""
@@ -777,7 +777,7 @@ msgstr "直通模式（禁用 ChinaDNS-NG）"
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/client-config.lua:1220
 msgid "Disable Compression"
-msgstr ""
+msgstr "禁用压缩"
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/client.lua:178
 msgid "Disable IPv6 for Overseas FQDN"
@@ -1152,7 +1152,7 @@ msgstr "分片包长 (byte)"
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/client-config.lua:1860
 msgid "Full certificate (chain), PEM format."
-msgstr ""
+msgstr "完整证书（链），PEM 格式。"
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/status.lua:259
 msgid "GFW List Data"
@@ -1597,7 +1597,7 @@ msgstr "加载中..."
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/client-config.lua:613
 msgid "Local Address"
-msgstr ""
+msgstr "本地地址"
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/advanced.lua:211
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/advanced.lua:241
@@ -1634,7 +1634,7 @@ msgstr ""
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/client-config.lua:616
 msgid "MASQUE Path"
-msgstr ""
+msgstr "MASQUE 路径"
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/client-config.lua:1767
 msgid "ML-DSA-65 Public key"
@@ -1757,7 +1757,7 @@ msgstr "必须是 JSON 文本内容！"
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/client-config.lua:1238
 msgid "Must be a JSON object"
-msgstr ""
+msgstr "必须是 JSON 对象"
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/client-config.lua:1879
 msgid "Mux"
@@ -1891,7 +1891,7 @@ msgstr "未安装"
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/client-config.lua:634
 msgid "Not true format, please re-enter!"
-msgstr ""
+msgstr "格式不正确，请重新输入！"
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/log.lua:27
 msgid ""
@@ -1990,6 +1990,9 @@ msgid ""
 "and smux version must match the server. This transports streams over UDP; "
 "native proxy UDP is separate."
 msgstr ""
+"可选的 MTU、FEC、窗口大小和过期时间设置。<br>"
+"加密方式、密钥、压缩方式以及 SMUX 版本必须与服务器保持一致。<br>"
+"此协议通过 UDP 传输数据流；原生代理 UDP 流量则单独处理。"
 
 #: applications/luci-app-ssr-plus/luasrc/view/shadowsocksr/component.htm:119
 msgid "Package Manager"
@@ -2502,7 +2505,7 @@ msgstr "ShadowTLS"
 msgid ""
 "ShadowTLS protects TCP connections. The inner proxy protocol must provide "
 "encryption."
-msgstr ""
+msgstr "ShadowTLS 保护 TCP 连接。内部代理协议必须提供加密功能。"
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/client-config.lua:969
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/server-config.lua:178
@@ -2730,7 +2733,7 @@ msgstr ""
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/client-config.lua:1856
 msgid "TLS Certificate (PEM)"
-msgstr ""
+msgstr "TLS 证书（PEM）"
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/client-config.lua:1849
 msgid "TLS Certificate Name (CertName)"
@@ -2742,7 +2745,7 @@ msgstr "TLS 证书链指纹（SHA256）"
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/client-config.lua:1631
 msgid "TLS Client Fingerprint"
-msgstr ""
+msgstr "TLS 客户端指纹"
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/client-config.lua:1782
 msgid "TLS Host"
@@ -3183,11 +3186,11 @@ msgstr "不走代理的 WAN IP"
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/client-config.lua:598
 msgid "WARP Device Private Key"
-msgstr ""
+msgstr "WARP 设备私钥"
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/client-config.lua:599
 msgid "WARP Endpoint Public Key"
-msgstr ""
+msgstr "WARP 服务端公钥"
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/client-config.lua:1261
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/server-config.lua:271

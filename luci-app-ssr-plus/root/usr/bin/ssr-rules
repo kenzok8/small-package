@@ -691,8 +691,7 @@ ac_rule_nft() {
 			fi
 		else
 			for name in $Interface; do
-				local IFNAME=$(uci -P /var/state get network."$name".ifname 2>/dev/null)
-				[ -z "$IFNAME" ] && IFNAME=$(uci -P /var/state get network."$name".device 2>/dev/null)
+				local IFNAME=$(get_real_ifname "$name")
 				if [ -n "$IFNAME" ]; then
 					if [ -n "$MATCH_SET" ]; then
 						$NFT add rule inet ss_spec ss_spec_prerouting meta iifname "$IFNAME" meta l4proto udp $MATCH_SET udp dport 443 drop comment "\"$TAG\"" 2>/dev/null
@@ -818,8 +817,7 @@ ac_rule_iptables() {
 			fi
 		else
 			for name in $Interface; do
-				local IFNAME=$(uci -P /var/state get network."$name".ifname 2>/dev/null)
-				[ -z "$IFNAME" ] && IFNAME=$(uci -P /var/state get network."$name".device 2>/dev/null)
+				local IFNAME=$(get_real_ifname "$name")
 				if [ -n "$IFNAME" ]; then
 					if [ -n "$MATCH_SET" ]; then
 						$ipt -I PREROUTING 1 ${IFNAME:+-i $IFNAME} -p udp $EXT_ARGS $MATCH_SET --dport 443 -j DROP -m comment --comment "$TAG"
