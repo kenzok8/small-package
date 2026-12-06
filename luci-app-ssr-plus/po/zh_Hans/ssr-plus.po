@@ -412,7 +412,7 @@ msgstr "【中国大陆 IP 段】数据库"
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/status.lua:269
 msgid "China IPv6 Data"
-msgstr "【国内 IPv6】地址库"
+msgstr "【国内 IPv6 段】地址库"
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/advanced.lua:139
 msgid "China IPv6 list update URL"
@@ -627,7 +627,7 @@ msgstr ""
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/client-config.lua:619
 msgid "Custom HTTP Headers"
-msgstr ""
+msgstr "自定义 HTTP 头部"
 
 #: applications/luci-app-ssr-plus/luasrc/model/cbi/shadowsocksr/client-config.lua:712
 msgid "Custom Plugin Path"

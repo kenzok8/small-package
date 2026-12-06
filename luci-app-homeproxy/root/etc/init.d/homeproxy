@@ -557,7 +557,7 @@ service_started() {
 	   [ "${firewall_changed:-0}" -eq 1 ] || [ "${dns_changed:-0}" -eq 1 ]; then
 		[ "${firewall_changed:-0}" -ne 1 ] || integrations=" Firewall reloaded."
 		[ "${dns_changed:-0}" -ne 1 ] || integrations="$integrations dnsmasq restarted."
-		log "Applied HomeProxy configuration (sing-box $("$PROG" version -n)). $(describe_instance_result Client "$old_c" "$new_c") $(describe_instance_result Server "$old_s" "$new_s")$integrations"
+		log "Applied configuration (sing-box $("$PROG" version -n)). $(describe_instance_result Client "$old_c" "$new_c") $(describe_instance_result Server "$old_s" "$new_s")$integrations"
 	fi
 	finish_apply
 }
