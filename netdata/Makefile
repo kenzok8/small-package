@@ -85,8 +85,7 @@ define Package/netdata/config
 endef
 
 TARGET_LDFLAGS += -L$(STAGING_DIR)/usr/lib
-TARGET_CFLAGS += $(FPIC)
-TARGET_CXXFLAGS += $(FPIC) -fvisibility-inlines-hidden
+TARGET_CXXFLAGS += -fvisibility-inlines-hidden
 
 CMAKE_OPTIONS += \
 	-DCMAKE_INSTALL_PREFIX="/" \
@@ -101,6 +100,7 @@ CMAKE_OPTIONS += \
 	-DENABLE_ALARM_NOTIFY_GO=Off \
 	-DENABLE_CGROUPS_LOOKUP_SERVER=Off \
 	-DENABLE_DASHBOARD=$(if $(CONFIG_NETDATA_HEADLESS),Off,On) \
+	$(if $(CONFIG_NETDATA_HEADLESS),,-DDASHBOARD_URL="file://$(DL_DIR)/netdata-dashboard-agent.tar.gz") \
 	-DENABLE_DBENGINE=$(if $(CONFIG_NETDATA_DBENGINE),On,Off) \
 	-DENABLE_EXPORTER_PROMETHEUS_REMOTE_WRITE=Off \
 	-DENABLE_EXPORTER_MONGODB=Off \
@@ -139,22 +139,6 @@ CMAKE_OPTIONS += \
 define Package/netdata/conffiles
 /etc/config/netdata
 /etc/netdata/
-endef
-
-ifndef CONFIG_NETDATA_HEADLESS
-define Download/netdata-dashboard
-  URL:=https://app.netdata.cloud
-  URL_FILE:=agent.tar.gz
-  FILE:=netdata-dashboard-agent.tar.gz
-  HASH:=skip
-endef
-endif
-
-define Build/Prepare
-	$(call Build/Prepare/Default)
-ifndef CONFIG_NETDATA_HEADLESS
-	$(CP) $(DL_DIR)/netdata-dashboard-agent.tar.gz $(PKG_BUILD_DIR)/dashboard.tar.gz
-endif
 endef
 
 define Package/netdata/install
@@ -304,6 +288,13 @@ endif
 endef
 
 ifndef CONFIG_NETDATA_HEADLESS
+define Download/netdata-dashboard
+  URL:=https://app.netdata.cloud
+  URL_FILE:=agent.tar.gz
+  FILE:=netdata-dashboard-agent.tar.gz
+  HASH:=skip
+endef
 $(eval $(call Download,netdata-dashboard))
 endif
+
 $(eval $(call BuildPackage,netdata))

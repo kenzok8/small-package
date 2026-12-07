@@ -23,7 +23,7 @@ decoder for proxy subscriptions.
  var commandAPIGroupList = &cobra.Command{
  	Use:   "list",
  	Short: "List outbound groups",
-@@ -14,6 +19,7 @@
+@@ -14,6 +19,7 @@ var commandAPIGroupList = &cobra.Command
  }
  
  func init() {
@@ -31,7 +31,7 @@ decoder for proxy subscriptions.
  	commandAPIGroup.AddCommand(commandAPIGroupList)
  }
  
-@@ -27,6 +33,9 @@
+@@ -27,6 +33,9 @@ func runAPIGroupList() error {
  	if err != nil {
  		return err
  	}

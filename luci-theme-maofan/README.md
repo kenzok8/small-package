@@ -178,3 +178,25 @@ config main 'main'
 
 - 本项目代码采用 [Apache-2.0](LICENSE) 许可证开源。
 - 保留了 OpenWrt 官方 `luci-theme-bootstrap` 底层兼容样式与署名（来源 `openwrt/luci` `openwrt-24.10` 分支），详情见 [NOTICE](NOTICE)。
+
+---
+
+## 贡献者
+
+感谢每一位为 MaoFan 主题提交 PR、实机测试与反馈建议的朋友！
+
+<a href="https://github.com/huladabang/luci-theme-maofan/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=huladabang/luci-theme-maofan" alt="Contributors" />
+</a>
+
+---
+
+## Star History
+
+<a href="https://www.star-history.com/#huladabang/luci-theme-maofan&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=huladabang/luci-theme-maofan&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=huladabang/luci-theme-maofan&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=huladabang/luci-theme-maofan&type=Date" />
+  </picture>
+</a>

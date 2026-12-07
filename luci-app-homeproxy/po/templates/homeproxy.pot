@@ -1,12 +1,12 @@
 msgid ""
 msgstr "Content-Type: text/plain; charset=UTF-8"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:355
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:396
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:412
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:443
 msgid "%s Log"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:266
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:291
 msgid "%s contains an invalid domain."
 msgstr ""
 
@@ -30,11 +30,11 @@ msgstr ""
 msgid "<strong>Save your configuration before uploading files!</strong>"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:562
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:541
 msgid "A random available port is assigned on first installation."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:570
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:549
 msgid "API secret"
 msgstr ""
 
@@ -46,15 +46,15 @@ msgstr ""
 msgid "Accept any if empty."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:924
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:906
 msgid "Accept routes"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:925
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:907
 msgid "Accept subnet routes advertised by other Tailscale nodes."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:591
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:570
 msgid "Access Control"
 msgstr ""
 
@@ -66,7 +66,7 @@ msgstr ""
 msgid "Access key secret"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:455
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:480
 msgid "AdGuard Public DNS (DoH)"
 msgstr ""
 
@@ -78,7 +78,7 @@ msgstr ""
 msgid "Add a server"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:739
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:718
 msgid "Add diversion group"
 msgstr ""
 
@@ -86,17 +86,17 @@ msgstr ""
 msgid "Address"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:968
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:950
 msgid "Advertise as exit node"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:969
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:951
 msgid ""
 "Advertise this router as an exit node. Approval is still required on the "
 "coordination server."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:954
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:936
 msgid "Advertised routes"
 msgstr ""
 
@@ -104,15 +104,15 @@ msgstr ""
 msgid "AliDNS"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:492
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:494
 msgid "AliDNS Public DNS (DoH)"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:531
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:510
 msgid "All ports"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:947
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:929
 msgid "Allow LAN access with exit node"
 msgstr ""
 
@@ -139,7 +139,7 @@ msgstr ""
 msgid "Allowed payload size is in the request."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:218
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:219
 msgid "Already at the latest version."
 msgstr ""
 
@@ -161,8 +161,8 @@ msgstr ""
 msgid "An error occurred during updating subscriptions: %s."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:940
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:976
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:922
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:958
 msgid "An exit node cannot be used and advertised at the same time."
 msgstr ""
 
@@ -204,7 +204,7 @@ msgstr ""
 msgid "Authenticated length"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:877
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:859
 msgid "Authentication key"
 msgstr ""
 
@@ -247,12 +247,12 @@ msgstr ""
 msgid "Bilibili"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:606
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:585
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/server.js:872
 msgid "Bind interface"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:607
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:586
 msgid ""
 "Bind outbound traffic to specific interface. Leave empty to auto detect."
 msgstr ""
@@ -265,7 +265,7 @@ msgstr ""
 msgid "Both"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:522
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:501
 msgid "Bypass mainland China"
 msgstr ""
 
@@ -286,7 +286,7 @@ msgstr ""
 msgid "Certificate path"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:487
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:489
 msgid "China DNS server"
 msgstr ""
 
@@ -303,16 +303,12 @@ msgstr ""
 msgid "Cipher suites"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:457
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:482
 msgid "Cisco Public DNS (DoH)"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:404
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:451
 msgid "Clean log"
-msgstr ""
-
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:338
-msgid "Close"
 msgstr ""
 
 #: luci-app-homeproxy/root/usr/share/luci/menu.d/luci-app-homeproxy.json:14
@@ -323,22 +319,27 @@ msgstr ""
 msgid "Client version"
 msgstr ""
 
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:348
+msgid "Close"
+msgstr ""
+
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/server.js:639
 msgid "Cloudflare"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:452
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:477
 msgid "Cloudflare Public DNS (DoH)"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:382
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:887
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:407
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:869
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/server.js:118
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:361
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:322
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:418
 msgid "Collecting data..."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:532
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:511
 msgid "Common ports only (bypass P2P traffic)"
 msgstr ""
 
@@ -359,11 +360,11 @@ msgstr ""
 msgid "Connectivity"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:899
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:881
 msgid "Control server"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:900
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:882
 msgid ""
 "Coordination server URL. Leave empty to use the official Tailscale service."
 msgstr ""
@@ -380,7 +381,7 @@ msgstr ""
 msgid "DNS provider"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:449
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:474
 msgid "DNS server"
 msgstr ""
 
@@ -394,16 +395,16 @@ msgstr ""
 msgid "DNS-01 challenge"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:456
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:481
 msgid "DNS.SB Public DNS (DoH)"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:419
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:444
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:166
 msgid "Dashboard"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:317
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:374
 msgid "Debug"
 msgstr ""
 
@@ -424,7 +425,7 @@ msgstr ""
 msgid "Default server name"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:918
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:900
 msgid ""
 "Device name shown in the Tailscale network. The system hostname is used when "
 "empty."
@@ -434,12 +435,12 @@ msgstr ""
 msgid "Direct"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:251
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:722
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:276
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:701
 msgid "Direct List"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:422
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:447
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:1005
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:1018
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:1615
@@ -479,23 +480,23 @@ msgid ""
 "(IPv4) / 1232 (IPv6) bytes in size."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:695
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:674
 msgid "Diversion Control"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:733
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:712
 msgid "Diversion List"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:274
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:299
 msgid "Domain %s in %s conflicts with %s in %s."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:830
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:812
 msgid "Domain List"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:340
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:365
 msgid "Domain lists were saved, but temporary backup cleanup failed."
 msgstr ""
 
@@ -508,11 +509,11 @@ msgstr ""
 msgid "Domains"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:724
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:703
 msgid "Domains in this list always use direct routing."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:729
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:708
 msgid "Domains in this list always use the main node."
 msgstr ""
 
@@ -593,7 +594,7 @@ msgstr ""
 msgid "Email"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:774
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:756
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/server.js:135
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/server.js:153
 msgid "Enable"
@@ -630,7 +631,7 @@ msgstr ""
 msgid "Enable TCP Brutal congestion control algorithm."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:872
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:854
 msgid "Enable Tailscale"
 msgstr ""
 
@@ -639,7 +640,7 @@ msgstr ""
 msgid "Enable UDP fragmentation."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:555
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:534
 msgid "Enable dashboard"
 msgstr ""
 
@@ -657,7 +658,7 @@ msgid ""
 "Enable the SUoT protocol, requires server support. Conflict with multiplex."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:873
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:855
 msgid ""
 "Enable the sing-box Tailscale endpoint. A main node must also be enabled."
 msgstr ""
@@ -668,22 +669,22 @@ msgstr ""
 msgid "Encrypt method"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:831
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:813
 msgid ""
 "Entries containing a dot use domain suffix matching; other entries use "
 "keyword matching."
 msgstr ""
 
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:516
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:320
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:377
 msgid "Error"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:931
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:913
 msgid "Exit node"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:932
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:914
 msgid ""
 "Exit node name or IP address. Public domains can use Tailscale diversion "
 "only when an exit node is available."
@@ -700,17 +701,14 @@ msgstr ""
 #: luci-app-homeproxy/htdocs/luci-static/resources/homeproxy.js:450
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:51
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:53
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:466
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:477
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:481
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:500
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:511
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:515
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:539
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:911
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:913
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:173
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:175
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:186
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:518
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:893
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:895
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:926
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:944
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:962
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:933
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:1037
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:1050
@@ -746,8 +744,8 @@ msgstr ""
 msgid "Failed to generate %s, error: %s."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:338
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:858
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:363
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:840
 msgid "Failed to save domain lists."
 msgstr ""
 
@@ -755,7 +753,7 @@ msgstr ""
 msgid "Failed to upload %s, error: %s."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:321
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:378
 msgid "Fatal"
 msgstr ""
 
@@ -795,33 +793,33 @@ msgstr ""
 msgid "GitHub"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:523
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:502
 msgid "Global"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:622
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:682
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:601
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:661
 msgid "Global Direct IPv4 addresses"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:686
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:665
 msgid "Global Direct IPv6 addresses"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:631
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:610
 msgid "Global Direct MAC addresses"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:656
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:670
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:635
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:649
 msgid "Global Proxy IPv4 addresses"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:676
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:655
 msgid "Global Proxy IPv6 addresses"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:661
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:640
 msgid "Global Proxy MAC addresses"
 msgstr ""
 
@@ -837,7 +835,7 @@ msgstr ""
 msgid "Google"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:453
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:478
 msgid "Google Public DNS (DoH)"
 msgstr ""
 
@@ -878,8 +876,8 @@ msgstr ""
 
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:146
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:148
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:200
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:435
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:225
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:488
 #: luci-app-homeproxy/root/usr/share/luci/menu.d/luci-app-homeproxy.json:3
 msgid "HomeProxy"
 msgstr ""
@@ -915,7 +913,7 @@ msgstr ""
 msgid "Host key algorithms"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:917
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:899
 msgid "Hostname"
 msgstr ""
 
@@ -935,17 +933,17 @@ msgstr ""
 msgid "Hysteria2"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:623
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:683
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:602
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:662
 msgid "IPv4 addresses in this option are forced to use global direct routing."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:657
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:671
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:636
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:650
 msgid "IPv4 addresses in this option are forced to use global proxy routing."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:641
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:620
 msgid ""
 "IPv4 addresses in this option automatically use rule-based proxy routing."
 msgstr ""
@@ -954,11 +952,11 @@ msgstr ""
 msgid "IPv4 only"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:687
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:666
 msgid "IPv6 addresses in this option are forced to use global direct routing."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:677
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:656
 msgid "IPv6 addresses in this option are forced to use global proxy routing."
 msgstr ""
 
@@ -966,7 +964,7 @@ msgstr ""
 msgid "IPv6 only"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:549
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:528
 msgid "IPv6 support"
 msgstr ""
 
@@ -1035,21 +1033,21 @@ msgid ""
 "seconds."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:318
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:375
 msgid "Info"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:599
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:578
 msgid "Interface Control"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:441
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:822
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:466
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:804
 msgid "Interrupt existing connections"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:442
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:823
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:467
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:805
 msgid "Interrupt existing connections when the selected outbound has changed."
 msgstr ""
 
@@ -1078,7 +1076,7 @@ msgstr ""
 msgid "Invalid TLS certificate SHA-256 fingerprint."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:400
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:425
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:510
 msgid "Invalid node"
 msgstr ""
@@ -1091,7 +1089,7 @@ msgstr ""
 msgid "JD"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:948
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:930
 msgid "Keep locally accessible subnets outside the selected exit node."
 msgstr ""
 
@@ -1099,11 +1097,11 @@ msgstr ""
 msgid "Key path"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:613
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:592
 msgid "LAN IP Policy"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:955
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:937
 msgid ""
 "LAN subnets advertised as reachable through this router. Routes must also be "
 "approved by the coordination server."
@@ -1130,7 +1128,7 @@ msgstr ""
 msgid "Let's Encrypt"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:615
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:594
 msgid "List mode"
 msgstr ""
 
@@ -1139,8 +1137,8 @@ msgid ""
 "List of IP (v4 or v6) addresses prefixes to be assigned to the interface."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:433
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:807
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:458
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:789
 msgid "List of nodes to test."
 msgstr ""
 
@@ -1153,12 +1151,12 @@ msgstr ""
 msgid "Listen address"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:601
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:580
 msgid "Listen interfaces"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:561
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:980
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:540
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:962
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/server.js:185
 msgid "Listen port"
 msgstr ""
@@ -1167,7 +1165,7 @@ msgstr ""
 msgid "Local address"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:385
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:309
 msgid "Log file does not exist."
 msgstr ""
 
@@ -1175,23 +1173,23 @@ msgstr ""
 msgid "Log in to Tailscale"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:382
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:307
 msgid "Log is empty."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:884
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:866
 msgid "Login status"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:632
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:611
 msgid "MAC addresses in this option are forced to use global direct routing."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:662
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:641
 msgid "MAC addresses in this option are forced to use global proxy routing."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:649
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:628
 msgid ""
 "MAC addresses in this option automatically use rule-based proxy routing."
 msgstr ""
@@ -1200,7 +1198,7 @@ msgstr ""
 msgid "MTU"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:421
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:446
 msgid "Main node"
 msgstr ""
 
@@ -1319,8 +1317,8 @@ msgstr ""
 msgid "NOTE: Save current settings before updating subscriptions."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:780
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:191
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:762
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:194
 msgid "Name"
 msgstr ""
 
@@ -1365,7 +1363,7 @@ msgstr ""
 msgid "No valid share link found."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:788
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:770
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:744
 msgid "Node"
 msgstr ""
@@ -1375,7 +1373,7 @@ msgid "Node Settings"
 msgstr ""
 
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:313
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:447
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:457
 msgid "Node information"
 msgstr ""
 
@@ -1408,21 +1406,21 @@ msgstr ""
 msgid "Obfuscate type"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:616
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:595
 msgid ""
 "Only devices in the lists below are processed. All other devices use direct "
 "routing."
-msgstr ""
-
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:602
-msgid "Only process traffic from specific interfaces. Leave empty for all."
 msgstr ""
 
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:190
 msgid "Only https:// supports a DNS URL path or query."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:578
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:581
+msgid "Only process traffic from specific interfaces. Leave empty for all."
+msgstr ""
+
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:557
 msgid "Open dashboard"
 msgstr ""
 
@@ -1438,7 +1436,7 @@ msgstr ""
 msgid "Padding scheme"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:322
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:379
 msgid "Panic"
 msgstr ""
 
@@ -1479,7 +1477,7 @@ msgstr ""
 msgid "Port"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:541
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:520
 msgid "Port %s already exists!"
 msgstr ""
 
@@ -1527,8 +1525,8 @@ msgid ""
 "default in v2ray and cannot be disabled)."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:253
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:727
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:278
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:706
 msgid "Proxy List"
 msgstr ""
 
@@ -1557,7 +1555,7 @@ msgstr ""
 msgid "QUIC stream receive window"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:454
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:479
 msgid "Quad9 Public DNS (DoH)"
 msgstr ""
 
@@ -1601,11 +1599,11 @@ msgstr ""
 msgid "Random version will be used if empty."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:333
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:343
 msgid "Refresh"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:409
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:462
 msgid "Refresh every %s seconds."
 msgstr ""
 
@@ -1625,19 +1623,19 @@ msgstr ""
 msgid "Reserved field bytes"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:290
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:298
 msgid "Resource Management"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:206
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:210
 msgid "Resource update timed out. Failed resources were left unchanged."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:203
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:208
 msgid "Resource update was interrupted. You can try again."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:200
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:206
 msgid ""
 "Resources were updated, but HomeProxy failed to reload. Check the log for "
 "details."
@@ -1651,27 +1649,27 @@ msgstr ""
 msgid "Reuse listener address."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:418
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:443
 msgid "Routing Settings"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:521
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:500
 msgid "Routing mode"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:527
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:506
 msgid "Routing ports"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:640
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:619
 msgid "Rule Proxy IPv4 addresses"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:648
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:627
 msgid "Rule Proxy MAC addresses"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:212
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:215
 msgid "Rule sets updated. HomeProxy was not restarted."
 msgstr ""
 
@@ -1721,7 +1719,7 @@ msgstr ""
 msgid "Save subscriptions settings"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:819
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:801
 msgid "Select at least one available URLTest node."
 msgstr ""
 
@@ -1761,7 +1759,7 @@ msgstr ""
 msgid "Some resources failed to update. Check the log for details."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:193
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:196
 msgid "Source"
 msgstr ""
 
@@ -1791,7 +1789,7 @@ msgid ""
 "will be closed."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:528
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:507
 msgid ""
 "Specify target ports to be proxied. Multiple ports must be separated by "
 "commas."
@@ -1823,7 +1821,7 @@ msgstr ""
 msgid "Successfully imported %s nodes of total %s."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:212
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:215
 msgid "Successfully updated."
 msgstr ""
 
@@ -1834,7 +1832,7 @@ msgid ""
 "online configuration delivery standard."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:450
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:475
 msgid ""
 "Support UDP, TCP, DoH, DoQ, DoT. TCP protocol will be used if not specified."
 msgstr ""
@@ -1882,7 +1880,7 @@ msgstr ""
 msgid "TUIC"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:865
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:847
 msgid "Tailscale"
 msgstr ""
 
@@ -1897,7 +1895,7 @@ msgid ""
 "Tell the client to use the BBR flow control algorithm instead of Hysteria CC."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:491
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:493
 msgid "Tencent Public DNS (DoH)"
 msgstr ""
 
@@ -1954,7 +1952,7 @@ msgid ""
 "forward 443 to this port for challenge to succeed."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:488
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:490
 msgid ""
 "The dns server for resolving China domains. Support UDP, TCP, DoH, DoQ, DoT."
 msgstr ""
@@ -1992,7 +1990,7 @@ msgstr ""
 msgid "The minimum TLS version that is acceptable."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:201
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:226
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/server.js:113
 msgid ""
 "The modern ImmortalWRT proxy platform for ARM64/AMD64. Powered by Sing-Box/"
@@ -2046,7 +2044,7 @@ msgid ""
 "QUIC stream based UDP relay mode that TUIC does not provide."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:490
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:492
 msgid "ThreatBook Public DNS (DoH)"
 msgstr ""
 
@@ -2064,7 +2062,7 @@ msgid ""
 "code>."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:316
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:373
 msgid "Trace"
 msgstr ""
 
@@ -2108,7 +2106,7 @@ msgstr ""
 msgid "UDP packet relay mode."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:981
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:963
 msgid ""
 "UDP port for WireGuard and peer-to-peer traffic. A port is selected "
 "automatically when empty."
@@ -2122,20 +2120,20 @@ msgstr ""
 msgid "URL"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:376
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:423
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:790
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:801
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:401
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:448
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:772
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:783
 msgid "URLTest"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:432
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:806
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:457
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:788
 msgid "URLTest nodes"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:376
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:402
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:401
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:427
 msgid "URLTest: %s"
 msgstr ""
 
@@ -2144,14 +2142,14 @@ msgstr ""
 msgid "UUID"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:276
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:283
 msgid ""
 "Unable to start or query the resource update. Check its status before "
 "retrying."
 msgstr ""
 
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:1787
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:387
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:309
 msgid "Unknown error: %s."
 msgstr ""
 
@@ -2167,15 +2165,15 @@ msgstr ""
 msgid "Update %s subscriptions"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:281
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:289
 msgid "Update all"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:215
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:217
 msgid "Update already in progress."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:225
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:223
 msgid "Update failed."
 msgstr ""
 
@@ -2187,7 +2185,7 @@ msgstr ""
 msgid "Update resources and subscriptions via proxy."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:259
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:261
 msgid "Update status is temporarily unavailable. Retrying..."
 msgstr ""
 
@@ -2195,11 +2193,12 @@ msgstr ""
 msgid "Update via proxy"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:237
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:232
 msgid "Updating %s..."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:237
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:232
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:276
 msgid "Updating resources..."
 msgstr ""
 
@@ -2233,7 +2232,7 @@ msgstr ""
 msgid "Upload..."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:964
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:946
 msgid "Use \"Advertise as exit node\" instead of a default route."
 msgstr ""
 
@@ -2241,7 +2240,15 @@ msgstr ""
 msgid "Use ACME TLS certificate issuer."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:878
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:188
+msgid "Use a port from 1 to 65535."
+msgstr ""
+
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:179
+msgid "Use udp://, tcp://, https://, tls://, or quic://."
+msgstr ""
+
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:860
 msgid ""
 "Used only when creating the node. Leave empty to sign in using the login "
 "button below."
@@ -2252,14 +2259,6 @@ msgstr ""
 msgid ""
 "Used to verify the hostname on the returned certificates unless insecure is "
 "given."
-msgstr ""
-
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:188
-msgid "Use a port from 1 to 65535."
-msgstr ""
-
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:179
-msgid "Use udp://, tcp://, https://, tls://, or quic://."
 msgstr ""
 
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:1891
@@ -2281,16 +2280,16 @@ msgstr ""
 msgid "VMess"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:192
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:195
 msgid "Version"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:451
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:489
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:476
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:491
 msgid "WAN DNS (read from interface)"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:668
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:647
 msgid "WAN IP Policy"
 msgstr ""
 
@@ -2300,7 +2299,7 @@ msgid ""
 "not appear."
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:319
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:376
 msgid "Warn"
 msgstr ""
 
@@ -2350,8 +2349,8 @@ msgstr ""
 msgid "ZeroSSL"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:793
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:802
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:775
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:784
 msgid "[Tailscale] Tailscale"
 msgstr ""
 
@@ -2380,8 +2379,7 @@ msgstr ""
 
 #: luci-app-homeproxy/htdocs/luci-static/resources/homeproxy.js:425
 #: luci-app-homeproxy/htdocs/luci-static/resources/homeproxy.js:448
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:466
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:500
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:173
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:933
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:1037
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:1050
@@ -2397,15 +2395,15 @@ msgstr ""
 msgid "packet addr (v2ray-core v5+)"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:438
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:491
 msgid "sing-box Client"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:441
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:494
 msgid "sing-box Server"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:577
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:556
 msgid "sing-box dashboard"
 msgstr ""
 
@@ -2443,15 +2441,13 @@ msgstr ""
 msgid "v3"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:477
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:481
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:511
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:515
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:175
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:186
 msgid "valid DNS server address"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:911
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:913
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:893
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:895
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:1868
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:1871
 msgid "valid URL"
@@ -2470,11 +2466,11 @@ msgstr ""
 msgid "valid hostname"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:944
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:926
 msgid "valid hostname or IP address"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:962
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:944
 msgid "valid network in CIDR notation"
 msgstr ""
 
@@ -2482,6 +2478,6 @@ msgstr ""
 msgid "valid port range (port1:port2)"
 msgstr ""
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:539
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:518
 msgid "valid port value"
 msgstr ""

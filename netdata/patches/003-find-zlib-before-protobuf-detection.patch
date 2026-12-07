@@ -1,0 +1,10 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -232,6 +232,7 @@ if(ENABLE_LIBBACKTRACE)
+ 
+ netdata_bundle_sqlite3()
+ 
++find_package(ZLIB REQUIRED)
+ netdata_detect_protobuf()
+ 
+ if(OS_LINUX)

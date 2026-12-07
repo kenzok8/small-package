@@ -9,12 +9,12 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:355
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:396
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:412
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:443
 msgid "%s Log"
 msgstr "%s 日志"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:266
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:291
 msgid "%s contains an invalid domain."
 msgstr "%s 包含无效域名。"
 
@@ -38,11 +38,11 @@ msgstr "/etc/homeproxy/certs/...，/etc/acme/...，/etc/ssl/..."
 msgid "<strong>Save your configuration before uploading files!</strong>"
 msgstr "<strong>上传文件前请先保存配置！</strong>"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:562
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:541
 msgid "A random available port is assigned on first installation."
 msgstr "首次安装时会随机分配一个可用端口。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:570
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:549
 msgid "API secret"
 msgstr "API 密钥"
 
@@ -54,15 +54,15 @@ msgstr "API 令牌"
 msgid "Accept any if empty."
 msgstr "留空则不校验。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:924
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:906
 msgid "Accept routes"
 msgstr "接受路由"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:925
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:907
 msgid "Accept subnet routes advertised by other Tailscale nodes."
 msgstr "接受其他 Tailscale 节点通告的子网路由。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:591
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:570
 msgid "Access Control"
 msgstr "访问控制"
 
@@ -74,7 +74,7 @@ msgstr "访问密钥 ID"
 msgid "Access key secret"
 msgstr "访问密钥 Secret"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:455
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:480
 msgid "AdGuard Public DNS (DoH)"
 msgstr "AdGuard 公共DNS (DoH)"
 
@@ -86,7 +86,7 @@ msgstr "新增节点"
 msgid "Add a server"
 msgstr "新增服务器"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:739
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:718
 msgid "Add diversion group"
 msgstr "新增分流组"
 
@@ -94,17 +94,17 @@ msgstr "新增分流组"
 msgid "Address"
 msgstr "地址"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:968
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:950
 msgid "Advertise as exit node"
 msgstr "通告为出口节点"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:969
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:951
 msgid ""
 "Advertise this router as an exit node. Approval is still required on the "
 "coordination server."
 msgstr "将此路由器通告为出口节点，仍需在协调服务器上批准。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:954
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:936
 msgid "Advertised routes"
 msgstr "通告路由"
 
@@ -112,15 +112,15 @@ msgstr "通告路由"
 msgid "AliDNS"
 msgstr "AliDNS"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:492
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:494
 msgid "AliDNS Public DNS (DoH)"
 msgstr "阿里 公共DNS (DoH)"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:531
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:510
 msgid "All ports"
 msgstr "所有端口"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:947
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:929
 msgid "Allow LAN access with exit node"
 msgstr "使用出口节点时允许访问 LAN"
 
@@ -147,7 +147,7 @@ msgstr "从订阅添加节点时，默认允许不安全连接。"
 msgid "Allowed payload size is in the request."
 msgstr "请求中允许的载荷大小。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:218
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:219
 msgid "Already at the latest version."
 msgstr "已是最新版本。"
 
@@ -169,8 +169,8 @@ msgstr "备用 TLS 端口"
 msgid "An error occurred during updating subscriptions: %s."
 msgstr "更新订阅时发生错误：%s。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:940
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:976
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:922
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:958
 msgid "An exit node cannot be used and advertised at the same time."
 msgstr "不能同时使用和通告出口节点。"
 
@@ -212,7 +212,7 @@ msgstr "认证超时"
 msgid "Authenticated length"
 msgstr "认证长度"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:877
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:859
 msgid "Authentication key"
 msgstr "认证密钥"
 
@@ -255,12 +255,12 @@ msgstr "Base64"
 msgid "Bilibili"
 msgstr "哔哩哔哩"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:606
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:585
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/server.js:872
 msgid "Bind interface"
 msgstr "绑定接口"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:607
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:586
 msgid ""
 "Bind outbound traffic to specific interface. Leave empty to auto detect."
 msgstr "绑定出站流量至指定端口。留空自动检测。"
@@ -273,7 +273,7 @@ msgstr "黑名单模式"
 msgid "Both"
 msgstr "全部"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:522
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:501
 msgid "Bypass mainland China"
 msgstr "大陆白名单"
 
@@ -294,7 +294,7 @@ msgstr "取消"
 msgid "Certificate path"
 msgstr "证书路径"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:487
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:489
 msgid "China DNS server"
 msgstr "国内 DNS 服务器"
 
@@ -311,17 +311,13 @@ msgstr "国内 域名 规则集"
 msgid "Cipher suites"
 msgstr "密码套件"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:457
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:482
 msgid "Cisco Public DNS (DoH)"
 msgstr "Cisco 公共DNS (DoH)"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:404
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:451
 msgid "Clean log"
 msgstr "清空日志"
-
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:338
-msgid "Close"
-msgstr "关闭"
 
 #: luci-app-homeproxy/root/usr/share/luci/menu.d/luci-app-homeproxy.json:14
 msgid "Client Settings"
@@ -331,22 +327,27 @@ msgstr "客户端设置"
 msgid "Client version"
 msgstr "客户端版本"
 
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:348
+msgid "Close"
+msgstr "关闭"
+
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/server.js:639
 msgid "Cloudflare"
 msgstr "Cloudflare"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:452
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:477
 msgid "Cloudflare Public DNS (DoH)"
 msgstr "Cloudflare 公共DNS (DoH)"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:382
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:887
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:407
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:869
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/server.js:118
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:361
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:322
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:418
 msgid "Collecting data..."
 msgstr "正在收集数据中..."
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:532
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:511
 msgid "Common ports only (bypass P2P traffic)"
 msgstr "仅常用端口（绕过 P2P 流量）"
 
@@ -367,11 +368,11 @@ msgstr "连接状态"
 msgid "Connectivity"
 msgstr "通断"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:899
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:881
 msgid "Control server"
 msgstr "控制服务器"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:900
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:882
 msgid ""
 "Coordination server URL. Leave empty to use the official Tailscale service."
 msgstr "协调服务器 URL。留空使用 Tailscale 官方服务。"
@@ -388,7 +389,7 @@ msgstr "Cron表达式在线生成"
 msgid "DNS provider"
 msgstr "DNS 提供商"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:449
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:474
 msgid "DNS server"
 msgstr "国外 DNS 服务器"
 
@@ -402,16 +403,16 @@ msgstr "仅用于获取 ECH 记录的 DNS 服务器，支持 https:// 和 udp://
 msgid "DNS-01 challenge"
 msgstr "DNS-01 质询"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:456
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:481
 msgid "DNS.SB Public DNS (DoH)"
 msgstr "DNS.SB 公共DNS (DoH)"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:419
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:444
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:166
 msgid "Dashboard"
 msgstr "仪表盘"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:317
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:374
 msgid "Debug"
 msgstr "调试"
 
@@ -432,7 +433,7 @@ msgstr "默认包封装格式"
 msgid "Default server name"
 msgstr "默认服务器名称"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:918
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:900
 msgid ""
 "Device name shown in the Tailscale network. The system hostname is used when "
 "empty."
@@ -442,12 +443,12 @@ msgstr "Tailscale 网络中显示的设备名称。留空使用系统主机名�
 msgid "Direct"
 msgstr "直连"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:251
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:722
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:276
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:701
 msgid "Direct List"
 msgstr "直连列表"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:422
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:447
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:1005
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:1018
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:1615
@@ -489,23 +490,23 @@ msgstr ""
 "禁用路径 MTU 发现（RFC 8899）。数据包的大小最多为 1252（IPv4）/ 1232（IPv6）"
 "字节。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:695
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:674
 msgid "Diversion Control"
 msgstr "分流控制"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:733
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:712
 msgid "Diversion List"
 msgstr "分流列表"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:274
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:299
 msgid "Domain %s in %s conflicts with %s in %s."
 msgstr "域名 %s（%s）与 %s（%s）冲突。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:830
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:812
 msgid "Domain List"
 msgstr "域名列表"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:340
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:365
 msgid "Domain lists were saved, but temporary backup cleanup failed."
 msgstr "域名列表已保存，但临时备份文件清理失败。"
 
@@ -518,11 +519,11 @@ msgstr "用于查询 ECH 记录的域名，留空时使用 TLS 服务器名称�
 msgid "Domains"
 msgstr "域名"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:724
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:703
 msgid "Domains in this list always use direct routing."
 msgstr "此列表中的域名始终走直连。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:729
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:708
 msgid "Domains in this list always use the main node."
 msgstr "此列表中的域名始终走代理。"
 
@@ -610,7 +611,7 @@ msgstr "编辑节点"
 msgid "Email"
 msgstr "电子邮件"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:774
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:756
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/server.js:135
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/server.js:153
 msgid "Enable"
@@ -649,7 +650,7 @@ msgstr "启用 TCP Brutal"
 msgid "Enable TCP Brutal congestion control algorithm."
 msgstr "启用 TCP Brutal 拥塞控制算法。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:872
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:854
 msgid "Enable Tailscale"
 msgstr "启用 Tailscale"
 
@@ -658,7 +659,7 @@ msgstr "启用 Tailscale"
 msgid "Enable UDP fragmentation."
 msgstr "启用 UDP 分片。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:555
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:534
 msgid "Enable dashboard"
 msgstr "启用仪表盘"
 
@@ -676,7 +677,7 @@ msgid ""
 "Enable the SUoT protocol, requires server support. Conflict with multiplex."
 msgstr "启用 SUoT 协议，需要服务端支持。与多路复用冲突。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:873
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:855
 msgid ""
 "Enable the sing-box Tailscale endpoint. A main node must also be enabled."
 msgstr "启用 sing-box Tailscale 端点，同时必须启用主节点。"
@@ -687,22 +688,22 @@ msgstr "启用 sing-box Tailscale 端点，同时必须启用主节点。"
 msgid "Encrypt method"
 msgstr "加密方式"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:831
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:813
 msgid ""
 "Entries containing a dot use domain suffix matching; other entries use "
 "keyword matching."
 msgstr "包含点号的条目使用域名后缀匹配；其他条目使用关键词匹配。"
 
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:516
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:320
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:377
 msgid "Error"
 msgstr "错误"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:931
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:913
 msgid "Exit node"
 msgstr "出口节点"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:932
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:914
 msgid ""
 "Exit node name or IP address. Public domains can use Tailscale diversion "
 "only when an exit node is available."
@@ -720,17 +721,14 @@ msgstr ""
 #: luci-app-homeproxy/htdocs/luci-static/resources/homeproxy.js:450
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:51
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:53
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:466
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:477
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:481
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:500
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:511
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:515
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:539
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:911
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:913
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:173
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:175
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:186
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:518
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:893
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:895
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:926
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:944
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:962
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:933
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:1037
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:1050
@@ -766,8 +764,8 @@ msgstr "失败"
 msgid "Failed to generate %s, error: %s."
 msgstr "生成 %s 失败，错误：%s。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:338
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:858
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:363
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:840
 msgid "Failed to save domain lists."
 msgstr "保存域名列表失败。"
 
@@ -775,7 +773,7 @@ msgstr "保存域名列表失败。"
 msgid "Failed to upload %s, error: %s."
 msgstr "上传 %s 失败，错误：%s。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:321
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:378
 msgid "Fatal"
 msgstr "致命"
 
@@ -815,33 +813,33 @@ msgstr "生成"
 msgid "GitHub"
 msgstr "GitHub"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:523
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:502
 msgid "Global"
 msgstr "全局"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:622
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:682
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:601
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:661
 msgid "Global Direct IPv4 addresses"
 msgstr "全局直连 IPv4 地址"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:686
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:665
 msgid "Global Direct IPv6 addresses"
 msgstr "全局直连 IPv6 地址"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:631
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:610
 msgid "Global Direct MAC addresses"
 msgstr "全局直连 MAC 地址"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:656
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:670
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:635
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:649
 msgid "Global Proxy IPv4 addresses"
 msgstr "全局代理 IPv4 地址"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:676
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:655
 msgid "Global Proxy IPv6 addresses"
 msgstr "全局代理 IPv6 地址"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:661
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:640
 msgid "Global Proxy MAC addresses"
 msgstr "全局代理 MAC 地址"
 
@@ -857,7 +855,7 @@ msgstr "全局填充"
 msgid "Google"
 msgstr "Google"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:453
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:478
 msgid "Google Public DNS (DoH)"
 msgstr "Google 公共DNS (DoH)"
 
@@ -898,8 +896,8 @@ msgstr "心跳间隔"
 
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:146
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:148
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:200
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:435
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:225
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:488
 #: luci-app-homeproxy/root/usr/share/luci/menu.d/luci-app-homeproxy.json:3
 msgid "HomeProxy"
 msgstr "HomeProxy"
@@ -935,7 +933,7 @@ msgstr "主机密钥"
 msgid "Host key algorithms"
 msgstr "主机密钥算法"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:917
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:899
 msgid "Hostname"
 msgstr "主机名"
 
@@ -955,17 +953,17 @@ msgstr "Hysteria"
 msgid "Hysteria2"
 msgstr "Hysteria2"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:623
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:683
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:602
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:662
 msgid "IPv4 addresses in this option are forced to use global direct routing."
 msgstr "该选项中的 IPv4 地址将强制走全局直连。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:657
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:671
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:636
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:650
 msgid "IPv4 addresses in this option are forced to use global proxy routing."
 msgstr "该选项中的 IPv4 地址将强制走全局代理。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:641
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:620
 msgid ""
 "IPv4 addresses in this option automatically use rule-based proxy routing."
 msgstr "该选项中的 IPv4 地址将自动走规则代理。"
@@ -974,11 +972,11 @@ msgstr "该选项中的 IPv4 地址将自动走规则代理。"
 msgid "IPv4 only"
 msgstr "仅 IPv4"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:687
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:666
 msgid "IPv6 addresses in this option are forced to use global direct routing."
 msgstr "该选项中的 IPv6 地址将强制走全局直连。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:677
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:656
 msgid "IPv6 addresses in this option are forced to use global proxy routing."
 msgstr "该选项中的 IPv6 地址将强制走全局代理。"
 
@@ -986,7 +984,7 @@ msgstr "该选项中的 IPv6 地址将强制走全局代理。"
 msgid "IPv6 only"
 msgstr "仅 IPv6"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:549
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:528
 msgid "IPv6 support"
 msgstr "IPv6 支持"
 
@@ -1057,21 +1055,21 @@ msgid ""
 "seconds."
 msgstr "在检查中，关闭空闲时间超过此值的会话（单位：秒）。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:318
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:375
 msgid "Info"
 msgstr "信息"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:599
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:578
 msgid "Interface Control"
 msgstr "接口管控"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:441
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:822
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:466
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:804
 msgid "Interrupt existing connections"
 msgstr "中断现有连接"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:442
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:823
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:467
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:805
 msgid "Interrupt existing connections when the selected outbound has changed."
 msgstr "当选择的出站发生变化时中断现有连接。"
 
@@ -1100,7 +1098,7 @@ msgstr "ECH 配置无效。"
 msgid "Invalid TLS certificate SHA-256 fingerprint."
 msgstr "TLS 证书的 SHA-256 指纹无效。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:400
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:425
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:510
 msgid "Invalid node"
 msgstr "无效节点"
@@ -1113,7 +1111,7 @@ msgstr "无效响应"
 msgid "JD"
 msgstr "京东"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:948
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:930
 msgid "Keep locally accessible subnets outside the selected exit node."
 msgstr "保持本地可访问子网不经过所选出口节点。"
 
@@ -1121,11 +1119,11 @@ msgstr "保持本地可访问子网不经过所选出口节点。"
 msgid "Key path"
 msgstr "密钥路径"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:613
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:592
 msgid "LAN IP Policy"
 msgstr "LAN 口策略"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:955
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:937
 msgid ""
 "LAN subnets advertised as reachable through this router. Routes must also be "
 "approved by the coordination server."
@@ -1154,7 +1152,7 @@ msgstr ""
 msgid "Let's Encrypt"
 msgstr "Let's Encrypt"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:615
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:594
 msgid "List mode"
 msgstr "名单模式"
 
@@ -1163,8 +1161,8 @@ msgid ""
 "List of IP (v4 or v6) addresses prefixes to be assigned to the interface."
 msgstr "分配给接口的 IP（v4 或 v6）地址前缀列表。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:433
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:807
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:458
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:789
 msgid "List of nodes to test."
 msgstr "要测试的节点列表。"
 
@@ -1177,12 +1175,12 @@ msgstr "支持的应用层协议列表，按优先级排序。"
 msgid "Listen address"
 msgstr "监听地址"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:601
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:580
 msgid "Listen interfaces"
 msgstr "监听接口"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:561
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:980
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:540
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:962
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/server.js:185
 msgid "Listen port"
 msgstr "监听端口"
@@ -1191,7 +1189,7 @@ msgstr "监听端口"
 msgid "Local address"
 msgstr "本地地址"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:385
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:309
 msgid "Log file does not exist."
 msgstr "日志文件不存在。"
 
@@ -1199,23 +1197,23 @@ msgstr "日志文件不存在。"
 msgid "Log in to Tailscale"
 msgstr "登录 Tailscale"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:382
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:307
 msgid "Log is empty."
 msgstr "日志为空。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:884
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:866
 msgid "Login status"
 msgstr "登录状态"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:632
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:611
 msgid "MAC addresses in this option are forced to use global direct routing."
 msgstr "该选项中的 MAC 地址将强制走全局直连。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:662
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:641
 msgid "MAC addresses in this option are forced to use global proxy routing."
 msgstr "该选项中的 MAC 地址将强制走全局代理。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:649
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:628
 msgid ""
 "MAC addresses in this option automatically use rule-based proxy routing."
 msgstr "该选项中的 MAC 地址将自动走规则代理。"
@@ -1224,7 +1222,7 @@ msgstr "该选项中的 MAC 地址将自动走规则代理。"
 msgid "MTU"
 msgstr "MTU"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:421
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:446
 msgid "Main node"
 msgstr "主节点"
 
@@ -1347,8 +1345,8 @@ msgstr "未运行"
 msgid "NOTE: Save current settings before updating subscriptions."
 msgstr "注意：更新订阅前先保存当前配置。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:780
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:191
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:762
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:194
 msgid "Name"
 msgstr "名称"
 
@@ -1393,7 +1391,7 @@ msgstr "无订阅节点"
 msgid "No valid share link found."
 msgstr "找不到有效分享链接。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:788
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:770
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:744
 msgid "Node"
 msgstr "节点"
@@ -1403,7 +1401,7 @@ msgid "Node Settings"
 msgstr "节点设置"
 
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:313
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:447
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:457
 msgid "Node information"
 msgstr "节点信息"
 
@@ -1436,21 +1434,21 @@ msgstr "混淆密码"
 msgid "Obfuscate type"
 msgstr "混淆类型"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:616
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:595
 msgid ""
 "Only devices in the lists below are processed. All other devices use direct "
 "routing."
 msgstr "开启后仅名单内的设备生效，非名单内设备全部直连。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:602
-msgid "Only process traffic from specific interfaces. Leave empty for all."
-msgstr "只处理来自指定接口的流量。留空表示全部。"
-
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:190
 msgid "Only https:// supports a DNS URL path or query."
 msgstr "只有 https:// 支持 DNS URL 路径或查询参数。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:578
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:581
+msgid "Only process traffic from specific interfaces. Leave empty for all."
+msgstr "只处理来自指定接口的流量。留空表示全部。"
+
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:557
 msgid "Open dashboard"
 msgstr "打开仪表盘"
 
@@ -1466,7 +1464,7 @@ msgstr "数据包编码"
 msgid "Padding scheme"
 msgstr "填充方案"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:322
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:379
 msgid "Panic"
 msgstr "崩溃"
 
@@ -1507,7 +1505,7 @@ msgstr "插件参数"
 msgid "Port"
 msgstr "端口"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:541
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:520
 msgid "Port %s already exists!"
 msgstr "端口 %s 已存在！"
 
@@ -1555,8 +1553,8 @@ msgid ""
 "default in v2ray and cannot be disabled)."
 msgstr "协议参数。如启用会随机浪费流量（在 v2ray 中默认启用并且无法禁用）。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:253
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:727
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:278
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:706
 msgid "Proxy List"
 msgstr "代理列表"
 
@@ -1585,7 +1583,7 @@ msgstr "QUIC 最大双向并发流"
 msgid "QUIC stream receive window"
 msgstr "QUIC 流接收窗口"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:454
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:479
 msgid "Quad9 Public DNS (DoH)"
 msgstr "Quad9 公共DNS (DoH)"
 
@@ -1629,11 +1627,11 @@ msgstr "运行中"
 msgid "Random version will be used if empty."
 msgstr "如留空，则使用随机版本。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:333
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:343
 msgid "Refresh"
 msgstr "刷新"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:409
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:462
 msgid "Refresh every %s seconds."
 msgstr "每 %s 秒刷新。"
 
@@ -1653,19 +1651,19 @@ msgstr "移除所有订阅节点"
 msgid "Reserved field bytes"
 msgstr "保留字段字节"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:290
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:298
 msgid "Resource Management"
 msgstr "资源管理"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:206
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:210
 msgid "Resource update timed out. Failed resources were left unchanged."
 msgstr "资源更新超时，失败的资源保持不变。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:203
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:208
 msgid "Resource update was interrupted. You can try again."
 msgstr "资源更新已中断，可以重试。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:200
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:206
 msgid ""
 "Resources were updated, but HomeProxy failed to reload. Check the log for "
 "details."
@@ -1679,27 +1677,27 @@ msgstr "复用地址"
 msgid "Reuse listener address."
 msgstr "复用监听地址。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:418
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:443
 msgid "Routing Settings"
 msgstr "路由设置"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:521
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:500
 msgid "Routing mode"
 msgstr "路由模式"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:527
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:506
 msgid "Routing ports"
 msgstr "路由端口"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:640
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:619
 msgid "Rule Proxy IPv4 addresses"
 msgstr "规则代理 IPv4 地址"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:648
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:627
 msgid "Rule Proxy MAC addresses"
 msgstr "规则代理 MAC 地址"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:212
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:215
 msgid "Rule sets updated. HomeProxy was not restarted."
 msgstr "规则库已更新，HomeProxy 未重启。"
 
@@ -1749,7 +1747,7 @@ msgstr "保存当前设置"
 msgid "Save subscriptions settings"
 msgstr "保存订阅设置"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:819
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:801
 msgid "Select at least one available URLTest node."
 msgstr "请至少选择一个可用的 URLTest 节点。"
 
@@ -1789,7 +1787,7 @@ msgstr "Shadowsocks"
 msgid "Some resources failed to update. Check the log for details."
 msgstr "部分资源更新失败，请查看日志了解详情。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:193
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:196
 msgid "Source"
 msgstr "来源"
 
@@ -1826,7 +1824,7 @@ msgstr ""
 "指定发送 PING 帧后，在指定的超时时间（单位：秒）内必须接收到响应。<br/>如果在"
 "指定的超时时间内没有收到 PING 帧的响应，则连接将关闭。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:528
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:507
 msgid ""
 "Specify target ports to be proxied. Multiple ports must be separated by "
 "commas."
@@ -1858,7 +1856,7 @@ msgstr "成功"
 msgid "Successfully imported %s nodes of total %s."
 msgstr "成功导入 %s 个节点，共 %s 个。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:212
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:215
 msgid "Successfully updated."
 msgstr "更新成功。"
 
@@ -1871,7 +1869,7 @@ msgstr ""
 "支持 Hysteria、Shadowsocks、Trojan、v2rayN（VMess）和 XTLS（VLESS）在线配置交"
 "付标准。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:450
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:475
 msgid ""
 "Support UDP, TCP, DoH, DoQ, DoT. TCP protocol will be used if not specified."
 msgstr "支持 UDP、TCP、DoH、DoQ、DoT。如未指定则使用 TCP 协议。"
@@ -1919,7 +1917,7 @@ msgstr "不强制执行 TLS。如未配置 TLS，将使用纯 HTTP 1.1。"
 msgid "TUIC"
 msgstr "TUIC"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:865
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:847
 msgid "Tailscale"
 msgstr "Tailscale"
 
@@ -1934,7 +1932,7 @@ msgid ""
 "Tell the client to use the BBR flow control algorithm instead of Hysteria CC."
 msgstr "让客户端使用 BBR 流控算法。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:491
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:493
 msgid "Tencent Public DNS (DoH)"
 msgstr "腾讯 公共DNS (DoH)"
 
@@ -1994,7 +1992,7 @@ msgid ""
 msgstr ""
 "用于 ACME TLS-ALPN 质询的备用端口；系统必须将 443 转发到此端口以使质询成功。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:488
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:490
 msgid ""
 "The dns server for resolving China domains. Support UDP, TCP, DoH, DoQ, DoT."
 msgstr "用于解析国内域名的 DNS 服务器。支持 UDP、TCP、DoH、DoQ、DoT。"
@@ -2032,7 +2030,7 @@ msgstr "服务器和客户端之间的最大时间差。"
 msgid "The minimum TLS version that is acceptable."
 msgstr "可接受的最低 TLS 版本。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:201
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:226
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/server.js:113
 msgid ""
 "The modern ImmortalWRT proxy platform for ARM64/AMD64. Powered by Sing-Box/"
@@ -2093,7 +2091,7 @@ msgstr ""
 "这是 TUIC 的 UDP over TCP 协议端口，旨在提供 TUIC 原本不支持的基于 QUIC 流的 "
 "UDP 中继模式。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:490
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:492
 msgid "ThreatBook Public DNS (DoH)"
 msgstr "微步 公共DNS (DoH)"
 
@@ -2112,7 +2110,7 @@ msgid ""
 msgstr ""
 "要与 Xray-core 兼容，请将其设置为 <code>Sec-WebSocket-Protocol</code>。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:316
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:373
 msgid "Trace"
 msgstr "跟踪"
 
@@ -2156,7 +2154,7 @@ msgstr "UDP over stream"
 msgid "UDP packet relay mode."
 msgstr "UDP 包中继模式。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:981
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:963
 msgid ""
 "UDP port for WireGuard and peer-to-peer traffic. A port is selected "
 "automatically when empty."
@@ -2170,20 +2168,20 @@ msgstr "UDP 中继模式"
 msgid "URL"
 msgstr "网址"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:376
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:423
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:790
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:801
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:401
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:448
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:772
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:783
 msgid "URLTest"
 msgstr "URLTest"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:432
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:806
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:457
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:788
 msgid "URLTest nodes"
 msgstr "URLTest 节点"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:376
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:402
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:401
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:427
 msgid "URLTest: %s"
 msgstr "URLTest: %s"
 
@@ -2192,14 +2190,14 @@ msgstr "URLTest: %s"
 msgid "UUID"
 msgstr "UUID"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:276
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:283
 msgid ""
 "Unable to start or query the resource update. Check its status before "
 "retrying."
 msgstr "无法启动资源更新或查询状态，请先检查任务状态再重试。"
 
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:1787
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:387
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:309
 msgid "Unknown error: %s."
 msgstr "未知错误：%s。"
 
@@ -2215,15 +2213,15 @@ msgstr "不支持的传输方式：%s。"
 msgid "Update %s subscriptions"
 msgstr "更新 %s 个订阅"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:281
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:289
 msgid "Update all"
 msgstr "全部更新"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:215
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:217
 msgid "Update already in progress."
 msgstr "正在更新中。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:225
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:223
 msgid "Update failed."
 msgstr "更新失败。"
 
@@ -2235,7 +2233,7 @@ msgstr "从订阅更新节点"
 msgid "Update resources and subscriptions via proxy."
 msgstr "通过代理更新资源和订阅。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:259
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:261
 msgid "Update status is temporarily unavailable. Retrying..."
 msgstr "暂时无法查询更新状态，正在重试…"
 
@@ -2243,11 +2241,12 @@ msgstr "暂时无法查询更新状态，正在重试…"
 msgid "Update via proxy"
 msgstr "使用代理更新"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:237
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:232
 msgid "Updating %s..."
 msgstr "正在更新%s…"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:237
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:232
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:276
 msgid "Updating resources..."
 msgstr "正在更新资源…"
 
@@ -2281,7 +2280,7 @@ msgstr "上传密钥"
 msgid "Upload..."
 msgstr "上传..."
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:964
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:946
 msgid "Use \"Advertise as exit node\" instead of a default route."
 msgstr "请使用“通告为出口节点”，不要填写默认路由。"
 
@@ -2289,7 +2288,15 @@ msgstr "请使用“通告为出口节点”，不要填写默认路由。"
 msgid "Use ACME TLS certificate issuer."
 msgstr "使用 ACME TLS 证书颁发机构。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:878
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:188
+msgid "Use a port from 1 to 65535."
+msgstr "端口必须在 1 到 65535 之间。"
+
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:179
+msgid "Use udp://, tcp://, https://, tls://, or quic://."
+msgstr "请使用 udp://、tcp://、https://、tls:// 或 quic://。"
+
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:860
 msgid ""
 "Used only when creating the node. Leave empty to sign in using the login "
 "button below."
@@ -2301,14 +2308,6 @@ msgid ""
 "Used to verify the hostname on the returned certificates unless insecure is "
 "given."
 msgstr "用于验证返回证书上的主机名。如允许不安全连接，此配置无效。"
-
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:188
-msgid "Use a port from 1 to 65535."
-msgstr "端口必须在 1 到 65535 之间。"
-
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:179
-msgid "Use udp://, tcp://, https://, tls://, or quic://."
-msgstr "请使用 udp://、tcp://、https://、tls:// 或 quic://。"
 
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:1891
 msgid "User-Agent"
@@ -2329,16 +2328,16 @@ msgstr "VLESS"
 msgid "VMess"
 msgstr "VMess"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:192
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:195
 msgid "Version"
 msgstr "版本"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:451
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:489
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:476
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:491
 msgid "WAN DNS (read from interface)"
 msgstr "WAN DNS（从接口获取）"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:668
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:647
 msgid "WAN IP Policy"
 msgstr "WAN 口策略"
 
@@ -2348,7 +2347,7 @@ msgid ""
 "not appear."
 msgstr "正在等待登录链接。若一直未显示，请检查与控制服务器的连接。"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:319
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:376
 msgid "Warn"
 msgstr "警告"
 
@@ -2398,8 +2397,8 @@ msgstr "您的 %s 已成功上传。大小：%sB。"
 msgid "ZeroSSL"
 msgstr "ZeroSSL"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:793
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:802
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:775
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:784
 msgid "[Tailscale] Tailscale"
 msgstr "[Tailscale] Tailscale"
 
@@ -2428,8 +2427,7 @@ msgstr "gRPC 服务名称"
 
 #: luci-app-homeproxy/htdocs/luci-static/resources/homeproxy.js:425
 #: luci-app-homeproxy/htdocs/luci-static/resources/homeproxy.js:448
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:466
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:500
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:173
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:933
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:1037
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:1050
@@ -2445,15 +2443,15 @@ msgstr "非空值"
 msgid "packet addr (v2ray-core v5+)"
 msgstr "packet addr (v2ray-core v5+)"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:438
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:491
 msgid "sing-box Client"
 msgstr "sing-box 客户端"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:441
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/status.js:494
 msgid "sing-box Server"
 msgstr "sing-box 服务端"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:577
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:556
 msgid "sing-box dashboard"
 msgstr "sing-box 仪表盘"
 
@@ -2492,15 +2490,13 @@ msgstr "v2"
 msgid "v3"
 msgstr "v3"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:477
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:481
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:511
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:515
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:175
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:186
 msgid "valid DNS server address"
 msgstr "有效 DNS 服务器地址"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:911
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:913
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:893
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:895
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:1868
 #: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js:1871
 msgid "valid URL"
@@ -2519,11 +2515,11 @@ msgstr "包含 %d 个字符的有效 base64 密钥"
 msgid "valid hostname"
 msgstr "有效主机名"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:944
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:926
 msgid "valid hostname or IP address"
 msgstr "有效主机名或 IP 地址"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:962
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:944
 msgid "valid network in CIDR notation"
 msgstr "有效的 CIDR 网络"
 
@@ -2531,6 +2527,6 @@ msgstr "有效的 CIDR 网络"
 msgid "valid port range (port1:port2)"
 msgstr "有效端口范围（port1:port2）"
 
-#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:539
+#: luci-app-homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js:518
 msgid "valid port value"
 msgstr "有效端口值"

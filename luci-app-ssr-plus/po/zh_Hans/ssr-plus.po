@@ -1990,9 +1990,9 @@ msgid ""
 "and smux version must match the server. This transports streams over UDP; "
 "native proxy UDP is separate."
 msgstr ""
-"可选的 MTU、FEC、窗口大小和过期时间设置。<br>"
-"加密方式、密钥、压缩方式以及 SMUX 版本必须与服务器保持一致。<br>"
-"此协议通过 UDP 传输数据流；原生代理 UDP 流量则单独处理。"
+"可选的 MTU、FEC、窗口大小和过期时间设置。<br>加密方式、密钥、压缩方式以及 "
+"SMUX 版本必须与服务器保持一致。<br>此协议通过 UDP 传输数据流；原生代理 UDP 流"
+"量则单独处理。"
 
 #: applications/luci-app-ssr-plus/luasrc/view/shadowsocksr/component.htm:119
 msgid "Package Manager"
