@@ -5,13 +5,13 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=daed
-PKG_VERSION:=2026.11.28
+PKG_VERSION:=2026.12.05
 PKG_RELEASE:=1
 
-PKG_SOURCE:=daed-src-2026.11.28-297abd40039e.tar.gz
+PKG_SOURCE:=daed-src-2026.12.05-71f534ac4ba5.tar.gz
 PKG_SOURCE_URL:=https://github.com/kenzok8/openwrt-daede/releases/download/daed-src
 PKG_SOURCE_SUBDIR:=$(PKG_NAME)-$(PKG_VERSION)
-PKG_HASH:=297abd40039ece037fa6cbc9c7f27b708cbca2c80ae8f2069a3b99b73d8833b4
+PKG_HASH:=71f534ac4ba56a5d113bd39a0c051f45ba178f7570b4defcc876aba151707c1e
 
 PKG_LICENSE:=AGPL-3.0-only MIT
 PKG_LICENSE_FILES:=LICENSE wing/LICENSE
