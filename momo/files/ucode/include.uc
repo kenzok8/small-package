@@ -1,5 +1,9 @@
 import { readfile, writefile, popen } from 'fs';
 
+export function shellquote(s) {
+	return `'${replace(s, "'", "'\\''")}'`;
+};
+
 export function get_paths() {
 	let result = {};
 	const process = popen('. /etc/momo/scripts/include.sh && get_paths');
