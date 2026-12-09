@@ -4,6 +4,39 @@
 
 CONF=fchomo
 
-#uci commit "$CONF"
+config_load "$CONF"
+
+# isDefined <section> <option>
+isDefined() {
+	local opt=CONFIG_${1}_${2};
+
+	eval "[ -n \"\${$opt+x}\" ] && return 0 || return 1"
+}
+
+# add_list <value> <config> <section> <option>
+add_list() {
+	uci_add_list "$2" "$3" "$4" "$1"
+}
+
+# turn_port -> turn_tcpport
+if isDefined "config" turn_port; then
+	local turn_port
+	config_get turn_port "config" turn_port ""
+	uci_remove "$CONF" "config" turn_port
+	uci_set "$CONF" "config" turn_tcpport "$turn_port"
+fi
+
+uci commit "$CONF"
+
+for i in routing_tcpport routing_udpport; do
+	local routing_port
+	if uci -q get $CONF.routing.$i | grep -q "turn_port"; then
+		routing_port=$(uci -q get $CONF.routing.$i | sed 's|turn_port|turn_tcpport|g')
+		uci -q delete $CONF.routing.$i
+		for port in $routing_port; do
+			uci -q add_list $CONF.routing.$i="$port"
+		done
+	fi
+done
 
 exit 0

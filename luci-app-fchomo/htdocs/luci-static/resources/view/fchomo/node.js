@@ -2625,8 +2625,7 @@ return view.extend({
 
 		/* Health fields */
 		so = ss.taboption('field_health', form.Flag, 'health_enable', _('Enable'));
-		so.default = so.enabled;
-		so.depends({type: 'inline', '!reverse': true});
+		so.default = so.disabled;
 		so.modalonly = true;
 
 		so = ss.taboption('field_health', form.Value, 'health_url', _('Health check URL'));
@@ -2636,27 +2635,23 @@ return view.extend({
 		})
 		so.validate = hm.validateUrl;
 		so.retain = true;
-		so.depends({type: 'inline', '!reverse': true});
 		so.modalonly = true;
 
 		so = ss.taboption('field_health', form.Value, 'health_interval', _('Health check interval'),
 			_('In seconds. <code>%s</code> will be used if empty.').format('600'));
 		so.placeholder = '600';
 		so.validate = hm.validateTimeDuration;
-		so.depends({type: 'inline', '!reverse': true});
 		so.modalonly = true;
 
 		so = ss.taboption('field_health', form.Value, 'health_timeout', _('Health check timeout'),
 			_('In millisecond. <code>%s</code> will be used if empty.').format('5000'));
 		so.datatype = 'uinteger';
 		so.placeholder = '5000';
-		so.depends({type: 'inline', '!reverse': true});
 		so.modalonly = true;
 
 		so = ss.taboption('field_health', form.Flag, 'health_lazy', _('Lazy'),
 			_('No testing is performed when this provider node is not in use.'));
 		so.default = so.enabled;
-		so.depends({type: 'inline', '!reverse': true});
 		so.modalonly = true;
 
 		so = ss.taboption('field_health', form.Value, 'health_expected_status', _('Health check expected status'),
@@ -2664,7 +2659,6 @@ return view.extend({
 			_('For format see <a target="_blank" href="%s" rel="noreferrer noopener">%s</a>.')
 				.format('https://wiki.metacubex.one/config/proxy-groups/#expected-status', _('Expected status')));
 		so.placeholder = '200/302/400-503';
-		so.depends({type: 'inline', '!reverse': true});
 		so.modalonly = true;
 
 		/* General fields */
