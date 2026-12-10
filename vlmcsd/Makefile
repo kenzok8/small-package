@@ -14,6 +14,8 @@ PKG_MAINTAINER:=fuyumi <280604399@qq.com>
 
 PKG_BUILD_PARALLEL:=1
 
+PKG_APK_VERSION:=$(patsubst svn%,0_svn%,$(PKG_VERSION))-r$(PKG_RELEASE)
+
 include $(INCLUDE_DIR)/package.mk
 
 define Package/vlmcsd

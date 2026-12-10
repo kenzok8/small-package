@@ -43,6 +43,7 @@ config global_forwarding
 	option prefer_nft '1'
 	option tcp_proxy_way 'redirect'
 	option ipv6_tproxy '0'
+	option lan_ip_direct '1'
 
 config global_xray
 	option sniffing_override_dest '0'
