@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "artifacts": {
+    "amd64": {
+      "schema_version": 1,
+      "arch": "amd64",
+      "dsh": "0.2.2-rc.5",
+      "node": "24.22.1",
+      "npm": "11.19.1",
+      "pnpm": "10.15.1",
+      "lock_sha256": "3ccd5ac00a1fefad846346d462c3a2c0767be6b84f79ae652e77ad10f97c948b",
+      "archive_sha256": "f8955afada8be332a9d4aa15cd1283c88f24a162c95fc1613fe4609c9528a289",
+      "archive_bytes": 233034244,
+      "unpacked_bytes": 1019060628,
+      "entry_count": 102371,
+      "reference": "linkease/dsh-native-deps@sha256:ec073f247909fdddb8f7af198f37699c090b42c1ccc16d1679b94036f9c9bcd3",
+      "tag": "linkease/dsh-native-deps:0.2.2-rc.5-node24.22.1-r20261202-01-amd64",
+      "config_id": "sha256:2fc67dfa87b380f5186b8320ca5fdfafd7f4ea475c6726510a5f775360ebb7db",
+      "wire_bytes": 235512831,
+      "published": true
+    },
+    "arm64": {
+      "schema_version": 1,
+      "arch": "arm64",
+      "dsh": "0.2.2-rc.5",
+      "node": "24.22.1",
+      "npm": "11.19.1",
+      "pnpm": "10.15.1",
+      "lock_sha256": "3ccd5ac00a1fefad846346d462c3a2c0767be6b84f79ae652e77ad10f97c948b",
+      "archive_sha256": "656bb10119bffe5aeecc0e10ee161656a122bd9c4fbfb8aefc91e1c881620a71",
+      "archive_bytes": 235544570,
+      "unpacked_bytes": 1025135787,
+      "entry_count": 102371,
+      "reference": "linkease/dsh-native-deps@sha256:d4308b10db9da5f5b55b1e3888663096435e8d580c3f43145265159b2f4e201c",
+      "tag": "linkease/dsh-native-deps:0.2.2-rc.5-node24.22.1-r20261202-01-arm64",
+      "config_id": "sha256:c15ab9e0acd2fc0fe4ee46fdaa720104d70932281fae402456f22d853c9a7430",
+      "wire_bytes": 238370669,
+      "published": true
+    }
+  }
+}

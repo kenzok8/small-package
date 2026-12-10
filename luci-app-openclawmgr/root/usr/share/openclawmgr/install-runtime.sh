@@ -170,7 +170,7 @@ install_openclaw() {
 	# dependencies are checked below. No blanket --ignore-scripts on musl.
 	write_installer_log "Installing OpenClaw $version and dependencies"
 	oc_npm install -g "$tarball" --prefix="$GLOBAL_DIR" ${script_flag:+"$script_flag"} \
-		--no-audit --no-fund --no-progress --foreground-scripts --loglevel=http --prefer-offline || return $?
+		--no-audit --no-fund --no-progress --foreground-scripts --loglevel=http --prefer-online || return $?
 	write_installer_log "Checking native modules and required sqlite-vec vector queries"
 	oc_check native "$GLOBAL_DIR" "$OC_TXN/resolved.json" > "$OC_TXN/native.json" || return $?
 	if [ "$(jsonfilter -i "$OC_TXN/native.json" -e '@.nodePty.available' 2>/dev/null || true)" = false ]; then

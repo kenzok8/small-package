@@ -57,8 +57,12 @@
 				"/usr/share/luci-app-daede/gen-dae-config.sh write-sub *": [ "exec" ],
 				"/usr/share/luci-app-daede/gen-dae-config.sh delete-sub *": [ "exec" ],
 				"/etc/config/daede": [ "write" ],
+				/* /var 在 OpenWrt 是 /tmp 的符号链接，rpcd 的 file.write 会按 realpath
+				   结果重查一次 ACL，所以临时路径也要授权 */
 				"/var/log/dae/dae.log": [ "write" ],
 				"/var/log/daed/daed.log": [ "write" ],
+				"/tmp/log/dae/dae.log": [ "write" ],
+				"/tmp/log/daed/daed.log": [ "write" ],
 				"/etc/init.d/dae start": [ "exec" ],
 				"/etc/init.d/dae stop": [ "exec" ],
 				"/etc/init.d/dae restart": [ "exec" ],

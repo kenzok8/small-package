@@ -278,14 +278,21 @@ return view.extend({
 			URL.revokeObjectURL(url);
 		});
 
-		const btnTruncate = E('button', { 'class': 'dd-log-btn' }, _('Clear File'));
+		const btnTruncate = E('button', { 'type': 'button', 'class': 'dd-log-btn' }, _('Clear File'));
 		btnTruncate.addEventListener('click', function() {
 			if (!confirm(_('Truncate %s log on the router? This cannot be undone.').format(ctx.name)))
 				return;
+			btnTruncate.disabled = true;
 			fs.write(LOG_PATH, '').then(function() {
+				// 旧行已不属于新文件，先清屏；lastSize 置 -1 让下一轮强制全量重读
+				while (pane.firstChild) pane.removeChild(pane.firstChild);
 				state.lastContent = '';
-				state.lastSize = 0;
-			}).catch(function() {});
+				state.lastSize = -1;
+				meta.textContent = '0 bytes · live';
+				ui.addNotification(null, E('p', {}, _('Log file cleared.')), 'info');
+			}).catch(function(e) {
+				ui.addNotification(null, E('p', {}, _('Failed to clear log: %s').format(e.message || e)), 'danger');
+			}).finally(function() { btnTruncate.disabled = false; });
 		});
 
 		let btnStop = null;
@@ -363,7 +370,9 @@ return view.extend({
 				const rotated = size < state.lastSize;
 				return fs.read_direct(LOG_PATH, 'text').then(function(content) {
 					if (state.paused) return;
-					content = content || '';
+					/* daed 用 lumberjack 写日志（非 O_APPEND），外部截断后仍按旧偏移写，
+					   文件头会填满 NUL 空洞，读出来直接丢掉 */
+					content = (content || '').replace(/\0+/g, '');
 					let delta;
 					if (rotated || state.lastContent === '') {
 						// full replace

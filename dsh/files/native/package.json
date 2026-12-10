@@ -1,0 +1,10 @@
+{
+  "name": "istoreos-dsh-native",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@deepseek-ai/dsh": "0.2.2-rc.5",
+    "pnpm": "10.15.1"
+  }
+}

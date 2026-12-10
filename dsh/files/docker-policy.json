@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "release": "r20261202-04",
+  "build_context_sha256": "4a1201cf124102715666546586120c22832755892ae8b72fa9d8ba5cb2a1e9c0",
+  "artifacts": {
+    "standard": {
+      "amd64": {
+        "reference": "linkease/dsh@sha256:fa9993cf481ac18e14a7dee34bb1e8c3d15a549ce367d20756cdc563cb072d72",
+        "tag": "linkease/dsh:0.2.2-rc.5-standard-r20261202-04-amd64",
+        "config_id": "sha256:2961e8a311bbb6397db8f7fab1da90efa13620deda59cf444cf1dcb00a353a27",
+        "upstream": "ghcr.io/omdsh-dev/dsh-container:0.2.1-rc.2@sha256:a447bbfcafce5d05d1e9cc861c9170bb6907ef1e31ed53a40c588bd6e77d5705",
+        "qualified": true
+      },
+      "arm64": {
+        "reference": "linkease/dsh@sha256:040e000521dbf62db0668300c5920c2415454f6339f548833386fa9e2e1bcc76",
+        "tag": "linkease/dsh:0.2.2-rc.5-standard-r20261202-04-arm64",
+        "config_id": "sha256:fad19cc5ad3af23337d2a7f16db8a3375996d67eecfc8f3dfd5b27fc5cb1916b",
+        "upstream": "ghcr.io/omdsh-dev/dsh-container:0.2.1-rc.2@sha256:a447bbfcafce5d05d1e9cc861c9170bb6907ef1e31ed53a40c588bd6e77d5705",
+        "qualified": true
+      }
+    },
+    "advanced": {
+      "amd64": {
+        "reference": "linkease/dsh@sha256:8b0b9218e1e7e369a3ddc602c021cc6edc9ab51fc246d711737e4079560d2d75",
+        "tag": "linkease/dsh:0.2.3-alpha.2-advanced-r20261202-04-amd64",
+        "config_id": "sha256:48459f9016820f5c96cab03dd64da1799f585555280172141903987788b956d5",
+        "upstream": "ghcr.io/runzhliu/deepseek-harness:0.2.3-alpha.2-r1@sha256:7d2ff641998577439b5b662db3d048ea3e60cd86441b91c3cc2d74ab9fcf72f7",
+        "qualified": true
+      },
+      "arm64": {
+        "reference": "linkease/dsh@sha256:689a927ffb54944c481a440652abd8fc191d64ac5ff82b2e410bfe3d68e5dae0",
+        "tag": "linkease/dsh:0.2.3-alpha.2-advanced-r20261202-04-arm64",
+        "config_id": "sha256:a8f457bc06ecfffb4f7f3c1f8a235c30bc5ab0479ac2d03728cf5aac802e7bad",
+        "upstream": "ghcr.io/runzhliu/deepseek-harness:0.2.3-alpha.2-r1@sha256:7b20e5080a8d7f7df2fb5c1f3dddf2bebd76a5cab545392b5e82735cd1197a79",
+        "qualified": true
+      }
+    }
+  },
+  "multiarch": {
+    "standard": {
+      "tag": "linkease/dsh:0.2.2-rc.5-standard-r20261202-04",
+      "digest": "sha256:908bc1b50196405aef7795e29271b7a527ffb3c41f6a0c06ac1ac427171d0fee"
+    },
+    "advanced": {
+      "tag": "linkease/dsh:0.2.3-alpha.2-advanced-r20261202-04",
+      "digest": "sha256:b604b93f55f4dc0b48da25fce2cf2cd634fbe82059b84e482b9981b994329ea5"
+    }
+  }
+}

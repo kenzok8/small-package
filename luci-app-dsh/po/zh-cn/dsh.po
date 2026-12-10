@@ -12,6 +12,54 @@ msgstr ""
 msgid "DSH"
 msgstr "DSH"
 
+msgid "Run Standard Native or Docker DSH. Configure access and storage here; models, sessions and tools remain in DSH."
+msgstr "以标准 Native 或 Docker 方式运行 DSH。此处配置访问与存储，模型、会话和工具仍在 DSH 内管理。"
+
+msgid "Deployment backend"
+msgstr "部署方式"
+
+msgid "Native — Standard"
+msgstr "Native 原生标准版"
+
+msgid "Docker"
+msgstr "Docker 容器"
+
+msgid "Install/Upgrade or Restart applies this selection. A failed switch restores the previous backend. Native and Docker keep separate settings and sessions and share the selected workspace."
+msgstr "安装/升级或重启后应用所选方式，切换失败会恢复原方式。Native 与 Docker 分别保留设置和会话，共享所选工作区。"
+
+msgid "Native data directory"
+msgstr "Native 数据目录"
+
+msgid "Choose an empty directory on a mounted disk. Configure Runtime Environments storage first. Native stores releases, settings and rollback snapshots here; uninstall preserves the data and shared runtime."
+msgstr "请选择已挂载磁盘中的空目录，并先配置「运行环境」的存储。此目录保存 Native 程序、设置和回滚快照；卸载保留数据和共享运行环境。"
+
+msgid "Native installation"
+msgstr "Native 安装方式"
+
+msgid "Prebuilt dependencies — recommended"
+msgstr "下载预构建依赖（推荐）"
+
+msgid "Install dependencies locally — more memory required"
+msgstr "本机安装依赖（需要更大内存）"
+
+msgid "Prebuilt dependencies use Docker download acceleration and run directly on the device after extraction. Local installation uses npm ci. There is no automatic fallback between these choices."
+msgstr "预构建依赖通过 Docker 加速下载，解压后直接在设备上运行。本机安装使用 npm ci；两种方式不会自动互相回退。"
+
+msgid "Both backends use this workspace. Native requires it on the same mounted filesystem as its data, with protected parent directories. If blank, Native uses its data directory plus /workspace. Switching adjusts workspace ownership; no settings or sessions are copied between backends."
+msgstr "两种运行方式共享此工作区。Native 要求工作区与其数据位于同一挂载文件系统，且上级目录权限受保护。留空时 Native 使用其数据目录下的 workspace。切换时调整工作区属主，不在两种方式之间复制设置或会话。"
+
+msgid "Leave blank to keep the current key. Native signs in with this key; Docker uses username dsh. A new key takes effect after Install/Upgrade or Restart and is never displayed again."
+msgstr "留空保留当前密钥。Native 直接使用密钥登录，Docker 的用户名为 dsh。新密钥在安装/升级或重启后生效，不会再次显示。"
+
+msgid "Roll back Native"
+msgstr "回滚 Native"
+
+msgid "Restore previous release and data"
+msgstr "恢复上一版本及数据"
+
+msgid "Stops Native and restores the previous program, settings and workspace snapshot. Newer data is retained in the backup directory."
+msgstr "停止 Native 后恢复上一程序、设置和工作区快照，较新的数据仍保留在备份目录中。"
+
 msgid "Run the DeepSeek Harness Web workbench in a protected container. Configure access and storage here; models, sessions and tools remain in DSH."
 msgstr "在受保护的容器中运行 DeepSeek Harness Web 工作台。此处仅配置访问与存储，模型、会话和工具仍由 DSH 管理。"
 
@@ -176,3 +224,36 @@ msgstr "运行配置"
 
 msgid "DSH serves its native root-path Web application on a dedicated port. /apps/dsh/ is only a launcher, so upstream absolute assets, manifests and WebSockets do not require path rewriting. DSH's administrator-key login protects the direct endpoint; interface access follows the user's firewall policy."
 msgstr "DSH 在独立端口以原生根路径提供 Web 应用。/apps/dsh/ 仅作为启动入口，因此上游绝对资源、清单和 WebSocket 无需路径改写。独立入口由 DSH 管理员密钥登录保护，接口访问范围遵循用户自己的防火墙策略。"
+
+msgid "Native requires dsh-native; Docker requires dsh-docker. Install the selected runtime package before applying."
+msgstr "Native 需要安装 dsh-native，Docker 需要安装 dsh-docker。请先安装所选运行方式对应的软件包。"
+
+msgid "Internal service port. Open DSH through /apps/dsh/; no port is required in the browser address."
+msgstr "内部服务端口。通过 /apps/dsh/ 打开 DSH，无需在浏览器地址中输入端口。"
+
+msgid "All deployments use the same administrator-key login. Leave blank to keep the current key. A new key takes effect after Install/Upgrade or Restart and is never displayed again."
+msgstr "所有部署方式均使用相同的管理员密钥登录。留空保留当前密钥；新密钥在安装、升级或重启后生效，保存后不会再次显示。"
+
+msgid "Prebuilt dependencies download verified data from Docker Hub or the configured registry mirror without a Docker daemon. Local installation uses npm ci. There is no automatic fallback between these choices."
+msgstr "预构建依赖从 Docker Hub 或已配置的镜像加速服务下载并校验，无需运行 Docker。原生安装使用 npm ci，两种方式之间不会自动回退。"
+
+msgid "Public URL (optional)"
+msgstr "对外访问地址（可选）"
+
+msgid "Advertise this address to the Agent. Leave blank when accessing through different device addresses. This does not change trusted hosts or authentication."
+msgstr "向 Agent 提供此访问地址。如果通过多个设备地址访问，请留空；此设置不改变可信主机或认证规则。"
+
+msgid "Use an HTTP or HTTPS address ending in /apps/dsh/."
+msgstr "请输入以 /apps/dsh/ 结尾的 HTTP 或 HTTPS 地址。"
+
+msgid "Open DSH through /apps/dsh/. Native also retains direct-port access for compatibility."
+msgstr "通过 /apps/dsh/ 打开 DSH。Native 同时保留直接端口访问，以兼容原有入口。"
+
+msgid "Legacy sign-in username"
+msgstr "旧版登录用户名"
+
+msgid "This installed image retains its previous login. Upgrade the image to use the shared path and administrator-key form."
+msgstr "当前安装的旧镜像保留原有登录方式。升级镜像后可使用统一路径和管理员密钥登录表单。"
+
+msgid "Current Native and LinkEase Docker deployments use the same administrator-key login. Leave blank to keep the current key. A new key takes effect after Install/Upgrade or Restart and is never displayed again."
+msgstr "当前 Native 和 LinkEase Docker 版本均使用相同的管理员密钥登录。留空保留当前密钥；新密钥在安装、升级或重启后生效，保存后不会再次显示。"

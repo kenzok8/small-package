@@ -6,6 +6,9 @@
   "staticRoot": "/usr/share/dsh/www",
   "desktop": {
     "mode": "iframe",
+    "access": {
+      "scope": "lan"
+    },
     "target": {
       "scheme": "http",
       "hostMode": "request-host",
@@ -16,9 +19,6 @@
         }
       },
       "path": "/"
-    },
-    "access": {
-      "scope": "lan"
     }
   },
   "standalone": {
@@ -51,6 +51,26 @@
     "providers": {
       "uci": {
         "type": "uci"
+      }
+    }
+  },
+  "backend": {
+    "type": "http",
+    "scheme": "http",
+    "host": "127.0.0.1",
+    "transport": "tcp",
+    "upstreamBasePath": "/apps/dsh/",
+    "pathMode": "preserve",
+    "proxyMode": "app-base",
+    "values": {
+      "port": {
+        "default": 13080,
+        "keys": {
+          "uci": "dsh.@main[0].port"
+        }
+      },
+      "externalPortEnabled": {
+        "default": false
       }
     }
   }

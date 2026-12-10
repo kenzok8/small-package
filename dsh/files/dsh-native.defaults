@@ -1,0 +1,18 @@
+#!/bin/sh
+# Native remains disabled until explicitly prepared/configured by the manager.
+if ! id dsh >/dev/null 2>&1; then
+	. /lib/functions.sh
+	gid="$(group_add_next dsh)" || exit 1
+	user_add dsh "" "$gid" 'DSH Native' /var/empty /bin/false || exit 1
+fi
+[ "$(id -u dsh)" -gt 0 ] || exit 1
+uci -q get 'dsh.@main[0]' >/dev/null 2>&1 || exit 0
+[ -n "$(uci -q get 'dsh.@main[0].backend')" ] || uci set 'dsh.@main[0].backend=docker'
+[ -n "$(uci -q get 'dsh.@main[0].target_backend')" ] || uci set "dsh.@main[0].target_backend=$(uci -q get 'dsh.@main[0].backend')"
+[ -n "$(uci -q get 'dsh.@main[0].native_install_source')" ] || uci set 'dsh.@main[0].native_install_source=oci'
+[ -n "$(uci -q get 'dsh.@main[0].native_enabled')" ] || uci set 'dsh.@main[0].native_enabled=0'
+[ -n "$(uci -q get 'dsh.@main[0].native_core_port')" ] || uci set 'dsh.@main[0].native_core_port=13081'
+uci commit dsh
+/etc/init.d/dsh enable
+/etc/init.d/dsh-native enable
+exit 0

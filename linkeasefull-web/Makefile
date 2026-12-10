@@ -7,7 +7,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=linkeasefull-web
-PKG_VERSION:=0.1.37
+PKG_VERSION:=0.1.42
 PKG_RELEASE:=1
 
 LINKEASE_WEB_VARIANT:=nas-full
@@ -37,7 +37,7 @@ define Download/linkeasefull-web-archive
 	URL:=$(LINKEASE_WEB_SOURCE_URLS)
 	URL_FILE:=desktop-shell.web.zip
 	FILE:=$(LINKEASE_WEB_ARCHIVE_DOWNLOAD)
-	HASH:=455d2c5165ffcd6a9e3d6b0cf6cf7f59d3526d8b86fc2abb945e83358e492ae4
+	HASH:=171f1f8cb696deccdcaa6be9b852ac98c418452b40db8f6e19a1978b99f99cab
 endef
 
 define Download/linkeasefull-nas-archive
@@ -58,14 +58,14 @@ define Download/linkeasefull-web-release-set
 	URL:=$(LINKEASE_WEB_SOURCE_URLS)
 	URL_FILE:=release-set.json
 	FILE:=$(LINKEASE_WEB_RELEASE_SET_DOWNLOAD)
-	HASH:=8af578e5899e7c06f7af3cd85b451ddba9ee2ebd7d8e73b34e72ae987c7b9847
+	HASH:=df6a3db3f4e25983b71ac93a9ccdd5c0cfa756714ea4f139b5a7d3ede1fcb2b3
 endef
 
 define Download/linkeasefull-web-package
 	URL:=$(LINKEASE_WEB_SOURCE_URLS)
 	URL_FILE:=package.json
 	FILE:=$(LINKEASE_WEB_PACKAGE_DOWNLOAD)
-	HASH:=d57b73cb0019fe47d3c49910b9ec644a0b88d0390b5b5aead2446be32921f976
+	HASH:=120e28c1d4ec0163a88e33934061961aabae39d2e9efa59fd529e185dc344075
 endef
 
 define Package/$(PKG_NAME)

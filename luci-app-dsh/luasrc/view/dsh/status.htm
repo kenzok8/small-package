@@ -4,10 +4,11 @@ local function command(action)
 	return util.trim(util.exec("/usr/libexec/istorec/dsh.sh " .. action .. " 2>/dev/null"))
 end
 local state = command("status")
-local running = state == "running"
+local running = state == "running" or state == "degraded"
 local health = command("health")
 local ready = running and health == "healthy"
 local profile = command("profile")
+local backend = command("backend")
 local image = command("image")
 local port = command("port")
 local key_status = command("key-status")
@@ -60,7 +61,7 @@ local key_status = command("key-status")
 	<div class="dsh-facts">
 		<div class="dsh-fact">
 			<span class="dsh-fact-label"><%:Web access%></span>
-			<span class="dsh-fact-value"><%=port ~= "" and util.pcdata(translate("Port") .. " " .. port) or translate("Unavailable")%></span>
+			<span class="dsh-fact-value">/apps/dsh/</span>
 		</div>
 		<div class="dsh-fact">
 			<span class="dsh-fact-label"><%:Authentication%></span>
@@ -75,8 +76,9 @@ local key_status = command("key-status")
 	<details class="dsh-details">
 		<summary><%:Runtime details%></summary>
 		<div class="dsh-details-grid">
+			<span><%:Deployment backend%></span><strong><%=util.pcdata(backend)%></strong>
 			<% if profile ~= "" then %><span><%:Profile%></span><strong><%=util.pcdata(profile)%></strong><% end %>
-			<% if image ~= "" then %><span><%:Container image%></span><code><%=util.pcdata(image)%></code><% end %>
+			<% if image ~= "" then %><span><%=backend == "native" and translate("Runtime") or translate("Container image")%></span><code><%=util.pcdata(image)%></code><% end %>
 		</div>
 	</details>
 	<% end %>
