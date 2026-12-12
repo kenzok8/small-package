@@ -12,13 +12,16 @@ var callGetTopology = rpc.declare({
 });
 
 // LuCI parses scalar string content as HTML; put topology text in child arrays.
-function formatSpeed(bytesPerSec) {
+function formatSpeed(bytesPerSec, capped) {
+	var prefix = (capped === true || capped === 1) ? '≥ ' : '';
 	var b = parseFloat(bytesPerSec) || 0;
+	if (b >= 1073741824)
+		return prefix + (b / 1073741824).toFixed(2) + ' GiB/s';
 	if (b >= 1048576)
-		return (b / 1048576).toFixed(2) + ' MB/s';
+		return prefix + (b / 1048576).toFixed(2) + ' MiB/s';
 	if (b >= 1024)
-		return (b / 1024).toFixed(1) + ' KB/s';
-	return b.toFixed(0) + ' B/s';
+		return prefix + (b / 1024).toFixed(1) + ' KiB/s';
+	return prefix + b.toFixed(0) + ' B/s';
 }
 
 function formatBytes(bytes) {
@@ -231,11 +234,11 @@ return view.extend({
 				])
 			]),
 			E('div', { 'class': 'fm-stat-box' }, [
-				E('div', { 'class': 'fm-stat-title' }, _('Realtime Traffic')),
+				E('div', { 'class': 'fm-stat-title' }, _('Total rate (2 s average)')),
 				E('div', { 'class': 'fm-stat-val' }, [
-					E('span', { 'style': 'color:#28a745' }, ['↓ ' + formatSpeed(summary.total_rx_speed || 0)]),
+					E('span', { 'style': 'color:#28a745' }, ['↓ ' + formatSpeed(summary.total_rx_speed, summary.total_rx_speed_capped)]),
 					'  ',
-					E('span', { 'style': 'color:#007bff' }, ['↑ ' + formatSpeed(summary.total_tx_speed || 0)])
+					E('span', { 'style': 'color:#007bff' }, ['↑ ' + formatSpeed(summary.total_tx_speed, summary.total_tx_speed_capped)])
 				])
 			])
 		]);
@@ -442,7 +445,7 @@ return view.extend({
 			E('table', { 'class': 'table' }, mainRows),
 			E('table', { 'class': 'table', 'style': 'margin-top:10px;' }, [
 				client.rate_rx ? E('tr', {}, [ E('td', { 'class': 'font-weight-bold' }, _('PHY Rate')), E('td', {}, ['RX: ' + client.rate_rx + ' Mbps / TX: ' + client.rate_tx + ' Mbps']) ]) : E([]),
-				E('tr', {}, [ E('td', { 'class': 'font-weight-bold' }, _('Realtime Speed')), E('td', {}, ['↓ ' + formatSpeed(client.rx_speed || 0) + '  ↑ ' + formatSpeed(client.tx_speed || 0)]) ]),
+				E('tr', {}, [ E('td', { 'class': 'font-weight-bold' }, _('Average speed (2 s)')), E('td', {}, ['↓ ' + formatSpeed(client.rx_speed, client.rx_speed_capped) + '  ↑ ' + formatSpeed(client.tx_speed, client.tx_speed_capped)]) ]),
 				E('tr', {}, [ E('td', { 'class': 'font-weight-bold' }, _('Total Traffic')), E('td', {}, ['↓ ' + formatBytes(client.rx_bytes || 0) + '  ↑ ' + formatBytes(client.tx_bytes || 0)]) ])
 			])
 		]);
@@ -512,9 +515,9 @@ return view.extend({
 		}
 		if (client.rx_speed > 0 || client.tx_speed > 0) {
 			subMeta.push(E('span', { 'class': 'fm-client-speed' }, [
-				E('span', { 'style': 'color:#28a745;' }, ['↓ ' + formatSpeed(client.rx_speed)]),
+				E('span', { 'style': 'color:#28a745;' }, ['↓ ' + formatSpeed(client.rx_speed, client.rx_speed_capped)]),
 				' ',
-				E('span', { 'style': 'color:#007bff;' }, ['↑ ' + formatSpeed(client.tx_speed)])
+				E('span', { 'style': 'color:#007bff;' }, ['↑ ' + formatSpeed(client.tx_speed, client.tx_speed_capped)])
 			]));
 		} else if (client.idle_time !== undefined && client.idle_time !== null) {
 			subMeta.push(E('span', { 'class': 'fm-client-idle text-muted', 'title': _('Last Active') }, [formatLastActive(client.idle_time)]));

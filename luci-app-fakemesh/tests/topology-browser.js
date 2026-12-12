@@ -63,7 +63,10 @@ const luciPath = process.env.LUCI_JS || path.resolve(__dirname, '../../../luci/m
 			check(document.querySelector('.badge-6g'), '6 GHz badge missing');
 			window.nextTopology.clients.reverse();
 			window.nextTopology.clients[1].hostname = 'Updated phone';
-			window.nextTopology.clients[1].rx_speed = 999;
+			window.nextTopology.clients[1].rx_speed = 4294967295;
+			window.nextTopology.clients[1].rx_speed_capped = true;
+			window.nextTopology.summary.total_rx_speed = 4294967295;
+			window.nextTopology.summary.total_rx_speed_capped = true;
 			window.nextTopology.clients[1].icon = 'pc';
 			window.nextTopology.nodes[1].uptime = 15;
 			window.nextTopology.nodes[1].uplink = {type:'wireless', band:'6G', signal:-50};
@@ -73,10 +76,13 @@ const luciPath = process.env.LUCI_JS || path.resolve(__dirname, '../../../luci/m
 			check(window.originalCard === document.querySelector('[data-fm-key="client:AA:BB:CC:DD:EE:01"]'), 'client DOM was replaced');
 			check(window.originalBranch === document.querySelector('[data-fm-key="node:A"]'), 'node DOM was replaced');
 			check(window.originalCard.textContent.includes('Updated phone'), 'card text did not update');
+			check(window.originalCard.textContent.includes('↓ ≥ 4.00 GiB/s') && !window.originalCard.textContent.includes('↑ ≥ '), 'client rate bounds');
+			check(document.querySelector('.fm-summary-bar').textContent.includes('↓ ≥ 4.00 GiB/s'), 'summary rate bound');
 			check(window.originalCard.querySelector('.fm-client-icon svg rect'), 'polled icon type did not update');
 			checkIcons();
 			window.originalCard.click();
 			check(document.querySelector('.modal').textContent.includes('Updated phone'), 'retained click handler read an old snapshot');
+			check(document.querySelector('.modal').textContent.includes('↓ ≥ 4.00 GiB/s'), 'modal rate bound');
 			window.ui.hideModal();
 			const real = window.topology.updateCanvas;
 			let renders = 0;
@@ -115,12 +121,13 @@ const luciPath = process.env.LUCI_JS || path.resolve(__dirname, '../../../luci/m
 			await window.pollCallback();
 			check(modal.textContent.includes('2402 Mbps') && modal.textContent.includes('Live details'), 'open client details did not refresh');
 			check(modal.querySelector('.right button') === close && document.activeElement === close, 'refresh replaced the Close button or lost focus');
+			delete window.nextTopology.clients[0].rx_speed_capped;
 			for (let pass = 0; pass < 3; pass++) {
 				window.nextTopology.clients[0].rx_speed = (pass + 1) * 1024;
 				await window.pollCallback();
 				check(modal.querySelectorAll('.fm-modal-body table').length === 2, 'refresh removed client detail tables');
 				check(!modal.textContent.includes('[object HTMLDivElement]'), 'refresh stringified DOM nodes');
-				check(modal.textContent.includes((pass + 1) + '.0 KB/s'), 'repeated refresh did not update speed');
+				check(modal.textContent.includes('↓ ' + (pass + 1) + '.0 KiB/s'), 'repeated refresh did not update speed');
 				check(modal.querySelector('.right button') === close && document.activeElement === close, 'repeated refresh lost button focus');
 			}
 			const snapshot = t.data;

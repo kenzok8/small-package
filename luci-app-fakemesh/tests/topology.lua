@@ -490,6 +490,25 @@ test("standalone agents retain known wired, wireless and unknown backhauls", fun
 	end
 end)
 
+test("natflow reporting limits propagate independently to topology totals", function()
+	local state = fixture()
+	state.ubus["luci.natflow"] = {get_mac_users = {result = {
+		{mac = b_mac, access_type = "wired", ip = {"192.168.1.98"}, rx_speed_bytes = 4294967295,
+		 rx_speed_capped = true, tx_speed_bytes = 3000000000},
+		{mac = "", access_type = "vpn", ifname = "wg0", ip = {"10.0.0.3"},
+		 rx_speed_bytes = 15, tx_speed_bytes = 2000000000}
+	}}}
+	local topology = instantiate(state).methods.get_topology.call()
+	assert(#topology.clients == 2)
+	for _, client in ipairs(topology.clients) do
+		assert((client.rx_speed_capped == true) == (client.ip == "192.168.1.98"))
+		assert(not client.tx_speed_capped)
+	end
+	local summary = topology.summary
+	assert(summary.total_rx_speed == 4294967310 and summary.total_rx_speed_capped)
+	assert(summary.total_tx_speed == 5000000000 and not summary.total_tx_speed_capped)
+end)
+
 test("natflow mesh records need a live node report before becoming clients", function()
 	local state = fixture()
 	register(state, agent(a_mac, "192.168.1.2", {}, {{mac = client_mac, access_type = "wireless", band = "6G", associated = true, authorized = true}}))

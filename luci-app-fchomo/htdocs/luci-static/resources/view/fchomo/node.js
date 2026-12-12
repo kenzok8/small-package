@@ -2020,6 +2020,12 @@ return view.extend({
 		so.depends({transport_enabled: '1', transport_type: 'ws', transport_ws_v2ray_http_upgrade: '1'});
 		so.modalonly = true;
 
+		so = ss.taboption('field_transport', form.Value, 'transport_xhttp_max_receive_buffer_per_stream', _('Max receive buffer per stream'),
+			_('In bytes. Larger windows may improve high-bandwidth/high-latency downloads but increase memory use and loaded latency.'));
+		so.datatype = 'uinteger';
+		so.depends({transport_enabled: '1', transport_type: 'xhttp'});
+		so.modalonly = true;
+
 		so = ss.taboption('field_transport', form.ListValue, 'transport_xhttp_mode', _('XHTTP mode'));
 		so.value('auto', _('Auto'));
 		so.value('stream-one', _('stream-one'));

@@ -171,8 +171,8 @@ msgstr "VPN"
 msgid "Wired"
 msgstr "有线"
 
-msgid "Realtime Traffic"
-msgstr "实时流量"
+msgid "Total rate (2 s average)"
+msgstr "总速率（2 秒平均）"
 
 msgid "Search by Hostname, IP, MAC..."
 msgstr "搜索设备名称、IP、MAC..."
@@ -237,8 +237,8 @@ msgstr "Wi-Fi 信号"
 msgid "PHY Rate"
 msgstr "协商速率"
 
-msgid "Realtime Speed"
-msgstr "实时网速"
+msgid "Average speed (2 s)"
+msgstr "2 秒平均速率"
 
 msgid "Total Traffic"
 msgstr "累计流量"

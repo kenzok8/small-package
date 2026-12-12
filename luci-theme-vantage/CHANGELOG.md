@@ -7,6 +7,70 @@ packages are listed at
 <https://github.com/anothaDev/luci-theme-vantage/releases> and in the
 [signed repositories](https://anothadev.github.io/luci-theme-vantage/).
 
+## 1.3.6 - 2026-12-12
+
+- **Radio spectrum on wide channels** (#259,
+  [@KonnoYuuki06](https://github.com/KonnoYuuki06)). On 802.11be MLO
+  links, vendor drivers and disabled radios where `iwinfo` omits
+  `center_chan1` (or reports the primary channel), wide 5 GHz, 6 GHz
+  and 2.4 GHz radio cards lost their channel blocks in 1.3.5 and left
+  empty bars behind. Vantage now resolves the standard IEEE 802.11
+  bonded channel block from the band, primary channel and configured
+  width whenever a valid `center_chan1` is not reported, and omits the
+  spectrum bar altogether when a radio's channel or width is genuinely
+  unknown.
+- **Disabled and down radios with incomplete-read tracking.** Failing
+  `iwinfo assoclist` calls on disabled, down, monitor or removed
+  dynamic-VLAN interfaces no longer mark the client list incomplete on
+  every poll or blank out the Signal card when active radios report
+  clients.
+- **Persian (`fa`) translations** (#215,
+  [@m38d1](https://github.com/m38d1)). Adds full Persian catalogues for
+  the theme, dashboard and all three add-ons
+  (`luci-i18n-vantage-fa`, `luci-i18n-vantage-theme-fa`,
+  `luci-i18n-vantage-aps-fa`, `luci-i18n-vantage-traffic-fa`,
+  `luci-i18n-vantage-tailscale-fa`).
+
+## 1.3.5 - 2026-12-12
+
+- **Client presence.** An incomplete list now says so. Failed status
+  calls and truncated bridge dumps no longer mark named devices offline.
+  A station with no measurements has no experience score. The headline
+  counts local Wi-Fi clients explicitly.
+- **Network path.** A network opens its own clients, even when other
+  networks share its name or start with it. An unreachable AP keeps
+  its own empty view. Following a branch can temporarily reveal a hidden
+  Clients tile. Reopening details during the close animation works again.
+- **Accessibility.** Health cards retain their link and button roles.
+  Narrow phones give large text and radio labels more room.
+- **Radio readings.** The spectrum omits uncertain channel ranges.
+  Paired APs discard implausible 6 GHz readings. A late live report no
+  longer replaces a newer refresh on the Access points page.
+- **Polling.** Hidden WireGuard and UPnP tiles stop polling after discovery.
+  The dashboard waits up to two seconds for WireGuard in a separate
+  request. Per-device traffic polling pauses when no host can use it.
+  Hidden Clients and Throughput tiles skip rendering until shown.
+- **Installation and publishing.** The guide names packages on upgrade
+  and checks selected APKs individually. Pages checks both feeds against
+  the latest release before deployment. The multi-WAN replay now supplies
+  both IPv6 arrays needed by Status → Overview.
+- **Radios: 802.11be MLO channel width and frequency** (#250,
+  [@awsl1414](https://github.com/awsl1414)). Where `iwinfo` has no MLO
+  support and reports `NOHT` (and an out-of-band frequency), a radio
+  showed as 20 MHz without its Wi-Fi generation. A configured
+  HT/VHT/HE/EHT mode now wins over `NOHT`, an out-of-band `iwinfo`
+  frequency falls back to hostapd's or the channel's frequency, and a
+  radio whose width is genuinely unknown shows its channel alone
+  ("Ch 60") instead of 20 MHz.
+- **Dashboard & Access points page: less work per poll** (#247, #248,
+  #249, [@Avinava](https://github.com/Avinava)). The dashboard asks
+  hostapd for `get_clients` only when an interface's stations change
+  or every 30 s, and writes its session history at most every 30 s
+  (and immediately when the tab is hidden or left). The Access points
+  page reads its pairing status once a minute while polling live
+  reports every 5 s, refreshing immediately after actions or on return
+  to the tab.
+
 ## 1.3.4 - 2026-12-11
 
 - **Network path: access points side by side.** Paired access points

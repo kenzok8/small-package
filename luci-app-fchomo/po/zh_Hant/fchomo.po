@@ -1136,6 +1136,11 @@ msgstr ""
 msgid "In bytes. <code>%s</code> will be used if empty."
 msgstr "單位為位元組。留空則使用 <code>%s</code>。"
 
+msgid ""
+"In bytes. Larger windows may improve high-bandwidth/high-latency downloads "
+"but increase memory use and loaded latency."
+msgstr "單位為位元組。較大的視窗可能有助於改善高頻寬/高延遲環境下的下載表現，但會增加記憶體用量及載入延遲。"
+
 msgid "In millisecond."
 msgstr "單位為毫秒。"
 

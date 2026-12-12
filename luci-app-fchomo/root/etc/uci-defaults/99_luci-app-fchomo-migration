@@ -31,7 +31,11 @@ uci commit "$CONF"
 for i in routing_tcpport routing_udpport; do
 	local routing_port
 	if uci -q get $CONF.routing.$i | grep -q "turn_port"; then
-		routing_port=$(uci -q get $CONF.routing.$i | sed 's|turn_port|turn_tcpport|g')
+		if [ "$i" = "routing_tcpport" ]; then
+			routing_port=$(uci -q get $CONF.routing.$i | sed 's|turn_port|turn_tcpport|g')
+		else
+			routing_port=$(uci -q get $CONF.routing.$i | sed 's|turn_port||g')
+		fi
 		uci -q delete $CONF.routing.$i
 		for port in $routing_port; do
 			uci -q add_list $CONF.routing.$i="$port"

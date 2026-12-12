@@ -1780,6 +1780,12 @@ msgstr ""
 msgid "In bytes. <code>%s</code> will be used if empty."
 msgstr ""
 
+#: htdocs/luci-static/resources/view/fchomo/node.js:2024
+msgid ""
+"In bytes. Larger windows may improve high-bandwidth/high-latency downloads "
+"but increase memory use and loaded latency."
+msgstr ""
+
 #: htdocs/luci-static/resources/fchomo/listeners.js:1292
 #: htdocs/luci-static/resources/view/fchomo/node.js:689
 #: htdocs/luci-static/resources/view/fchomo/node.js:696
