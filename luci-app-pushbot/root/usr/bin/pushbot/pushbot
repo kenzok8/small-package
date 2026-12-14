@@ -710,14 +710,29 @@ function getmac(){
 	echo "$tmp_mac"
 }
 
+# 普通名称不必启动 grep，含占位符的仍按原来的词边界判断。
+function is_known_name(){
+	case "$1" in
+		'') return 1 ;;
+		*unknown*|*'*'*) ! echo "$1" | grep -q -w "unknown\|*" ;;
+		*) return 0 ;;
+	esac
+}
+
 # 查询主机名
 function getname(){
-	[ -z "$tmp_name" ] && local tmp_name=`echo "$device_aliases"|grep -i $2|awk '{print $2}'|grep -v "^$"|sort -u|head -n1`
+	if [ -z "$tmp_name" ] && [ -n "$device_aliases" ] && [ -n "$2" ]; then
+		# 一次完成忽略大小写的匹配与去重取首项。加前缀使纯数字别名也按字符串排序。
+		local tmp_name=$(echo "$device_aliases" | awk -v mac="$2" '
+			BEGIN { mac = tolower(mac) }
+			$2 != "" && index(tolower($0), mac) && (name == "" || ("x" $2) < ("x" name)) { name = $2 }
+			END { print name }')
+	fi
 	[ -f "${dir}ipAddress" ] && [ -z "$tmp_name" ] && local tmp_name=`cat ${dir}ipAddress|grep -w ${1}|awk '{print $3}'|grep -v "^$"|sort -u|head -n1`
 	[ -f "${dir}tmp_downlist" ] && [ -z "$tmp_name" ] && local tmp_name=`cat ${dir}tmp_downlist|grep -w ${1}|awk '{print $3}'|grep -v "^$"|sort -u|head -n1`
-	( ! echo "$tmp_name"|grep -q -w "unknown\|*" ) && [ ! -z "$tmp_name" ] && echo "$tmp_name" && return || unset tmp_name # 为unknown时重新读取
+	is_known_name "$tmp_name" && echo "$tmp_name" && return || unset tmp_name
 	[ -f "/var/dhcp.leases" ] && [ -z "$tmp_name" ] && local tmp_name=`cat /var/dhcp.leases|grep -w ${1}|awk '{print $4}'|grep -v "^$"|sort -u|head -n1`
-	( ! echo "$tmp_name"|grep -q -w "unknown\|*" ) && [ ! -z "$tmp_name" ] && echo "$tmp_name" && return || unset tmp_name # 为unknown时重新读取
+	is_known_name "$tmp_name" && echo "$tmp_name" && return || unset tmp_name
 	[ -z "$dhcp_config" ] && dhcp_config=`uci show dhcp|grep "ip\|mac\|name"`
 	for dhcp_config_str in "host" "domain"; do
 		local dhcp_ip_n=`echo "$dhcp_config"|grep -w ^dhcp.@${dhcp_config_str}.*ip=.${1}|sed -nr 's#^dhcp.(.*).ip.*#\1#gp'` 2>/dev/null
@@ -726,7 +741,7 @@ function getname(){
 		[ ! -z "$dhcp_mac_n" ] && [ -z "$tmp_name" ] && local tmp_name=`uci get dhcp.${dhcp_ip_n}.name` 2>/dev/null
 		[ ! -z "$tmp_name" ] && break
 	done
-	( ! echo "$tmp_name"|grep -q -w "unknown\|*" ) && [ ! -z "$tmp_name" ] && echo "$tmp_name" && return || unset tmp_name # 为unknown时重新读取
+	is_known_name "$tmp_name" && echo "$tmp_name" && return || unset tmp_name
 	[ -f "$oui_base" ] && local tmp_name=$(cat $oui_base|grep -i $(echo "$2"|cut -c 1,2,4,5,7,8)|sed -nr 's#^.*16)..(.*)#\1#gp'|sed 's/ /_/g')
 	[ ! -z "$oui_data" ] && [ "$oui_data" -eq "4" ] && local tmp_name=$(curl -sS "https://standards-oui.ieee.org/oui/oui.txt"|grep -i $(echo "$2"|cut -c 1,2,4,5,7,8)|sed -nr 's#^.*16)..(.*)#\1#gp'|sed 's/ /_/g')
 	[ -z "$tmp_name" ] && local tmp_name="unknown"
@@ -751,12 +766,21 @@ function getinterface(){
 function getping(){
 	[ "$iw_version" ] && local wlan_online=`iw dev ${ip_interface} station dump|grep -i -w ${ip_mac}|grep Station` >/dev/null 2>&1
 	[ "$wlan_online" ] && return 0
-	for i in `seq 1 ${3}`; do
-		( ! echo "$ip_ms"|grep -q "ms" ) && local ip_ms=$( arping -I `cat /proc/net/arp|grep -w ${1}|awk '{print $6}'|grep -v "^$"|sort -u|head -n1` -c 20 -f -w ${2} $1 ) 2>/dev/null
-		( ! echo "$ip_ms"|grep -q "ms" ) && local ip_ms=`ping -c 5 -w ${2} ${1}|grep -v '100% packet loss'` 2>/dev/null
-		( ! echo "$ip_ms"|grep -q "ms" ) && sleep 1
+	# 保留首次探测前对已有 ip_ms 的判断。
+	case "$ip_ms" in *ms*) return 0 ;; esac
+	# 主循环为同一批设备共享重试序列，单独调用时仍按第三个参数生成。
+	for i in ${probe_attempts:-$(seq 1 "$3")}; do
+		# 接口可能在重试期间变化。多个匹配时仍按原 sort -u 的顺序取第一个。
+		local dev=$(grep -w "$1" /proc/net/arp | awk '
+			$6 != "" && (dev == "" || ("x" $6) < ("x" dev)) { dev = $6 }
+			END { print dev }')
+		local ip_ms=$(arping -I $dev -c 20 -f -w "$2" "$1") 2>/dev/null
+		case "$ip_ms" in *ms*) return 0 ;; esac
+		local ip_ms=`ping -c 5 -w ${2} ${1}|grep -v '100% packet loss'` 2>/dev/null
+		case "$ip_ms" in *ms*) return 0 ;; esac
+		sleep 1
 	done
-	( echo "$ip_ms"|grep -q "ms" )
+	return 1
 }
 
 # CPU 占用率
@@ -1021,7 +1045,9 @@ function rand(){
 
 # 在线设备列表
 function pushbot_first(){
+	local probe_attempts
 	[ -f "${dir}ipAddress" ] && local IPLIST=`cat ${dir}ipAddress|awk '{print $1}'|grep -v "^$"|sort -u`
+	[ -z "$IPLIST" ] || probe_attempts=$(seq 1 "$timeout_retry_count")
 	for ip in $IPLIST; do
 		read -t 15 -u 5
 		{
@@ -1031,7 +1057,15 @@ function pushbot_first(){
 	done
 	wait
 	unset ip IPLIST
-	local IPLIST=`cat /proc/net/arp|grep "0x2\|0x6"|awk '{print $1}'|grep -v "^169.254."|grep -v "^$"|sort -u|grep -oE '[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}'`
+	probe_attempts=1
+	# down 可能刚将设备移入离线缓存，必须按更新后的列表筛选，保留同轮恢复的机会。
+	local IPLIST=$(awk -v online="${dir}ipAddress" '
+		BEGIN {
+			while ((getline < online) > 0) seen[$1] = 1
+			close(online)
+		}
+		/0x2|0x6/ && $1 != "" && $1 !~ /^169.254./ && !($1 in seen) { print $1 }
+	' /proc/net/arp | sort -u | grep -oE '[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}')
 	for ip in $IPLIST; do
 		read -t 15 -u 5
 		{
@@ -1506,18 +1540,43 @@ function up(){
 	LockFile unlock
 }
 
+# 只复用唯一且完整的在线记录。grep -w 还可能命中其他行的设备名。
+function read_online_device(){
+	local row addr since extra
+	[ -z "$tmp_mac$tmp_name" ] || return 1
+	row=$(grep -w "$1" "${dir}ipAddress") || return 1
+	read -r addr ip_mac ip_name since ip_interface extra <<EOF
+$row
+EOF
+	[ -n "$ip_interface" ] && [ "$row" = "$1 $ip_mac $ip_name $since $ip_interface" ] || return 1
+	case "$ip_name" in -*|*unknown*|*'*'*) return 1 ;; esac
+	return 0
+}
+
 # 检测设备离线
 function down(){
-	local ip_mac=`getmac $1`
-	local ip_name=`getname ${1} ${ip_mac}`
-	local ip_interface=`getinterface ${ip_mac}`
+	local ip_mac ip_name ip_interface refresh=1
+	if read_online_device "$1"; then
+		local cached_name="$ip_name"
+		if [ -n "$device_aliases" ] && echo "$device_aliases" | grep -iq "$ip_mac"; then
+			ip_name=$(getname "$1" "$ip_mac")
+		fi
+		[ "$ip_name" = "$cached_name" ] && refresh=0
+	else
+		ip_mac=$(getmac "$1")
+		ip_name=$(getname "$1" "$ip_mac")
+	fi
+	# 同一 MAC 可能对应多个接口，无线探测和重写记录时沿用原来的选择顺序。
+	if [ -n "$iw_version" ] || [ "$refresh" = "1" ]; then
+		ip_interface=$(getinterface "$ip_mac")
+	fi
 	getping ${1} ${down_timeout} ${timeout_retry_count};local ping_online=$?
 	if [ "$ping_online" -eq "1" ]; then
 		LockFile lock
 		[ ! -f "${dir}send_enable.lock" ] && cat ${dir}ipAddress|grep -w ${1}|grep -v "^$"|sort -u|head -n1 >> ${dir}tmp_downlist
 		sed -i "/^${1} /d" ${dir}ipAddress
 		LockFile unlock
-	else
+	elif [ "$refresh" = "1" ]; then
 		local tmp_name=`cat ${dir}ipAddress|grep -w ${1}|awk '{print $3}'|grep -v "^$"|sort -u|head -n1`
 		if [ "$ip_name" != "$tmp_name" ]; then
 			LockFile lock
@@ -3046,6 +3105,10 @@ while [ "$pushbot_enable" = "1" ]; do
 	if [ $ipAddress_logrow -ne "0" ]; then
 		online_list=`cat ${dir}ipAddress|awk '{print $2}'|grep -v "^$"|sort -u`
 		for online_mac in $online_list; do
+			if [ -z "$MAC_online_list" ] && [ -z "$MAC_offline_list" ]; then
+				mac_online_status=""
+				continue
+			fi
 			[ ! -z "$online_mac" ] && mac_online_status="`echo "$mark_mac_list"|grep -i $online_mac|grep -v "^$"|sort -u|head -n1`${mac_online_status}"
 		done
 	fi
