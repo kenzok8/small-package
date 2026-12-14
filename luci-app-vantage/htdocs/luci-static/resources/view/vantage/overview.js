@@ -180,7 +180,7 @@ var TILE_SLOW_MS = 500;
    answer stands that long after a call that failed */
 var TILE_RETRY_MS = 60 * 1000;
 var STORE_KEY = 'vantage.hist.v1';
-var VERSION = '1.3.6';                /* this package's, as its Makefile has it (tests/version.test.js) */
+var VERSION = '1.3.8';                /* this package's, as its Makefile has it (tests/version.test.js) */
 var SVGNS = 'http://www.w3.org/2000/svg';
 var HOSTAPD_OBJ = /^[A-Za-z0-9_.-]{1,64}$/;
 
@@ -281,9 +281,13 @@ var callAccess = rpc.declare({ object: 'session', method: 'access', params: [ 's
    login may ask (tileIds), and for nothing else */
 var callAcls = rpc.declare({ object: 'session', method: 'access', expect: { '': {} } });
 
-/* ubus / libubox serializes an empty table ({}) as [] over JSON-RPC (#265). */
+/* ubus / libubox serializes an empty table ({}) as [] inside a reply (#265),
+   and omits the payload altogether for an empty top-level reply (result: [0]),
+   which LuCI resolves to 0 (reject: true turns every non-zero ubus status
+   into a rejection, so only an OK empty reply reaches here, #271). */
 function record(v) { return v && typeof v === 'object' && !Array.isArray(v); }
 function table(v) { return record(v) ? v : (Array.isArray(v) && !v.length ? {} : null); }
+function rpcTable(v) { return v === 0 || v === undefined ? {} : table(v); }
 
 var hostapdCalls = {};
 function hostapd(ifname, method) {
@@ -616,7 +620,7 @@ var STORE_SAVE_MS = 30 * 1000;
    dotted numbers, this one and the kept one alike: anything else kept
    counts as nothing kept, and with a VERSION of another form there is
    no line. */
-var NEWS_URL = 'https://github.com/anothaDev/luci-theme-vantage/blob/v1.3.6/CHANGELOG.md';
+var NEWS_URL = 'https://github.com/anothaDev/luci-theme-vantage/blob/v1.3.8/CHANGELOG.md';
 var SEEN_KEY = 'vantage.seen.v1';
 var VERSION_FORM = /^\d{1,4}(\.\d{1,4}){1,3}$/;
 
@@ -1222,7 +1226,7 @@ return view.extend(Object.assign({
 			   reply without the uptime every answer carries */
 			var info = (r[0] && typeof r[0] === 'object' && !Array.isArray(r[0])) ? r[0] : {};
 			var lost = !(typeof info.uptime === 'number' && isFinite(info.uptime));
-			var wifiRaw = table(r[4]);
+			var wifiRaw = slow ? rpcTable(r[4]) : table(r[4]);
 			var wifiDevs = wifiRaw && Object.keys(wifiRaw).every(function(k) { return record(wifiRaw[k]); }) ? wifiRaw : null;
 			var wiredReply = record(r[7]) ? r[7] : {};
 			var wiredRead = Array.isArray(wiredReply.hosts) && !wiredReply.unavailable;
@@ -1259,7 +1263,7 @@ return view.extend(Object.assign({
 			var per = [];
 			/* a failed call keeps the last reply, is asked again next poll
 			   and spends none of the extra tries after a new device */
-			var hintsReply = hintsDue ? table(r[5]) : null;
+			var hintsReply = hintsDue ? rpcTable(r[5]) : null;
 			if (hintsReply) {
 				self.hintsCache = hintsReply;
 				self.hintsAt = started;

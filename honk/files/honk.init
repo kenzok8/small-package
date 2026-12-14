@@ -91,6 +91,9 @@ start_service() {
 	procd_set_param stdout 1
 	procd_set_param stderr 1
 	procd_set_param respawn 3600 5 5
+	# 控制面预算按 nofile 推算：默认 4096 只给到约 160 条 TCP 流 / 168 个 UDP 会话，
+	# 家用多设备很容易打满（README 已知限制）。拉高后 flow 预算跟着涨。
+	procd_set_param limits nofile="65535 65535"
 	procd_set_param term_timeout 20
 	procd_close_instance
 }

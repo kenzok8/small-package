@@ -25,6 +25,8 @@ load_settings() {
 	config_get_bool initialized main initialized 0
 	config_get config_file main config_file /etc/honk/config.dae
 	config_get listen_port main listen_port 9527
+	# 启动时的绑定地址覆盖；config.dae 仍由面板托管时会在启动前同步进去。
+	config_get listen_host main listen_host ''
 	config_get_bool clash_api_enabled main clash_api_enabled 0
 	config_get clash_api_port main clash_api_port 9090
 	config_get clash_api_secret main clash_api_secret ''
@@ -451,6 +453,48 @@ close_open_clash_api() {
 	return 0
 }
 
+# UCI 里的 listen_host 是启动时的绑定地址覆盖。config.dae 仍由面板托管（settings_owner=file）
+# 时，启动前把不一致的 listen 行改掉，否则改了 UCI 重启也不生效。只改那一行，其余原样保留。
+sync_listen_host() {
+	[ -n "$listen_host" ] || return 0
+	[ "$settings_owner" = file ] || return 0
+	[ -f /etc/honk/config.dae ] && [ ! -L /etc/honk/config.dae ] || return 0
+	case "$listen_host" in
+		*[!0-9A-Za-z.:_-]*) logger -t honk "listen_host contains invalid characters, ignored"; return 0 ;;
+	esac
+	_slh_cur=$(sed -n "s/^[[:space:]]*listen:[[:space:]]*'\(.*\):\([0-9][0-9]*\)'[[:space:]]*$/\1 \2/p" /etc/honk/config.dae 2>/dev/null | head -n 1)
+	[ -n "$_slh_cur" ] || return 0
+	_slh_port=${_slh_cur##* }
+	[ "${_slh_cur% *}" != "$listen_host" ] || return 0
+	_slh_dir=$(mktemp -d /etc/honk/.listen-host.XXXXXX) || return 0
+	_slh_cand=$_slh_dir/config.dae
+	if ! awk -v host="$listen_host" -v port="$_slh_port" '
+		/^[[:space:]]*native_api[[:space:]]*\{/ { nat = 1 }
+		nat && /^[[:space:]]*listen[[:space:]]*:/ {
+			match($0, /^[[:space:]]*/)
+			printf "%slisten: '\''%s:%s'\''\n", substr($0, 1, RLENGTH), host, port
+			n++
+			next
+		}
+		nat && /^[[:space:]]*\}/ { nat = 0 }
+		{ print }
+		END { exit (n == 1 ? 0 : 1) }
+	' /etc/honk/config.dae > "$_slh_cand" 2>/dev/null || \
+		! "$HONK_CORE" config validate --config "$_slh_cand" >/dev/null 2>&1; then
+		logger -t honk "listen_host rewrite skipped: layout mismatch or failed validation"
+		rm -rf "$_slh_dir"
+		return 0
+	fi
+	chmod 0600 "$_slh_cand" 2>/dev/null || :
+	if mv -f "$_slh_cand" /etc/honk/config.dae; then
+		logger -t honk "listen address applied from uci listen_host: $listen_host:$_slh_port"
+	else
+		logger -t honk "listen_host rewrite failed: config.dae not replaced"
+	fi
+	rm -rf "$_slh_dir"
+	return 0
+}
+
 # Auto-adapt factory runtime fields (LAN interface, listen IP, nfqueue, local-direct)
 # on first start while preserving any user-added subscription/node/group/routing blocks.
 ensure_runtime_ready() {
@@ -501,6 +545,7 @@ preflight() {
 
 prepare_runtime() {
 	preflight || return 1
+	sync_listen_host
 	for module in sch_ingress cls_bpf veth; do
 		module_loaded "$module" || modprobe "$module" || { fail "无法加载内核模块 $module，请确认对应 kmod 包已安装"; return 1; }
 	done

@@ -7,7 +7,20 @@ packages are listed at
 <https://github.com/anothaDev/luci-theme-vantage/releases> and in the
 [signed repositories](https://anothadev.github.io/luci-theme-vantage/).
 
-## 1.3.7 - unreleased
+## 1.3.8 - 2026-12-13
+
+- **Wired-only devices with payload-free empty ubus replies** (#271,
+  [@ok8688](https://github.com/ok8688)). When OpenWrt's `uhttpd-mod-ubus`
+  serializes an empty top-level ubus table (`luci.vantage wireless` on a
+  device with no radios or `/etc/config/wireless`, or `luci-rpc
+  getHostHints` with no hosts) as `{"result":[0]}` with no second
+  element, LuCI's `rpc.js` resolves the call to `0` (`UBUS_STATUS_OK`).
+  Top-level `reject: true` table calls now normalize `0` (and
+  `undefined`) to `{}` while keeping non-zero ubus errors and malformed
+  payloads as failures, restoring the wired-only layout and its network
+  path interfaces (`lan`, WireGuard, VLANs).
+
+## 1.3.7 - 2026-12-13
 
 - **Wired-only devices without wireless config** (#265,
   [@ok8688](https://github.com/ok8688)). When OpenWrt serializes an
@@ -24,6 +37,14 @@ packages are listed at
   addition, a hardware-offloaded DSA uplink no longer switches its
   statistics device to a conduit whose RX or TX byte counter is stuck
   at zero while the DSA port itself counts traffic.
+- **Dashboard motion: lower browser CPU usage** (#263, #264,
+  [@Avinava](https://github.com/Avinava)). The network path's flow dots
+  now pause while the path is scrolled out of view and resume where they
+  stood when it returns. The status circle's ring, the Live beat and the
+  flow dots now run as native browser animations with stepped timing
+  (`steps()`, 20 steps a second) instead of being moved by a 20 Hz
+  script clock, removing thousands of main-thread style recalculations a
+  minute.
 
 ## 1.3.6 - 2026-12-12
 
