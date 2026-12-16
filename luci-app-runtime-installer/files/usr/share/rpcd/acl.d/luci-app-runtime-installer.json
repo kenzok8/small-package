@@ -1,0 +1,79 @@
+{
+	"luci-app-runtime-installer": {
+		"description": "Grant access to runtime-installer service scripts",
+		"read": {
+			"file": {
+				"/usr/libexec/runtime-installer/detect.sh": [
+					"exec"
+				],
+				"/usr/libexec/runtime-installer/status.sh": [
+					"exec"
+				],
+				"/usr/libexec/runtime-installer/log.sh": [
+					"exec"
+				],
+				"/usr/libexec/runtime-installer/start.sh": [
+					"exec"
+				],
+				"/usr/libexec/runtime-installer/uninstall.sh": [
+					"exec"
+				],
+				"/usr/libexec/runtime-installer/remove-app.sh": [
+					"exec"
+				],
+				"/usr/libexec/runtime-installer/setmirror.sh": [
+					"exec"
+				],
+				"/usr/libexec/runtime-installer/setjava.sh": [
+					"exec"
+				],
+				"/usr/libexec/runtime-installer/stop.sh": [
+					"exec"
+				],
+				"/usr/libexec/runtime-installer/setver.sh": [
+					"exec"
+				]
+			},
+			"uci": [
+				"runtime_installer"
+			]
+		},
+		"write": {
+			"file": {
+				"/usr/libexec/runtime-installer/detect.sh": [
+					"exec"
+				],
+				"/usr/libexec/runtime-installer/status.sh": [
+					"exec"
+				],
+				"/usr/libexec/runtime-installer/log.sh": [
+					"exec"
+				],
+				"/usr/libexec/runtime-installer/start.sh": [
+					"exec"
+				],
+				"/usr/libexec/runtime-installer/uninstall.sh": [
+					"exec"
+				],
+				"/usr/libexec/runtime-installer/remove-app.sh": [
+					"exec"
+				],
+				"/usr/libexec/runtime-installer/setmirror.sh": [
+					"exec"
+				],
+				"/usr/libexec/runtime-installer/setjava.sh": [
+					"exec"
+				],
+				"/usr/libexec/runtime-installer/stop.sh": [
+					"exec"
+				],
+				"/usr/libexec/runtime-installer/setver.sh": [
+					"exec"
+				]
+			},
+			"uci": [
+				"runtime_installer"
+			]
+		}
+	}
+}

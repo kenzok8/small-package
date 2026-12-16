@@ -9,10 +9,10 @@
 'require form';
 'require fs';
 'require poll';
-'require rpc';
 'require uci';
 'require ui';
 'require view';
+'require homeproxy as hp';
 
 const hp_dir = '/var/run/homeproxy';
 
@@ -28,13 +28,7 @@ const connectionSites = [
 const connectionTestTimeout = 10000;
 
 function getConnectionStatus() {
-	const callConnStat = rpc.declare({
-		object: 'luci.homeproxy',
-		method: 'connection_check',
-		params: ['site'],
-		nobatch: true,
-		expect: { '': {} }
-	});
+	const callConnStat = hp.declareRPC('connection_check', ['site'], { nobatch: true });
 
 	const table = E('table', { 'class': 'table' }, [
 		E('tr', { 'class': 'tr table-titles' }, [
@@ -98,22 +92,11 @@ function getConnectionStatus() {
 			dom.content(elements.latency, '-');
 		});
 
-		return new Promise((resolve) => {
-			let settled = false;
-			const finish = (result) => {
-				if (settled)
-					return;
-
-				settled = true;
-				resolve(result);
-			};
-			const timer = window.setTimeout(() => finish({ timed_out: true }), connectionTestTimeout);
-
-			L.resolveDefault(callConnStat('all'), { results: [] }).then((result) => {
-				window.clearTimeout(timer);
-				finish(result);
-			});
-		}).then((result) => {
+		let timer;
+		const timeout = new Promise(resolve => {
+			timer = window.setTimeout(() => resolve({ timed_out: true }), connectionTestTimeout);
+		});
+		return Promise.race([L.resolveDefault(callConnStat('all'), { results: [] }), timeout]).then((result) => {
 			if (currentGeneration !== generation)
 				return;
 
@@ -128,6 +111,7 @@ function getConnectionStatus() {
 				});
 			});
 		}).finally(() => {
+			window.clearTimeout(timer);
 			if (currentGeneration === generation) {
 				running = false;
 				testButton.disabled = false;
@@ -168,18 +152,8 @@ const resources = [
 ];
 
 function getResources(o) {
-	const callResStatus = rpc.declare({
-		object: 'luci.homeproxy',
-		method: 'resources_get',
-		expect: { '': {} },
-		reject: true
-	});
-	const callResUpdate = rpc.declare({
-		object: 'luci.homeproxy',
-		method: 'resources_update',
-		expect: { '': {} },
-		reject: true
-	});
+	const callResStatus = hp.declareRPC('resources_get', [], { reject: true });
+	const callResUpdate = hp.declareRPC('resources_update', [], { reject: true });
 
 	return callResStatus().then((initial) => {
 		let running = false;
@@ -354,19 +328,8 @@ function showSubscriptionNodes() {
 function getRuntimeLog(o, name, _option_index, section_id, _in_table) {
 	const filename = o.option.split('_')[1];
 
-	let section, log_level_el;
-	switch (filename) {
-	case 'homeproxy':
-		section = null;
-		break;
-	case 'sing-box-c':
-		section = 'config';
-		break;
-	case 'sing-box-s':
-		section = 'server';
-		break;
-	}
-
+	const section = { 'sing-box-c': 'config', 'sing-box-s': 'server' }[filename];
+	let log_level_el;
 	if (section) {
 		const selected = uci.get('homeproxy', section, 'log_level') || 'warn';
 		const choices = {
@@ -399,12 +362,7 @@ function getRuntimeLog(o, name, _option_index, section_id, _in_table) {
 		});
 	}
 
-	const callLogClean = rpc.declare({
-		object: 'luci.homeproxy',
-		method: 'log_clean',
-		params: ['type'],
-		expect: { '': {} }
-	});
+	const callLogClean = hp.declareRPC('log_clean', ['type']);
 
 	const log_textarea = E('textarea', {
 		'id': filename + '-log',
@@ -484,14 +442,14 @@ return view.extend({
 		s = m.section(form.NamedSection, 'config', 'homeproxy');
 		s.anonymous = true;
 
-		o = s.option(form.DummyValue, '_homeproxy_logview');
-		o.render = L.bind(getRuntimeLog, this, o, _('HomeProxy'));
-
-		o = s.option(form.DummyValue, '_sing-box-c_logview');
-		o.render = L.bind(getRuntimeLog, this, o, _('sing-box Client'));
-
-		o = s.option(form.DummyValue, '_sing-box-s_logview');
-		o.render = L.bind(getRuntimeLog, this, o, _('sing-box Server'));
+		for (const [filename, title] of [
+			['homeproxy', _('HomeProxy')],
+			['sing-box-c', _('sing-box Client')],
+			['sing-box-s', _('sing-box Server')]
+		]) {
+			o = s.option(form.DummyValue, '_' + filename + '_logview');
+			o.render = L.bind(getRuntimeLog, this, o, title);
+		}
 
 		return m.render();
 	},

@@ -5,17 +5,9 @@
 
 SCRIPTS_DIR="/etc/homeproxy/scripts"
 
-UPDATE_PROXY=""
-if [ "$(uci -q get homeproxy.subscription.update_via_proxy)" = "1" ]; then
-	MIXED_PORT="$(uci -q get homeproxy.infra.mixed_port)"
-	case "$MIXED_PORT" in
-	''|*[!0-9]*) MIXED_PORT="5330" ;;
-	esac
-	UPDATE_PROXY="http://127.0.0.1:$MIXED_PORT"
-fi
-
-HOMEPROXY_UPDATE_SOURCE=scheduled HOMEPROXY_UPDATE_PROXY="$UPDATE_PROXY" "$SCRIPTS_DIR"/update_resources.sh
+export HOMEPROXY_UPDATE_SOURCE=scheduled
+"$SCRIPTS_DIR"/update_resources.sh
 
 if [ -n "$(uci -q get homeproxy.subscription.subscription_url)" ]; then
-	HOMEPROXY_UPDATE_SOURCE=scheduled "$SCRIPTS_DIR"/update_subscriptions.sh
+	"$SCRIPTS_DIR"/update_subscriptions.sh
 fi

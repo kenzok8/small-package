@@ -43,6 +43,7 @@ const luciPath = process.env.LUCI_JS || path.resolve(__dirname, '../../../luci/m
 		await page.evaluate(() => {
 			window.dom = LuCI.prototype.dom;
 			window.E = dom.create.bind(dom);
+			window.L = { url: (...parts) => '/cgi-bin/luci/' + parts.join('/') };
 		});
 		const source = fs.readFileSync(path.join(__dirname, '../htdocs/luci-static/resources/view/fakemesh/topology.js'), 'utf8');
 		await page.evaluate(source => {window.topology = new Function('view', 'rpc', source)({extend: value=>value}, window.rpc);}, source);
@@ -188,6 +189,90 @@ const luciPath = process.env.LUCI_JS || path.resolve(__dirname, '../../../luci/m
 			await new Promise(resolve => setTimeout(resolve, 50));
 			check(window.fmInjected === undefined, 'topology data executed script');
 		});
+		await page.evaluate(async () => {
+			const t = window.topology;
+			document.querySelector('.fm-view').remove();
+			t.viewMode = 'minimap';
+			document.body.append(t.render(null));
+			const page = document.querySelector('.fm-view');
+			const canvas = document.getElementById('fm-topology-canvas');
+			const summary = document.getElementById('fm-topology-summary');
+			check(!summary.textContent && page.querySelector('.fm-toolbar').hidden, 'first load failure showed fake counts');
+			window.setTopology = async data => {
+				window.nextTopology = data;
+				await window.pollCallback();
+				check(!t.refreshFailed, 'failed to render ' + data.current_role);
+			};
+			const client = {mac:'02:00:00:00:01:ff', node_id:'local', hostname:'Laptop', access_type:'wired'};
+			const local = {id:'local', role:'standalone', online:true, hostname:'Home', ip:'192.168.1.1', uplink:{type:'root'}};
+			await setTopology({enabled:false, current_node_id:'local', current_role:'standalone', nodes:[local], clients:[client]});
+			check(summary.textContent.includes('FakeMesh is disabled') && summary.querySelector('a').getAttribute('href').endsWith('/admin/mesh/fakemesh'), 'disabled status or settings link missing');
+			check(!page.querySelector('.fm-toolbar').hidden && page.querySelector('.fm-views').hidden, 'single mode controls');
+			check(!page.querySelector('.fm-diagram, .fm-wan-box, .fm-uplink-badge, .fm-wan'), 'standalone invented an uplink');
+			check(!page.textContent.includes('Agent') && !page.textContent.includes('Controller') && !page.textContent.includes('Mesh Nodes'), 'standalone mesh labels');
+			check(canvas.querySelector('.fm-client-card').textContent.includes('Laptop'), 'standalone lost clients');
+			canvas.querySelector('.fm-focused-actions button').click();
+			check(document.querySelector('.fm-detail-modal').textContent.includes('Standalone'), 'standalone modal role');
+			ui.hideModal();
+			const ac = {id:'ac', role:'controller', online:true, hostname:'Home', ip:'192.168.1.1', uplink:{type:'root',proto:'pppoe',wan_ip:'203.0.113.8',online:true}};
+			const mesh = {enabled:true, mesh_id:'House', current_node_id:'ac', current_role:'controller', nodes:[ac], clients:[]};
+			await setTopology(mesh);
+			check(!summary.querySelector('a') && summary.textContent.includes('No other mesh nodes'), 'single AC state');
+			check(canvas.textContent.includes('PPPoE') && !canvas.textContent.includes('Backhaul Link'), 'controller has empty backhaul or missing WAN');
+			check(canvas.textContent.includes('No terminal devices'), 'no clients message');
+			const wap = {id:'ap',role:'wap',hostname:'Study',online:true,ip:'192.168.1.2',parent_id:'ac',uplink:{type:'unknown'}};
+			const agent = {id:'agent',role:'agent',hostname:'Hall',online:true,ip:'192.168.1.3',parent_id:'ap',uplink:{type:'wired',port:'LAN1',speed:'1000M'}};
+			await setTopology({...mesh,current_node_id:'ap',current_role:'wap',nodes:[{...ac,online:false},wap],clients:[{...client,node_id:'ap'}]});
+			check(summary.textContent.includes('Controller unavailable') && !summary.textContent.includes('Mesh Nodes'), 'unreachable AC counted as real node');
+			check(canvas.textContent.includes('Wired AP') && canvas.textContent.includes('Unknown link') && !canvas.textContent.includes('203.0.113.8'), 'fallback link/role');
+			check(!canvas.querySelector('a, .fm-diagram, .fm-wan'), 'fallback showed invented AC, management or WAN');
+			await setTopology({...mesh,current_node_id:'ap',current_role:'wap'});
+			check(summary.textContent.includes('not listed') && !canvas.querySelector('.badge-local'), 'pending AP impersonated AC');
+			const radio = {id:'wifi',role:'agent',hostname:'Bedroom',online:true,parent_id:'ac',uplink:{type:'wireless',band:'6G',signal:-75}};
+			const offline = {id:'lost',role:'agent',role_known:false,online:false,ip:'192.168.1.7',parent_id:'ac',hostname:'Unavailable'};
+			window.mixed = {...mesh, current_node_id:'ap',current_role:'wap',nodes:[ac,wap,agent,radio,offline],clients:[{...client,node_id:'agent'}]};
+			await setTopology(mixed);
+			const chip = id => page.querySelector('[data-fm-key="node:' + id + '"] > .fm-chip');
+			check(!page.querySelector('.fm-views').hidden && chip('ap').matches('.selected'), 'AC recovery did not restore the local selection');
+			check(chip('ap').textContent.includes('Wired AP') && chip('agent').textContent.includes('Agent Node'), 'backhaul overrode actual role');
+			check(chip('wifi').parentElement.parentElement.querySelector('.link-poor'), 'weak wireless link missed');
+			check(chip('lost').textContent.includes('Offline') && !chip('lost').textContent.includes('Agent Node'), 'inferred offline role');
+			chip('lost').click();
+			check(!canvas.querySelector('.fm-node-card a') && canvas.querySelector('.fm-clients-empty').textContent.includes('offline'), 'offline management or client state');
+			chip('agent').dispatchEvent(new KeyboardEvent('keydown', {key:'Enter',bubbles:true}));
+			check(canvas.querySelector('.fm-node-card').textContent.includes('1000M'), 'selected wired agent did not retain actual speed');
+			canvas.querySelector('.fm-hero-val button').click();
+			check(chip('ap').matches('.selected'), 'parent navigation failed');
+			chip('agent').click();
+			await setTopology({...mixed, nodes: mixed.nodes.filter(n => n.id !== 'agent'), clients:[]});
+			check(chip('ap').matches('.selected'), 'missing selection did not return to the current AP');
+			await setTopology(mixed);
+			check(chip('ap').matches('.selected'), 'refresh lost current selection');
+			mixed.nodes[1].hostname = 'W'.repeat(150);
+			mixed.nodes[1].model = 'LongModel'.repeat(16);
+			mixed.clients[0].ip6 = ['2001:db8:aaaa:bbbb:cccc:dddd:ffff:1234'];
+			await setTopology(mixed);
+		});
+		for (const width of [320,390,768,940,1280]) {
+			await page.setViewport({width,height:810});
+			await page.evaluate(async () => {
+				const t = window.topology;
+				const extra = Array.from({length:4}, (_,i) => ({id:'room'+i,role:'agent',online:true,
+					hostname:'Room '+i,parent_id:'ac',uplink:{type:'wireless',band:'5G'}}));
+				for (const mode of ['minimap','expanded','many']) {
+					t.viewMode = mode === 'many' ? 'minimap' : mode;
+					await setTopology(mode === 'many' ? {...mixed, nodes:mixed.nodes.concat(extra)} : mixed);
+					const page = document.querySelector('.fm-view');
+					check(page.scrollWidth <= page.clientWidth + 1, mode + ' overflow at ' + innerWidth);
+					const chips = Array.from(page.querySelectorAll('.fm-chip'));
+					for (const chip of chips) {
+						const box = chip.getBoundingClientRect();
+						check(box.left >= 0 && box.right <= innerWidth, 'unreachable chip at ' + innerWidth);
+					}
+				}
+			});
+		}
+		console.log('Chromium scenarios passed: initial error, disabled, single AC, unavailable AC, role changes, multi-hop, offline and 320–1280px layouts.');
 		console.log('Chromium text checks passed: literal Mesh ID, node/client names, model, IPs, SSID and modal titles in both views and across polls.');
 		console.log('Chromium detail checks passed: live node/client data, focus, removal/return, failures, backdrop, closed/unrelated dialogs.');
 		assert.deepEqual(errors, []);

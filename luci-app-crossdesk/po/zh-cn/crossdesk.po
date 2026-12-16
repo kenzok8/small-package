@@ -1,0 +1,113 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: luci-app-crossdesk\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: zh-CN\n"
+
+msgid "CrossDesk"
+msgstr "CrossDesk"
+
+msgid "Self-hosted CrossDesk signaling and TURN relay service. Requires the official crossdesk/crossdesk-server image."
+msgstr "自托管 CrossDesk 信令与 TURN 中继服务，使用官方 crossdesk/crossdesk-server 镜像。"
+
+msgid "Official website:"
+msgstr "官方网站："
+
+msgid "Status"
+msgstr "状态"
+
+msgid "Service Status"
+msgstr "服务状态"
+
+msgid "CrossDesk status:"
+msgstr "CrossDesk 状态："
+
+msgid "Setup"
+msgstr "设置"
+
+msgid "The following parameters will only take effect during installation or upgrade:"
+msgstr "以下参数仅在安装或升级时生效："
+
+msgid "Signaling Port"
+msgstr "信令端口"
+
+msgid "STUN/TURN Port"
+msgstr "STUN/TURN 端口"
+
+msgid "TURN Min Port"
+msgstr "TURN 最小端口"
+
+msgid "TURN Max Port"
+msgstr "TURN 最大端口"
+
+msgid "External IP"
+msgstr "公网 IP"
+
+msgid "Auto-detected when empty; supports IPv4 and IPv6 public addresses"
+msgstr "留空自动探测；支持 IPv4 与 IPv6 公网地址"
+
+msgid "Internal IP"
+msgstr "内网 IP"
+
+msgid "Coturn bind address (IPv4/IPv6); defaults to the LAN IP"
+msgstr "Coturn 绑定地址（IPv4/IPv6），默认使用 LAN IP"
+
+msgid "Server Image"
+msgstr "服务镜像"
+
+msgid "Config path"
+msgstr "配置路径"
+
+msgid "External disks are listed first (largest free space); the quickstart directory is the fallback."
+msgstr "外置硬盘排在前面（剩余空间最大优先）；quickstart 目录作为兜底。"
+
+msgid "Admin Username"
+msgstr "后台账号"
+
+msgid "Admin Password"
+msgstr "后台密码"
+
+msgid "CrossDesk is running"
+msgstr "CrossDesk 运行中"
+
+msgid "CrossDesk is not running"
+msgstr "CrossDesk 未运行"
+
+msgid "Data Directory"
+msgstr "数据目录"
+
+msgid "Not configured yet; showing the default candidate. Pick a data disk in the Config path field, then click Upgrade/Apply."
+msgstr "尚未配置，显示默认候选；请在「配置路径」中选择数据盘，然后点右下角「升级/应用」。"
+
+msgid "Leave empty to disable the admin dashboard. Set both username and password to enable https://server-address:9099/admin."
+msgstr "留空则不启用管理后台；同时填写账号和密码后，启用 https://服务器地址:9099/admin。"
+
+msgid "Root Certificate"
+msgstr "根证书"
+
+msgid "Client root certificate:"
+msgstr "客户端根证书："
+
+msgid "Import it into each client trust store; the generated certificate only covers the configured External IP."
+msgstr "请导入各客户端系统信任库；自动生成的证书只覆盖所配置的公网 IP。"
+
+msgid "Certificate file names are fixed by the server; replace the contents with your own CA chain if needed."
+msgstr "证书文件名由服务端约定，如需可替换为自有 CA 证书链内容。"
+
+msgid "External certificate prefix:"
+msgstr "外部证书前缀："
+
+msgid "Certificate Prefix"
+msgstr "证书前缀"
+
+msgid "Prefix of an externally managed certificate (Lucky etc.); its .key/.crt are mapped onto the names CrossDesk requires."
+msgstr "外部证书（Lucky 等）的文件前缀；其 .key/.crt 会自动映射为 CrossDesk 需要的文件名。"
+
+msgid "Clients connect with WSS at"
+msgstr "客户端通过 WSS 连接端口"
+
+msgid "Open Admin"
+msgstr "打开管理后台"
+
+msgid "Admin dashboard requires both username and password to be set."
+msgstr "管理后台需要同时设置账号和密码才会启用。"

@@ -7,7 +7,7 @@
 
 'use strict';
 
-import { readfile, writefile } from 'fs';
+import { readfile } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 
@@ -16,8 +16,10 @@ import {
 	isEmpty, normalizeDomainList, normalizeList,
 	domainListPath, rejectConfig, resolveLanPolicy, splitDomainList,
 	strToBool, strToInt, strToTime,
-	removeBlankAttrs, renderEndpoint, renderOutbound, validation, HP_DIR, RUN_DIR
+	writeConfig, validation, HP_DIR, RUN_DIR
 } from 'homeproxy';
+
+import { renderNode } from 'protocol';
 
 const ubus = connect();
 
@@ -42,22 +44,6 @@ const lan_policy = resolveLanPolicy(uci, uciconfig);
 const node_outbound_tags = createNodeOutboundTags(uci, uciconfig);
 function get_node_outbound_tag(section_id) {
 	return node_outbound_tags[section_id] || `cfg-${section_id}-out`;
-}
-
-function domain_rule_set_tag(group, type) {
-	return `domain-${group.id}-${type}`;
-}
-
-function add_inline_domain_rule_set(rule_sets, group, type) {
-	const domains = type === 'suffix' ? group.suffixes : group.keywords;
-	if (!length(domains))
-		return;
-
-	push(rule_sets, {
-		type: 'inline',
-		tag: domain_rule_set_tag(group, type),
-		rules: [type === 'suffix' ? { domain_suffix: domains } : { domain_keyword: domains }]
-	});
 }
 
 let wan_dns = ubus.call('network.interface', 'status', {'interface': 'wan'})?.['dns-server']?.[0];
@@ -107,13 +93,18 @@ const dns_evaluate_timeout = '3s';
 
 let domain_groups = [];
 
-function add_domain_group(id, kind, node) {
+function read_domain_group(id) {
 	const domains = normalizeDomainList(readfile(domainListPath(id)));
 	if (!length(domains))
 		return;
 
-	const split_domains = splitDomainList(domains);
-	push(domain_groups, { id, kind, node, ...split_domains });
+	return splitDomainList(domains);
+}
+
+function add_domain_group(id, kind) {
+	const domains = read_domain_group(id);
+	if (domains)
+		push(domain_groups, { id, kind, ...domains });
 }
 
 add_domain_group('direct', 'direct');
@@ -127,11 +118,10 @@ uci.foreach(uciconfig, 'domain_route', (cfg) => {
 	if (!match(id, /^[A-Za-z0-9_]+$/) || (id in ['direct', 'proxy']))
 		rejectConfig('Diversion group identifiers may only contain letters, digits and underscores, and must not be direct or proxy.');
 
-	const domains = normalizeDomainList(readfile(domainListPath(id)));
-	if (!length(domains))
+	const split_domains = read_domain_group(id);
+	if (!split_domains)
 		return;
 
-	const split_domains = splitDomainList(domains);
 	if (cfg.node === 'urltest') {
 		const nodes = filterExistingNodes(uci, uciconfig, cfg.urltest_nodes);
 		if (!length(nodes)) {
@@ -151,7 +141,7 @@ uci.foreach(uciconfig, 'domain_route', (cfg) => {
 		push(domain_groups, { id, kind: 'tailscale', ...split_domains });
 		return;
 	}
-	if (isEmpty(cfg.node) || isEmpty(uci.get_all(uciconfig, cfg.node))) {
+	if (isEmpty(cfg.node) || uci.get(uciconfig, cfg.node) !== 'node') {
 		warn(`Diversion group ${id} selects an unavailable node; using the main node.\n`);
 		push(domain_groups, { id, kind: 'main', ...split_domains });
 		return;
@@ -175,6 +165,25 @@ function domain_group_outbound_tag(group) {
 	if (group.node === main_node && main_node !== 'urltest')
 		return 'main-out';
 	return get_node_outbound_tag(group.node);
+}
+
+function domainRuleSets(group) {
+	let sets = [];
+	for (let kind in ['suffix', 'keyword']) {
+		const domains = kind === 'suffix' ? group.suffixes : group.keywords;
+		if (length(domains))
+			push(sets, {
+				type: 'inline',
+				tag: `domain-${group.id}-${kind}`,
+				rules: [kind === 'suffix' ? { domain_suffix: domains } : { domain_keyword: domains }]
+			});
+	}
+	return sets;
+}
+
+for (let group in domain_groups) {
+	group.outbound = domain_group_outbound_tag(group);
+	group.sets = domainRuleSets(group);
 }
 
 const default_interface = uci.get(uciconfig, ucicontrol, 'bind_interface'),
@@ -214,8 +223,17 @@ function normalize_cidrs(values) {
 	return map(values, (value) => match(value, /\//) ? value : `${value}/${match(value, /:/) ? 128 : 32}`);
 }
 
-function source_match(ipv4_option, ipv6_option, mac_option) {
-	const ips = normalize_cidrs(merge_control_options([ipv4_option, ipv6_option]));
+function merge_matches(matches) {
+	const rules = filter(matches, (rule) => rule);
+	if (length(rules) === 1)
+		return rules[0];
+	if (length(rules) > 1)
+		return { type: 'logical', mode: 'or', rules };
+	return null;
+}
+
+function source_match(ipv4_option, mac_option) {
+	const ips = normalize_cidrs(merge_control_options([ipv4_option]));
 	const macs = merge_control_options([mac_option]);
 	let rules = [];
 
@@ -224,11 +242,7 @@ function source_match(ipv4_option, ipv6_option, mac_option) {
 	if (length(macs))
 		push(rules, { source_mac_address: macs });
 
-	if (length(rules) === 1)
-		return rules[0];
-	if (length(rules) > 1)
-		return { type: 'logical', mode: 'or', rules };
-	return null;
+	return merge_matches(rules);
 }
 
 function destination_match(ipv4_option, ipv6_option) {
@@ -256,11 +270,7 @@ function routing_port_match() {
 	if (length(ranges))
 		push(rules, { port_range: ranges });
 
-	if (length(rules) === 1)
-		return rules[0];
-	if (length(rules) > 1)
-		return { type: 'logical', mode: 'or', rules };
-	return null;
+	return merge_matches(rules);
 }
 
 function push_route(rules, match_rule, outbound, invert) {
@@ -311,26 +321,17 @@ function tun_unlisted_match(match_rule) {
 	return tun_match({ ...match_rule, invert: !match_rule.invert });
 }
 
-function merge_matches(matches) {
-	const rules = filter(matches, (rule) => rule);
-	if (length(rules) === 1)
-		return rules[0];
-	if (length(rules) > 1)
-		return { type: 'logical', mode: 'or', rules };
-	return null;
-}
-
 function get_control_matches() {
 	const included_ports = routing_port_match();
 	const proxy_source = lan_policy.use_proxy_list ?
-		source_match('lan_proxy_ipv4_ips', null, 'lan_proxy_mac_addrs') : null;
+		source_match('lan_proxy_ipv4_ips', 'lan_proxy_mac_addrs') : null;
 	const auto_source = lan_policy.use_rule_proxy_list ?
-		source_match('lan_auto_proxy_ipv4_ips', null, 'lan_auto_proxy_mac_addrs') : null;
+		source_match('lan_auto_proxy_ipv4_ips', 'lan_auto_proxy_mac_addrs') : null;
 
 	return {
 		restrict_to_list: lan_policy.restrict_to_list,
 		direct_source: lan_policy.use_direct_list ?
-			source_match('lan_direct_ipv4_ips', null, 'lan_direct_mac_addrs') : null,
+			source_match('lan_direct_ipv4_ips', 'lan_direct_mac_addrs') : null,
 		proxy_source,
 		listed_source: lan_policy.restrict_to_list ? merge_matches([auto_source, proxy_source]) : null,
 		wan_proxy: lan_policy.use_proxy_list ? destination_match('wan_proxy_ipv4_ips', 'wan_proxy_ipv6_ips') : null,
@@ -441,20 +442,6 @@ function parse_dnsserver(option, default_protocol) {
 	};
 }
 
-function generate_outbound(node) {
-	const outbound = renderOutbound(node);
-	if (outbound && node['.name'])
-		outbound.tag = get_node_outbound_tag(node['.name']);
-	return outbound;
-}
-
-function generate_endpoint(node) {
-	const endpoint = renderEndpoint(node);
-	if (endpoint && node['.name'])
-		endpoint.tag = get_node_outbound_tag(node['.name']);
-	return endpoint;
-}
-
 /* Config helper end */
 
 const config = {};
@@ -528,10 +515,10 @@ if (!isEmpty(main_node)) {
 	function domain_group_dns_server(group) {
 		if (group.kind === 'direct')
 			return (routing_mode === 'bypass_mainland_china') ? 'china-dns' : 'default-dns';
-		if (group.kind === 'main' || domain_group_outbound_tag(group) === 'main-out')
+		if (group.kind === 'main' || group.outbound === 'main-out')
 			return 'main-dns';
 
-		const outbound = domain_group_outbound_tag(group);
+		const outbound = group.outbound;
 		if (outbound in diversion_dns_servers)
 			return diversion_dns_servers[outbound];
 
@@ -546,24 +533,11 @@ if (!isEmpty(main_node)) {
 		return tag;
 	}
 
-	function add_domain_dns_rules(group) {
+	for (let group in domain_groups) {
 		const server = domain_group_dns_server(group);
-		if (length(group.suffixes))
-			push(config.dns.rules, {
-				rule_set: domain_rule_set_tag(group, 'suffix'),
-				action: 'route',
-				server
-			});
-		if (length(group.keywords))
-			push(config.dns.rules, {
-				rule_set: domain_rule_set_tag(group, 'keyword'),
-				action: 'route',
-				server
-			});
+		for (let set in group.sets)
+			push(config.dns.rules, { rule_set: set.tag, action: 'route', server });
 	}
-
-	for (let group in domain_groups)
-		add_domain_dns_rules(group);
 
 	if (routing_mode === 'bypass_mainland_china') {
 		push(config.dns.servers, {
@@ -688,24 +662,16 @@ if (!isEmpty(main_node)) {
 			return emitted_nodes[section_id];
 
 		const node = uci.get_all(uciconfig, section_id) || {};
-		if (isEmpty(node))
+		if (node['.type'] !== 'node')
 			rejectConfig(`Node ${section_id} is unavailable.`);
 
-		emitted_nodes[section_id] = tag || get_node_outbound_tag(section_id);
-		if (node.type === 'wireguard') {
-			const endpoint = generate_endpoint(node);
-			if (endpoint) {
-				endpoint.tag = tag || get_node_outbound_tag(section_id);
-				push(config.endpoints, endpoint);
-			}
-		} else {
-			const outbound = generate_outbound(node);
-			if (outbound) {
-				addECHDNS(config, node, make_domain_resolver());
-				outbound.tag = tag || get_node_outbound_tag(section_id);
-				push(config.outbounds, outbound);
-			}
-		}
+		const target = renderNode(node, tag || get_node_outbound_tag(section_id));
+		if (!target?.type)
+			rejectConfig(`Node ${section_id} is unavailable.`);
+		if (node.type !== 'wireguard')
+			addECHDNS(config, node, make_domain_resolver());
+		push(node.type === 'wireguard' ? config.endpoints : config.outbounds, target);
+		emitted_nodes[section_id] = target.tag;
 		return emitted_nodes[section_id];
 	}
 	function append_urltest(tag, nodes, cfg, prefix) {
@@ -741,7 +707,7 @@ if (!isEmpty(main_node)) {
 		if (group.kind === 'node' && !(group.node === main_node && main_node !== 'urltest'))
 			append_required_node(group.node);
 		else if (group.kind === 'urltest')
-			append_urltest(domain_group_outbound_tag(group), group.nodes, {
+			append_urltest(group.outbound, group.nodes, {
 				urltest_interrupt_exist_connections: group.cfg.urltest_interrupt_exist_connections
 			}, '');
 }
@@ -778,17 +744,13 @@ if (!isEmpty(main_node)) {
 	add_control_pre_match_policy_rules(config.route.rules, control, 'main-out');
 
 	for (let group in domain_groups) {
-		const outbound = domain_group_outbound_tag(group);
-		for (let type in ['suffix', 'keyword']) {
-			const domains = type === 'suffix' ? group.suffixes : group.keywords;
-			if (!length(domains))
-				continue;
-
-			const match_rule = tun_match({ rule_set: domain_rule_set_tag(group, type) });
+		for (let set in group.sets) {
+			push(config.route.rule_set, set);
+			const rule = tun_match({ rule_set: set.tag });
 			if (group.kind === 'direct')
-				push_bypass(config.route.rules, match_rule);
+				push_bypass(config.route.rules, rule);
 			else
-				push_route(config.route.rules, match_rule, outbound);
+				push_route(config.route.rules, rule, group.outbound);
 		}
 	}
 
@@ -815,14 +777,9 @@ if (!isEmpty(main_node)) {
 	push(config.route.rules, { action: 'sniff' });
 	add_control_policy_rules(config.route.rules, control, 'main-out');
 
-	for (let group in domain_groups) {
-		const outbound = domain_group_outbound_tag(group);
-		for (let type in ['suffix', 'keyword']) {
-			const domains = type === 'suffix' ? group.suffixes : group.keywords;
-			if (length(domains))
-				push_route(config.route.rules, { rule_set: domain_rule_set_tag(group, type) }, outbound);
-		}
-	}
+	for (let group in domain_groups)
+		for (let set in group.sets)
+			push_route(config.route.rules, { rule_set: set.tag }, group.outbound);
 
 	if (tailscale_enabled)
 		push_route(config.route.rules, { preferred_by: tailscale_tag }, tailscale_tag);
@@ -842,11 +799,6 @@ if (!isEmpty(main_node)) {
 	}
 
 	config.route.final = 'main-out';
-
-	for (let group in domain_groups) {
-		add_inline_domain_rule_set(config.route.rule_set, group, 'suffix');
-		add_inline_domain_rule_set(config.route.rule_set, group, 'keyword');
-	}
 
 	if (routing_mode === 'bypass_mainland_china') {
 		add_mainland_rule_sets(config.route.rule_set);
@@ -874,6 +826,7 @@ if (dashboard_enabled || tailscale_enabled || main_node === 'urltest' ||
 		}
 	];
 
-system('mkdir -p ' + RUN_DIR);
-if (!writefile(RUN_DIR + '/sing-box-c.json.new', sprintf('%.J\n', removeBlankAttrs(config))))
+if (!ARGV[0] && system('mkdir -p ' + RUN_DIR) !== 0)
+	exit(1);
+if (!writeConfig(ARGV[0] || RUN_DIR + '/sing-box-c.json.new', config))
 	exit(1);

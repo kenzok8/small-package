@@ -9,7 +9,6 @@
 'require dom';
 'require network';
 'require poll';
-'require rpc';
 'require uci';
 'require ui';
 'require validation';
@@ -19,26 +18,11 @@
 'require tools.firewall as fwtool';
 'require tools.widgets as widgets';
 
-const callReadDomainList = rpc.declare({
-	object: 'luci.homeproxy',
-	method: 'domainlist_read',
-	params: ['id'],
-	expect: { '': {} }
-});
+const callReadDomainList = hp.declareRPC('domainlist_read', ['id']);
 
-const callWriteDomainLists = rpc.declare({
-	object: 'luci.homeproxy',
-	method: 'domainlist_write',
-	params: ['lists', 'routing_mode', 'group_states'],
-	expect: { '': {} }
-});
+const callWriteDomainLists = hp.declareRPC('domainlist_write', ['lists', 'routing_mode', 'group_states']);
 
-const callRemoveDomainList = rpc.declare({
-	object: 'luci.homeproxy',
-	method: 'domainlist_remove',
-	params: ['id'],
-	expect: { '': {} }
-});
+const callRemoveDomainList = hp.declareRPC('domainlist_remove', ['id']);
 
 function parseDomainList(value) {
 	let suffixes = [], keywords = [], normalized = [], seen = Object.create(null);
@@ -66,56 +50,55 @@ function parseDomainList(value) {
 	};
 }
 
-function domainSuffixOverlap(left, right) {
-	const endsWithDomain = (value, suffix) =>
-		value === suffix || value.endsWith('.' + suffix);
-	return endsWithDomain(left, right) || endsWithDomain(right, left);
-}
-
+// Index earlier groups only. Keep insertion order for the first conflict shown.
 function findDomainListConflict(groups) {
-	let entries = [];
-	for (let group of groups) {
-		for (let value of group.suffixes)
-			entries.push({ group, type: 'suffix', value });
-		for (let value of group.keywords)
-			entries.push({ group, type: 'keyword', value });
-	}
-
-	for (let i = 0; i < entries.length; i++) {
-		for (let j = 0; j < i; j++) {
-			const left = entries[i], right = entries[j];
-			if (left.group.id === right.group.id)
-				continue;
-
-			let overlap;
-			if (left.type === 'keyword' || right.type === 'keyword') {
-				const keyword = left.type === 'keyword' ? left.value : right.value;
-				const other = left.type === 'keyword' ? right.value : left.value;
-				overlap = other.includes(keyword) ||
-					(right.type === 'keyword' && keyword.includes(other));
-			} else {
-				overlap = domainSuffixOverlap(left.value, right.value);
+	const exact = new Map(), descendants = new Map(), entries = [], keywords = [];
+	for (const group of groups) {
+		for (const value of group.suffixes) {
+			let right = descendants.get(value);
+			for (let key = value; key.includes('.'); key = key.slice(key.indexOf('.') + 1)) {
+				const match = exact.get(key);
+				if (match && (!right || match.order < right.order))
+					right = match;
 			}
+			for (const keyword of keywords) {
+				if (right && right.order < keyword.order)
+					break;
+				if (value.includes(keyword.value)) {
+					right = keyword;
+					break;
+				}
+			}
+			if (right)
+				return { left: { group, value }, right };
+		}
 
-			if (overlap)
-				return { left, right };
+		for (const value of group.keywords) {
+			const right = entries.find(entry => entry.value.includes(value) || value.includes(entry.value));
+			if (right)
+				return { left: { group, value }, right };
+		}
+
+		for (const value of group.suffixes) {
+			const entry = { group, value, order: entries.length };
+			entries.push(entry);
+			exact.set(value, entry);
+			for (let key = value; key.includes('.'); key = key.slice(key.indexOf('.') + 1))
+				if (!descendants.has(key))
+					descendants.set(key, entry);
+		}
+		for (const value of group.keywords) {
+			const entry = { group, value, order: entries.length };
+			entries.push(entry);
+			keywords.push(entry);
 		}
 	}
-
 	return null;
 }
 
-const callCurrentNode = rpc.declare({
-	object: 'luci.homeproxy',
-	method: 'current_node_get',
-	expect: { '': {} }
-});
+const callCurrentNode = hp.declareRPC('current_node_get');
 
-const callTailscaleStatus = rpc.declare({
-	object: 'luci.homeproxy',
-	method: 'tailscale_status',
-	expect: { '': {} }
-});
+const callTailscaleStatus = hp.declareRPC('tailscale_status');
 
 function renderTailscaleStatus(status) {
 	if (status?.state === 'Running')
@@ -135,22 +118,6 @@ function renderTailscaleStatus(status) {
 	if (status?.state === 'NeedsLogin' || status?.state === 'NoState')
 		return E('span', {}, _('Waiting for the login link. Check the control server connection if it does not appear.'));
 	return E('span', {}, _('Tailscale status is unavailable. Save and apply, then check that the client is running.'));
-}
-
-function renderStatus(isRunning, version, currentNode) {
-	let spanTemp = '<em><span style="color:%s"><strong>%s (sing-box v%s) %s</strong></span></em>';
-	let renderHTML;
-	let statusColor = isRunning ? 'green' : 'red';
-	let nodeColor = '#1e90ff';
-	if (isRunning)
-		renderHTML = spanTemp.format(statusColor, _('HomeProxy'), version, _('RUNNING'));
-	else
-		renderHTML = spanTemp.format(statusColor, _('HomeProxy'), version, _('NOT RUNNING'));
-
-	if (currentNode)
-		renderHTML += '<div><em><span style="color:%s"><strong>%s</strong></span></em></div>'.format(nodeColor, '%h'.format(currentNode));
-
-	return renderHTML;
 }
 
 let stubValidator = {
@@ -248,8 +215,10 @@ return view.extend({
 			if (parsed.error)
 				throw new TypeError(parsed.error);
 
-			pendingDomainLists[id] = parsed.content;
-			domainListCache[id] = parsed.content;
+			if (domainListCache[id] === parsed.content)
+				delete pendingDomainLists[id];
+			else
+				pendingDomainLists[id] = parsed.content;
 		}
 
 		function domainListContent(id) {
@@ -353,8 +322,8 @@ return view.extend({
 					if (!ids.length)
 						return null;
 
-					const lists = Object.assign({}, pendingDomainLists);
-					const groupStates = {};
+					const lists = { ...pendingDomainLists };
+					const groupStates = Object.create(null);
 					uci.sections('homeproxy', 'domain_route', (section) => {
 						groupStates[section['.name']] = section.enabled === '0' ? '0' : '1';
 					});
@@ -367,11 +336,13 @@ return view.extend({
 							const builtin = id === 'direct' || id === 'proxy';
 							const section = builtin ? 'diversion' : id;
 							const option = builtin ? id + '_list_checksum' : 'list_checksum';
+							domainListCache[id] = lists[id];
+							if (pendingDomainLists[id] === lists[id])
+								delete pendingDomainLists[id];
 							const checksum = hp.calcStringMD5(lists[id]);
 							if (uci.get('homeproxy', section, option) !== checksum)
 								uci.set('homeproxy', section, option, checksum);
 						}
-						pendingDomainLists = Object.create(null);
 					});
 				}), silent).catch((error) => {
 					if (silent)
@@ -400,18 +371,7 @@ return view.extend({
 				title: current?.measured_at || ''
 			}, [label ? _('URLTest: %s').format(label) : _('URLTest')]);
 		}
-		let statusNode, statusHTML;
-
-		s = m.section(form.TypedSection);
-		s.render = function () {
-			statusNode = E('p', { id: 'service_status' }, _('Collecting data...'));
-			if (statusHTML)
-				statusNode.innerHTML = statusHTML;
-			return E('div', { class: 'cbi-section', id: 'status_bar' }, [
-				statusNode
-			]);
-		};
-		/* Saving the map rerenders sections; keep one status poll per view. */
+		const showStatus = hp.createStatusBar(m, _('HomeProxy'), features.version);
 		function refreshStatus() {
 			return Promise.all([
 				L.resolveDefault(hp.getServiceStatus('sing-box-c'), false),
@@ -432,9 +392,7 @@ return view.extend({
 					node.textContent = replacement.textContent;
 					node.title = replacement.title;
 				}
-				statusHTML = renderStatus(isRunning, features.version, current_label);
-				if (statusNode)
-					statusNode.innerHTML = statusHTML;
+				showStatus(isRunning, current_label);
 			});
 		}
 
@@ -678,23 +636,24 @@ return view.extend({
 		o.depends('routing_mode', 'global');
 		ss = o.subsection;
 
-		function configureDomainList(option, id) {
+		function configureDomainList(option, fixedId) {
 			option.rows = 12;
 			option.monospace = true;
 			option.rmempty = true;
-			option.retain = true;
+			option.retain = !!fixedId;
 			option.load = function(section_id) {
+				const id = fixedId || section_id;
 				domainListEditors[id] = { option: this, section_id };
 				return loadDomainList(id);
 			};
-			option.write = function(_section_id, value) {
-				stageDomainList(id, value);
+			option.write = function(section_id, value) {
+				stageDomainList(fixedId || section_id, value);
 			};
-			option.remove = function(/* ... */) {
-				stageDomainList(id, '');
+			option.remove = function(section_id) {
+				stageDomainList(fixedId || section_id, '');
 			};
 			option.validate = function(section_id, value) {
-				return validateDomainList(this, section_id, id, value);
+				return validateDomainList(this, section_id, fixedId || section_id, value);
 			};
 		}
 
@@ -812,22 +771,7 @@ return view.extend({
 		dro = domainRoutes.option(form.TextValue, '_domain_list', _('Domain List'),
 			_('Entries containing a dot use domain suffix matching; other entries use keyword matching.'));
 		dro.modalonly = true;
-		dro.rows = 12;
-		dro.monospace = true;
-		dro.rmempty = true;
-		dro.load = function(section_id) {
-			domainListEditors[section_id] = { option: this, section_id };
-			return loadDomainList(section_id);
-		};
-		dro.write = function(section_id, value) {
-			stageDomainList(section_id, value);
-		};
-		dro.remove = function(section_id) {
-			stageDomainList(section_id, '');
-		};
-		dro.validate = function(section_id, value) {
-			return validateDomainList(this, section_id, section_id, value);
-		};
+		configureDomainList(dro);
 
 		const removeDomainRoute = domainRoutes.handleRemove;
 		domainRoutes.handleRemove = function(section_id, ev) {

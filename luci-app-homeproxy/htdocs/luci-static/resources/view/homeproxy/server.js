@@ -7,7 +7,6 @@
 'use strict';
 'require form';
 'require poll';
-'require rpc';
 'require uci';
 'require ui';
 'require view';
@@ -34,17 +33,6 @@ const CBIGenValue = form.Value.extend({
 	}
 });
 
-function renderStatus(isRunning, version) {
-	let spanTemp = '<em><span style="color:%s"><strong>%s (sing-box v%s) %s</strong></span></em>';
-	let renderHTML;
-	if (isRunning)
-		renderHTML = spanTemp.format('green', _('HomeProxy Server'), version, _('RUNNING'));
-	else
-		renderHTML = spanTemp.format('red', _('HomeProxy Server'), version, _('NOT RUNNING'));
-
-	return renderHTML;
-}
-
 function handleGenKey(option) {
 	let section_id = this.section.section;
 	let type = this.section.getOption('type')?.formvalue(section_id);
@@ -52,12 +40,7 @@ function handleGenKey(option) {
 		return this.map.findElement('id', 'widget.' + this.cbid(section_id).replace(/\.[^\.]+$/, '.') + option);
 	}, this);
 
-	const callSingBoxGenerator = rpc.declare({
-		object: 'luci.homeproxy',
-		method: 'singbox_generator',
-		params: ['type', 'params'],
-		expect: { '': {} }
-	});
+	const callSingBoxGenerator = hp.declareRPC('singbox_generator', ['type', 'params']);
 
 	if (typeof option === 'object') {
 		return callSingBoxGenerator(option.type, option.params).then((res) => {
@@ -112,23 +95,8 @@ return view.extend({
 		m = new form.Map('homeproxy', _('HomeProxy Server'),
 			_('The modern ImmortalWRT proxy platform for ARM64/AMD64. Powered by Sing-Box/TUN/AI Edition'));
 
-		let statusNode, statusHTML;
-		s = m.section(form.TypedSection);
-		s.render = function() {
-			statusNode = E('p', { id: 'service_status' }, _('Collecting data...'));
-			if (statusHTML)
-				statusNode.innerHTML = statusHTML;
-			return E('div', { class: 'cbi-section', id: 'status_bar' }, [
-				statusNode
-			]);
-		};
-		function refreshStatus() {
-			return L.resolveDefault(hp.getServiceStatus('sing-box-s')).then((res) => {
-				statusHTML = renderStatus(res, features.version);
-				if (statusNode)
-					statusNode.innerHTML = statusHTML;
-			});
-		}
+		const showStatus = hp.createStatusBar(m, _('HomeProxy Server'), features.version);
+		const refreshStatus = () => hp.getServiceStatus('sing-box-s').then(showStatus);
 
 		s = m.section(form.NamedSection, 'server', 'homeproxy', _('Global Settings'));
 
@@ -565,29 +533,7 @@ return view.extend({
 		o.depends('tls', '1');
 		o.modalonly = true;
 
-		o = s.option(form.ListValue, 'tls_min_version', _('Minimum TLS version'),
-			_('The minimum TLS version that is acceptable.'));
-		o.value('', _('Default'));
-		for (let i of hp.tls_versions)
-			o.value(i);
-		o.depends('tls', '1');
-		o.modalonly = true;
-
-		o = s.option(form.ListValue, 'tls_max_version', _('Maximum TLS version'),
-			_('The maximum TLS version that is acceptable.'));
-		o.value('', _('Default'));
-		for (let i of hp.tls_versions)
-			o.value(i);
-		o.depends('tls', '1');
-		o.modalonly = true;
-
-		o = s.option(hp.CBIStaticList, 'tls_cipher_suites', _('Cipher suites'),
-			_('The elliptic curves that will be used in an ECDHE handshake, in preference order. If empty, the default will be used.'));
-		for (let i of hp.tls_cipher_suites)
-			o.value(i);
-		o.depends('tls', '1');
-		o.optional = true;
-		o.modalonly = true;
+		hp.addTLSOptions(s);
 
 		if (features.with_acme) {
 			o = s.option(form.Flag, 'tls_acme', _('Enable ACME'),

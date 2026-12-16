@@ -1,0 +1,56 @@
+<%
+local util = require "luci.util"
+local status = util.trim(util.exec("/usr/libexec/istorec/crossdesk.sh status"))
+local running = (status == "running")
+local port = util.trim(util.exec("/usr/libexec/istorec/crossdesk.sh port"))
+if port == "" then port = "9099" end
+local config_path = util.trim(util.exec("uci -q get crossdesk.@main[0].config_path"))
+local path_note = ""
+if config_path == "" then
+    local conf_dir = util.trim(util.exec("uci -q get quickstart.main.conf_dir"))
+    if conf_dir == "" then conf_dir = "/root/Configs" end
+    config_path = conf_dir .. "/CrossDesk"
+    path_note = translate("Not configured yet; showing the default candidate. Pick a data disk in the Config path field, then click Upgrade/Apply.")
+end
+local cert_prefix = util.trim(util.exec("uci -q get crossdesk.@main[0].cert_prefix"))
+if cert_prefix == "" then cert_prefix = "crossdesk.ssl" end
+-%>
+<div class="cbi-value">
+    <label class="cbi-value-title"><%:Status%></label>
+    <div class="cbi-value-field">
+        <% if running then %>
+        <button class="cbi-button cbi-button-success" disabled="true"><%:CrossDesk is running%></button>
+        <% else %>
+        <button class="cbi-button cbi-button-negative" disabled="true"><%:CrossDesk is not running%></button>
+        <% end %>
+    </div>
+</div>
+<div class="cbi-value">
+    <label class="cbi-value-title"><%:Signaling Port%></label>
+    <div class="cbi-value-field"><%=port%></div>
+</div>
+<div class="cbi-value">
+    <label class="cbi-value-title"><%:Data Directory%></label>
+    <div class="cbi-value-field"><code><%=config_path%></code>
+        <% if path_note ~= "" then %><div><%=path_note%></div><% end %>
+    </div>
+</div>
+<div class="cbi-value cbi-value-last">
+    <label class="cbi-value-title"><%:Root Certificate%></label>
+    <div class="cbi-value-field">
+        <div><%:Client root certificate:%> <code><%=config_path%>/certs/api.crossdesk.cn_root.crt</code></div>
+        <div><%:Import it into each client trust store; the generated certificate only covers the configured External IP.%></div>
+        <div><%:Certificate file names are fixed by the server; replace the contents with your own CA chain if needed.%></div>
+        <div><%:External certificate prefix:%> <code><%=cert_prefix%>.key</code> / <code><%=cert_prefix%>.crt</code></div>
+        <div><%:Clients connect with WSS at%> <code><%=port%></code>.</div>
+    </div>
+</div>
+<% if running then %>
+<div class="cbi-value cbi-value-last">
+    <label class="cbi-value-title">&nbsp;</label>
+    <div class="cbi-value-field">
+        <input type="button" class="btn cbi-button cbi-button-apply" value="<%:Open Admin%>" onclick="window.open('https://'+location.hostname+':<%=port%>/admin', '_blank')">
+        <div><%:Admin dashboard requires both username and password to be set.%></div>
+    </div>
+</div>
+<% end %>

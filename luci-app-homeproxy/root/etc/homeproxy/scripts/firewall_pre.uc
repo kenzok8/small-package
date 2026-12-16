@@ -22,5 +22,6 @@ if (getenv('HOMEPROXY_SERVER_READY') === '1')
 
 const input_file = ARGV[0] || RUN_DIR + '/fw4_input.nft';
 
-if (writefile(input_file, length(input) ? join('\n', input) + '\n' : '') === null)
+const content = length(input) ? join('\n', input) + '\n' : '';
+if (writefile(input_file, content) !== length(content))
 	exit(1);

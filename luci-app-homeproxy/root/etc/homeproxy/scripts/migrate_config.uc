@@ -70,15 +70,6 @@ function migrateOption(section, oldOption, newOption) {
 	uci.delete(uciconfig, section, oldOption);
 }
 
-function moveOption(sourceSection, sourceOption, targetSection, targetOption) {
-	const sourceValue = uci.get(uciconfig, sourceSection, sourceOption);
-	if (sourceValue === null)
-		return;
-	if (uci.get(uciconfig, targetSection, targetOption) === null)
-		uci.set(uciconfig, targetSection, targetOption, sourceValue);
-	uci.delete(uciconfig, sourceSection, sourceOption);
-}
-
 const commonPort = uci.get(uciconfig, 'infra', 'common_port');
 if (commonPort === stockCommonPort)
 	uci.set(uciconfig, 'infra', 'common_port', updatedCommonPort);
@@ -118,29 +109,27 @@ deleteOptions('control', [
 if (isEmpty(uci.get(uciconfig, 'diversion')))
 	uci.set(uciconfig, 'diversion', 'homeproxy');
 
-uci.foreach(uciconfig, 'node', (section) => {
-	if (section.type in ['vless', 'vmess'] && section.packet_encoding === '')
-		uci.set(uciconfig, section['.name'], 'packet_encoding', 'none');
-	for (let pair in [
-		['hysteria_recv_window_conn', 'hysteria_stream_receive_window'],
-		['hysteria_revc_window', 'hysteria_connection_receive_window'],
-		['hysteria_disable_mtu_discovery', 'hysteria_disable_path_mtu_discovery']
-	])
-		migrateOption(section['.name'], pair[0], pair[1]);
-	deleteOptions(section['.name'], ['hysteria_protocol']);
-});
+const hysteriaOptions = [
+	['hysteria_recv_window_conn', 'hysteria_stream_receive_window'],
+	['hysteria_disable_mtu_discovery', 'hysteria_disable_path_mtu_discovery']
+];
+const serverOptions = [
+	['hysteria_recv_window_client', 'hysteria_connection_receive_window'],
+	['hysteria_revc_window_client', 'hysteria_connection_receive_window'],
+	['hysteria_max_conn_client', 'hysteria_max_concurrent_streams']
+];
 
-uci.foreach(uciconfig, 'server', (section) => {
-	for (let pair in [
-		['hysteria_recv_window_conn', 'hysteria_stream_receive_window'],
-		['hysteria_recv_window_client', 'hysteria_connection_receive_window'],
-		['hysteria_revc_window_client', 'hysteria_connection_receive_window'],
-		['hysteria_max_conn_client', 'hysteria_max_concurrent_streams'],
-		['hysteria_disable_mtu_discovery', 'hysteria_disable_path_mtu_discovery']
-	])
-		migrateOption(section['.name'], pair[0], pair[1]);
-	deleteOptions(section['.name'], ['hysteria_protocol']);
-});
+for (let kind in ['node', 'server']) {
+	const options = kind === 'server' ? serverOptions : [['hysteria_revc_window', 'hysteria_connection_receive_window']];
+	uci.foreach(uciconfig, kind, (section) => {
+		const id = section['.name'];
+		if (kind === 'node' && section.type in ['vless', 'vmess'] && section.packet_encoding === '')
+			uci.set(uciconfig, id, 'packet_encoding', 'none');
+		for (let pair in [...hysteriaOptions, ...options])
+			migrateOption(id, pair[0], pair[1]);
+		deleteOptions(id, ['hysteria_protocol']);
+	});
+}
 
 deleteOptions('subscription', ['latency_test_mode']);
 if (uci.get(uciconfig, 'subscription', 'packet_encoding') === '')

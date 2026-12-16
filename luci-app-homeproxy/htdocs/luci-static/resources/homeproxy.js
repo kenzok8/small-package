@@ -19,7 +19,18 @@ const callServiceList = rpc.declare({
 	expect: { '': {} }
 });
 
+const md5Constants = Array.from({ length: 64 }, (_, i) => Math.floor(Math.abs(Math.sin(i + 1)) * 0x100000000));
+
+function declareRPC(method, params = [], options = {}) {
+	return rpc.declare({ object: 'luci.homeproxy', method, params, expect: { '': {} }, ...options });
+}
+
+const callGetSingBoxFeatures = declareRPC('singbox_get_features');
+const callWriteCertificate = declareRPC('certificate_write', ['filename']);
+
 return baseclass.extend({
+	declareRPC,
+
 	dns_strategy: {
 		'': _('Default'),
 		'prefer_ipv4': _('Prefer IPv4'),
@@ -94,13 +105,49 @@ return baseclass.extend({
 	}),
 
 	getServiceStatus(instance) {
-		return L.resolveDefault(callServiceList('homeproxy'), {}).then((res) => {
-			try {
-				return res.homeproxy.instances[instance].running === true;
-			} catch (e) {
-				return false;
-			}
-		});
+		return L.resolveDefault(callServiceList('homeproxy'), {}).then(res =>
+			res?.homeproxy?.instances?.[instance]?.running === true);
+	},
+
+	createStatusBar(map, title, version) {
+		let status, content;
+		const section = map.section(form.TypedSection);
+		section.render = () => {
+			status = E('p', { id: 'service_status' }, _('Collecting data...'));
+			if (content)
+				status.innerHTML = content;
+			return E('div', { class: 'cbi-section', id: 'status_bar' }, [status]);
+		};
+
+		return (running, current) => {
+			content = '<em><span style="color:%s"><strong>%s (sing-box v%s) %s</strong></span></em>'.format(
+				running ? 'green' : 'red', title, version, running ? _('RUNNING') : _('NOT RUNNING'));
+			if (current)
+				content += '<div><em><span style="color:#1e90ff"><strong>%h</strong></span></em></div>'.format(current);
+			if (status)
+				status.innerHTML = content;
+		};
+	},
+
+	addTLSOptions(section) {
+		const addVersion = (name, title, description) => {
+			const option = section.option(form.ListValue, name, title, description);
+			option.value('', _('Default'));
+			for (const version of this.tls_versions)
+				option.value(version);
+			option.depends('tls', '1');
+			option.modalonly = true;
+		};
+		addVersion('tls_min_version', _('Minimum TLS version'), _('The minimum TLS version that is acceptable.'));
+		addVersion('tls_max_version', _('Maximum TLS version'), _('The maximum TLS version that is acceptable.'));
+
+		const suites = section.option(this.CBIStaticList, 'tls_cipher_suites', _('Cipher suites'),
+			_('The elliptic curves that will be used in an ECDHE handshake, in preference order. If empty, the default will be used.'));
+		for (const cipher of this.tls_cipher_suites)
+			suites.value(cipher);
+		suites.depends('tls', '1');
+		suites.optional = true;
+		suites.modalonly = true;
 	},
 
 	getSubscriptionGroups(uciconfig) {
@@ -134,13 +181,8 @@ return baseclass.extend({
 		let firstNode = null;
 		let changed = false, removed = 0, removedNodes = 0;
 
-		const subscriptionUrls = uci.get(uciconfig, 'subscription', 'subscription_url');
-		for (const configuredUrl of (Array.isArray(subscriptionUrls) ? subscriptionUrls :
-			(subscriptionUrls ? [ subscriptionUrls ] : []))) {
-			const url = configuredUrl.replace(/#.*$/, '');
-			if (url)
-				subscriptionGroups[this.calcStringMD5(url)] = true;
-		}
+		for (const group of this.getSubscriptionGroups(uciconfig))
+			subscriptionGroups[group.hash] = true;
 
 		uci.sections(uciconfig, 'node', (section) => {
 			if (section.grouphash && !subscriptionGroups[section.grouphash]) {
@@ -184,11 +226,7 @@ return baseclass.extend({
 			reconcileList(section['.name'], 'urltest_nodes');
 		});
 		const mainNode = uci.get(uciconfig, 'config', 'main_node');
-		if (mainNode === 'urltest' && !mainNodes.length) {
-			uci.set(uciconfig, 'config', 'main_node', firstNode || 'nil');
-			changed = true;
-		}
-		else if (mainNode && mainNode !== 'nil' && mainNode !== 'urltest' && !available[mainNode]) {
+		if (mainNode === 'urltest' ? !mainNodes.length : mainNode && mainNode !== 'nil' && !available[mainNode]) {
 			uci.set(uciconfig, 'config', 'main_node', firstNode || 'nil');
 			changed = true;
 		}
@@ -205,78 +243,43 @@ return baseclass.extend({
 			throw new TypeError(_('REALITY requires a uTLS fingerprint.'));
 		return node.tls_utls || 'chrome';
 	},
-	calcStringMD5(e) {
-		/* Thanks to https://stackoverflow.com/a/41602636 */
-		let h = (a, b) => {
-			let c, d, e, f, g;
-			c = a & 2147483648;
-			d = b & 2147483648;
-			e = a & 1073741824;
-			f = b & 1073741824;
-			g = (a & 1073741823) + (b & 1073741823);
-			return e & f ? g ^ 2147483648 ^ c ^ d : e | f ? g & 1073741824 ? g ^ 3221225472 ^ c ^ d : g ^ 1073741824 ^ c ^ d : g ^ c ^ d;
-		}, k = (a, b, c, d, e, f, g) => h((a = h(a, h(h(b & c | ~b & d, e), g))) << f | a >>> 32 - f, b),
-		l = (a, b, c, d, e, f, g) => h((a = h(a, h(h(b & d | c & ~d, e), g))) << f | a >>> 32 - f, b),
-		m = (a, b, c, d, e, f, g) => h((a = h(a, h(h(b ^ c ^ d, e), g))) << f | a >>> 32 - f, b),
-		n = (a, b, c, d, e, f, g) => h((a = h(a, h(h(c ^ (b | ~d), e), g))) << f | a >>> 32 - f, b),
-		p = a => { let b = '', d = ''; for (let c = 0; c <= 3; c++) d = a >>> 8 * c & 255, d = '0' + d.toString(16), b += d.substr(d.length - 2, 2); return b; };
+	// The UCI backend hashes UTF-8 bytes. Keep the same IDs for non-BMP text.
+	calcStringMD5(text) {
+		const bytes = new TextEncoder().encode(text.replace(/\r\n/g, '\n'));
+		const size = Math.ceil((bytes.length + 9) / 64) * 64;
+		const data = new DataView(new ArrayBuffer(size));
+		new Uint8Array(data.buffer).set(bytes);
+		data.setUint8(bytes.length, 0x80);
+		data.setUint32(size - 8, bytes.length * 8, true);
+		data.setUint32(size - 4, bytes.length >>> 29, true);
 
-		let f = [], q, r, s, t, a, b, c, d;
-		e = (() => {
-			e = e.replace(/\r\n/g, '\n');
-			let b = '';
-			for (let d = 0; d < e.length; d++) {
-				let c = e.charCodeAt(d);
-				b += c < 128 ? String.fromCharCode(c) : c < 2048 ? String.fromCharCode(c >> 6 | 192) + String.fromCharCode(c & 63 | 128) :
-					String.fromCharCode(c >> 12 | 224) + String.fromCharCode(c >> 6 & 63 | 128) + String.fromCharCode(c & 63 | 128);
+		const state = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476];
+		const shifts = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
+		for (let offset = 0; offset < size; offset += 64) {
+			let [a, b, c, d] = state;
+			for (let i = 0; i < 64; i++) {
+				let f, word;
+				switch (i >> 4) {
+				case 0: f = (b & c) | (~b & d); word = i; break;
+				case 1: f = (d & b) | (~d & c); word = 5 * i + 1; break;
+				case 2: f = b ^ c ^ d; word = 3 * i + 5; break;
+				case 3: f = c ^ (b | ~d); word = 7 * i; break;
+				}
+				const shift = shifts[(i >> 4) * 4 + (i & 3)];
+				const sum = a + f + md5Constants[i] + data.getUint32(offset + (word & 15) * 4, true);
+				const rotated = (sum << shift) | (sum >>> (32 - shift));
+				a = d;
+				d = c;
+				c = b;
+				b = (b + rotated) | 0;
 			}
-			return b;
-		})();
-		f = (() => {
-			let c = e.length, a = c + 8, d = 16 * ((a - a % 64) / 64 + 1), b = Array(d - 1), f = 0, g = 0;
-			for (; g < c;) a = (g - g % 4) / 4, f = g % 4 * 8, b[a] |= e.charCodeAt(g) << f, g++;
-			a = (g - g % 4) / 4, b[a] |= 128 << g % 4 * 8, b[d - 2] = c << 3, b[d - 1] = c >>> 29;
-			return b;
-		})();
-
-		a = 1732584193, b = 4023233417, c = 2562383102, d = 271733878;
-		for (e = 0; e < f.length; e += 16) {
-			q = a, r = b, s = c, t = d;
-			a = k(a, b, c, d, f[e +  0],  7, 3614090360), d = k(d, a, b, c, f[e +  1], 12, 3905402710),
-			c = k(c, d, a, b, f[e +  2], 17,  606105819), b = k(b, c, d, a, f[e +  3], 22, 3250441966),
-			a = k(a, b, c, d, f[e +  4],  7, 4118548399), d = k(d, a, b, c, f[e +  5], 12, 1200080426),
-			c = k(c, d, a, b, f[e +  6], 17, 2821735955), b = k(b, c, d, a, f[e +  7], 22, 4249261313),
-			a = k(a, b, c, d, f[e +  8],  7, 1770035416), d = k(d, a, b, c, f[e +  9], 12, 2336552879),
-			c = k(c, d, a, b, f[e + 10], 17, 4294925233), b = k(b, c, d, a, f[e + 11], 22, 2304563134),
-			a = k(a, b, c, d, f[e + 12],  7, 1804603682), d = k(d, a, b, c, f[e + 13], 12, 4254626195),
-			c = k(c, d, a, b, f[e + 14], 17, 2792965006), b = k(b, c, d, a, f[e + 15], 22, 1236535329),
-			a = l(a, b, c, d, f[e +  1],  5, 4129170786), d = l(d, a, b, c, f[e +  6],  9, 3225465664),
-			c = l(c, d, a, b, f[e + 11], 14,  643717713), b = l(b, c, d, a, f[e +  0], 20, 3921069994),
-			a = l(a, b, c, d, f[e +  5],  5, 3593408605), d = l(d, a, b, c, f[e + 10],  9,   38016083),
-			c = l(c, d, a, b, f[e + 15], 14, 3634488961), b = l(b, c, d, a, f[e +  4], 20, 3889429448),
-			a = l(a, b, c, d, f[e +  9],  5,  568446438), d = l(d, a, b, c, f[e + 14],  9, 3275163606),
-			c = l(c, d, a, b, f[e +  3], 14, 4107603335), b = l(b, c, d, a, f[e +  8], 20, 1163531501),
-			a = l(a, b, c, d, f[e + 13],  5, 2850285829), d = l(d, a, b, c, f[e +  2],  9, 4243563512),
-			c = l(c, d, a, b, f[e +  7], 14, 1735328473), b = l(b, c, d, a, f[e + 12], 20, 2368359562),
-			a = m(a, b, c, d, f[e +  5],  4, 4294588738), d = m(d, a, b, c, f[e +  8], 11, 2272392833),
-			c = m(c, d, a, b, f[e + 11], 16, 1839030562), b = m(b, c, d, a, f[e + 14], 23, 4259657740),
-			a = m(a, b, c, d, f[e +  1],  4, 2763975236), d = m(d, a, b, c, f[e +  4], 11, 1272893353),
-			c = m(c, d, a, b, f[e +  7], 16, 4139469664), b = m(b, c, d, a, f[e + 10], 23, 3200236656),
-			a = m(a, b, c, d, f[e + 13],  4,  681279174), d = m(d, a, b, c, f[e +  0], 11, 3936430074),
-			c = m(c, d, a, b, f[e +  3], 16, 3572445317), b = m(b, c, d, a, f[e +  6], 23,   76029189),
-			a = m(a, b, c, d, f[e +  9],  4, 3654602809), d = m(d, a, b, c, f[e + 12], 11, 3873151461),
-			c = m(c, d, a, b, f[e + 15], 16,  530742520), b = m(b, c, d, a, f[e +  2], 23, 3299628645),
-			a = n(a, b, c, d, f[e +  0],  6, 4096336452), d = n(d, a, b, c, f[e +  7], 10, 1126891415),
-			c = n(c, d, a, b, f[e + 14], 15, 2878612391), b = n(b, c, d, a, f[e +  5], 21, 4237533241),
-			a = n(a, b, c, d, f[e + 12],  6, 1700485571), d = n(d, a, b, c, f[e +  3], 10, 2399980690),
-			c = n(c, d, a, b, f[e + 10], 15, 4293915773), b = n(b, c, d, a, f[e +  1], 21, 2240044497),
-			a = n(a, b, c, d, f[e +  8],  6, 1873313359), d = n(d, a, b, c, f[e + 15], 10, 4264355552),
-			c = n(c, d, a, b, f[e +  6], 15, 2734768916), b = n(b, c, d, a, f[e + 13], 21, 1309151649),
-			a = n(a, b, c, d, f[e +  4],  6, 4149444226), d = n(d, a, b, c, f[e + 11], 10, 3174756917),
-			c = n(c, d, a, b, f[e +  2], 15,  718787259), b = n(b, c, d, a, f[e +  9], 21, 3951481745),
-			a = h(a, q), b = h(b, r), c = h(c, s), d = h(d, t);
+			state[0] = (state[0] + a) | 0;
+			state[1] = (state[1] + b) | 0;
+			state[2] = (state[2] + c) | 0;
+			state[3] = (state[3] + d) | 0;
 		}
-		return (p(a) + p(b) + p(c) + p(d)).toLowerCase();
+		state.forEach((word, i) => data.setUint32(i * 4, word, true));
+		return Array.from(new Uint8Array(data.buffer, 0, 16), byte => byte.toString(16).padStart(2, '0')).join('');
 	},
 
 	decodeBase64Str(str) {
@@ -295,12 +298,6 @@ return baseclass.extend({
 	},
 
 	getBuiltinFeatures() {
-		const callGetSingBoxFeatures = rpc.declare({
-			object: 'luci.homeproxy',
-			method: 'singbox_get_features',
-			expect: { '': {} }
-		});
-
 		return L.resolveDefault(callGetSingBoxFeatures(), {});
 	},
 
@@ -364,13 +361,6 @@ return baseclass.extend({
 	},
 
 	uploadCertificate(type, filename, ev) {
-		const callWriteCertificate = rpc.declare({
-			object: 'luci.homeproxy',
-			method: 'certificate_write',
-			params: ['filename'],
-			expect: { '': {} }
-		});
-
 		return ui.uploadFile('/tmp/homeproxy_certificate.tmp', ev.target)
 		.then(L.bind((_btn, res) => {
 			return L.resolveDefault(callWriteCertificate(filename), {}).then((ret) => {
@@ -409,7 +399,7 @@ return baseclass.extend({
 				else if (!value[2])
 					value[2] = 65535;
 
-				if (value[1] < value[2] && value[2] <= 65535)
+				if (Number(value[1]) <= Number(value[2]) && Number(value[2]) <= 65535)
 					return true;
 			}
 

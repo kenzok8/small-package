@@ -118,58 +118,39 @@ notify_cron() {
 	printf '%s\n' 'root' >> "$(dirname "$CRON_FILE")/cron.update"
 }
 
-configure_subscription_cron() {
-	local enabled="$1" schedule="$2"
-	local tmp changed=0
+write_subscription_cron() {
+	local enabled="$1" schedule="$2" tmp="$3"
+	if [ -f "$CRON_FILE" ]; then
+		sed "/[[:space:]]${CRON_TAG}[[:space:]]*$/d" "$CRON_FILE" > "$tmp" || return 1
+	fi
+	if [ "$enabled" -eq 1 ]; then
+		printf '%s %s %s\n' "$schedule" "$HP_DIR/scripts/update_crond.sh" "$CRON_TAG" >> "$tmp" || return 1
+	fi
+	if [ -f "$CRON_FILE" ] && cmp -s "$tmp" "$CRON_FILE"; then
+		chmod 600 "$CRON_FILE"
+		return $?
+	fi
+	chmod 600 "$tmp" && mv -f "$tmp" "$CRON_FILE" || return 1
+	cron_changed=1
+}
 
+configure_subscription_cron() {
+	local enabled="$1" schedule="$2" tmp cron_changed=0 result=1
+	if [ "$enabled" -eq 1 ] && ! validate_cron "$schedule"; then
+		log "Error: invalid client subscription update schedule."
+		enabled=0
+	fi
 	mkdir -p "$(dirname "$CRON_FILE")" "$(dirname "$CRON_LOCK")" || return 1
 	lock "$CRON_LOCK" || return 1
-	tmp="$(mktemp "$(dirname "$CRON_FILE")/.homeproxy-cron.XXXXXX")" || {
-		lock -u "$CRON_LOCK"
-		return 1
-	}
-
-	if [ -f "$CRON_FILE" ]; then
-		sed "/[[:space:]]${CRON_TAG}[[:space:]]*$/d" "$CRON_FILE" > "$tmp" || {
-			rm -f "$tmp"
-			lock -u "$CRON_LOCK"
-			return 1
-		}
-	fi
-
-	if [ "$enabled" -eq 1 ]; then
-		if validate_cron "$schedule"; then
-			printf '%s %s %s\n' "$schedule" "$HP_DIR/scripts/update_crond.sh" "$CRON_TAG" >> "$tmp"
-		else
-			log "Error: invalid client subscription update schedule."
-		fi
-	fi
-
-	chmod 600 "$tmp" || {
+	if tmp="$(mktemp "$(dirname "$CRON_FILE")/.homeproxy-cron.XXXXXX")"; then
+		write_subscription_cron "$enabled" "$schedule" "$tmp" && result=0
 		rm -f "$tmp"
-		lock -u "$CRON_LOCK"
-		return 1
-	}
-	if [ -f "$CRON_FILE" ] && cmp -s "$tmp" "$CRON_FILE"; then
-		chmod 600 "$CRON_FILE" || {
-			rm -f "$tmp"
-			lock -u "$CRON_LOCK"
-			return 1
-		}
-		rm -f "$tmp"
-	else
-		mv -f "$tmp" "$CRON_FILE" || {
-			rm -f "$tmp"
-			lock -u "$CRON_LOCK"
-			return 1
-		}
-		changed=1
 	fi
 	lock -u "$CRON_LOCK" || return 1
-
-	[ "$changed" -eq 1 ] || return 0
+	[ "$result" -eq 0 ] || return 1
+	[ "$cron_changed" -eq 1 ] || return 0
 	notify_cron || return 1
-	if [ "$enabled" -eq 1 ] && validate_cron "$schedule"; then
+	if [ "$enabled" -eq 1 ]; then
 		log "Scheduled resource and subscription updates: $schedule."
 	else
 		log "Removed the scheduled resource and subscription update."
@@ -228,7 +209,6 @@ prepare_apply() {
 		return 1
 	}
 	diagnostics="$apply_dir/generate.log"
-	rm -f "$RUN_DIR/sing-box-c.json.new" "$RUN_DIR/sing-box-s.json.new"
 
 	for role in c s; do
 		if [ "$role" = c ]; then
@@ -243,7 +223,7 @@ prepare_apply() {
 			file=generate_server.uc
 		fi
 		generator_status=0
-		(umask 077; ucode -S "$HP_DIR/scripts/$file") 2>"$diagnostics" || generator_status=$?
+		(umask 077; ucode -S "$HP_DIR/scripts/$file" "$apply_dir/sing-box-$role.json") 2>"$diagnostics" || generator_status=$?
 		# Status 2 is a validation rejection with a user-facing diagnostic.
 		if [ "$generator_status" -eq 2 ]; then
 			while IFS= read -r diagnostic; do
@@ -253,11 +233,11 @@ prepare_apply() {
 			return 1
 		fi
 		cat "$diagnostics" >> "$LOG_PATH"
-		if [ "$generator_status" -ne 0 ] || [ ! -s "$RUN_DIR/sing-box-$role.json.new" ]; then
+		if [ "$generator_status" -ne 0 ] || [ ! -s "$apply_dir/sing-box-$role.json" ]; then
 			log "Error: failed to generate the sing-box-$role candidate configuration (exit $generator_status)."
 			return 1
 		fi
-		if ! "$PROG" check --config "$RUN_DIR/sing-box-$role.json.new" >"$diagnostics" 2>&1; then
+		if ! "$PROG" check --config "$apply_dir/sing-box-$role.json" >"$diagnostics" 2>&1; then
 			log "Error: sing-box check rejected the sing-box-$role candidate configuration."
 			tail -n 5 "$diagnostics" >> "$LOG_PATH"
 			return 1
@@ -281,15 +261,16 @@ prepare_apply() {
 }
 
 install_candidate() {
-	local role path
+	local role path candidate
 	for role in c s; do
 		path="$RUN_DIR/sing-box-$role.json"
-		if [ ! -f "$path.new" ]; then
+		candidate="$apply_dir/sing-box-$role.json"
+		if [ ! -f "$candidate" ]; then
 			rm -f "$path" || return 1
-		elif ! cmp -s "$path" "$path.new"; then
+		elif ! cmp -s "$path" "$candidate"; then
 			[ "$role" != c ] || changed_c=1
 			[ "$role" != s ] || changed_s=1
-			mv -f "$path.new" "$path" || return 1
+			mv -f "$candidate" "$path" || return 1
 		fi
 		if [ -f "$path" ]; then
 			touch "$RUN_DIR/sing-box-$role.log" &&
@@ -330,7 +311,6 @@ restore_runtime() {
 finish_apply() {
 	[ -z "$apply_dir" ] || rm -rf "$apply_dir"
 	apply_dir=
-	rm -f "$RUN_DIR/sing-box-c.json.new" "$RUN_DIR/sing-box-s.json.new"
 }
 
 register_instances() {

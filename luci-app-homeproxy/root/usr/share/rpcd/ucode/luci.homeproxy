@@ -7,15 +7,16 @@
 
 'use strict';
 
-import { lstat, mkdtemp, open, popen, readfile, rename, rmdir, unlink, writefile } from 'fs';
+import { lstat, mkdtemp, open, popen, readfile, rmdir, unlink, writefile } from 'fs';
 import { cursor } from 'uci';
 import { task } from 'uloop';
 
 import {
-	HP_DIR, RUN_DIR, addECHDNS, createNodeOutboundTags, domainListPath,
-	findDomainGroupConflict, getTime, isBinary, normalizeDomainList, removeBlankAttrs, renderEndpoint, renderOutbound,
-	shellQuote, splitDomainList, validation
+	HP_DIR, RUN_DIR, addECHDNS, createNodeOutboundTags, getTime, shellQuote, writeConfig
 } from '/etc/homeproxy/scripts/homeproxy.uc';
+
+import { fileMethods } from '/etc/homeproxy/scripts/rpc_files.uc';
+import { renderNode } from '/etc/homeproxy/scripts/protocol.uc';
 
 function hasKernelModule(kmod) {
 	return (system(sprintf('[ -e "/lib/modules/$(uname -r)"/%s ]', shellQuote(kmod))) === 0);
@@ -56,7 +57,7 @@ function resourceUpdateStatus() {
 		const pid = int(result.pid);
 		const starting = !pid && time() - int(result.started_at) < 5;
 		const command = pid ? readfile(`/proc/${pid}/cmdline`) || '' : '';
-		if (!starting && index(command, 'update_resources.sh') === -1 && index(command, '--worker') === -1) {
+		if (!starting && index(command, 'update_resources.sh') === -1) {
 			result.running = false;
 			result.status = 1;
 			result.error = 'interrupted';
@@ -73,57 +74,6 @@ const CONNECTION_SITES = {
 	github: 'https://github.com/',
 	youtube: 'https://www.youtube.com/'
 };
-
-function validDomainListId(id) {
-	return type(id) === 'string' && match(id, /^[A-Za-z0-9_]+$/);
-}
-
-function normalizeDomainContent(content) {
-	if (isBinary(content))
-		return null;
-
-	for (let domain in split(content || '', /[\r\n]+/)) {
-		domain = trim(domain);
-		if (domain && !replace(domain, /^\.+|\.+$/g, ''))
-			return null;
-	}
-
-	let domains = normalizeDomainList(content);
-	for (let domain in domains)
-		if (!validation('hostname', domain))
-			return null;
-	return length(domains) ? join('\n', domains) + '\n' : '';
-}
-
-function validateDomainLists(changes, routingMode, groupStates) {
-	const uci = cursor();
-	uci.load('homeproxy');
-
-	let groups = [], seen = {};
-	function appendGroup(id) {
-		if (!(id in ['direct', 'proxy']) &&
-		    ((id in groupStates ? groupStates[id] : uci.get('homeproxy', id, 'enabled')) === '0'))
-			return;
-		if (id in seen)
-			return;
-		seen[id] = true;
-
-		const content = (id in changes) ? changes[id] : readfile(domainListPath(id));
-		const domains = normalizeDomainList(content);
-		if (length(domains))
-			push(groups, { id, ...splitDomainList(domains) });
-	}
-
-	appendGroup('direct');
-	if (routingMode === 'bypass_mainland_china')
-		appendGroup('proxy');
-	uci.foreach('homeproxy', 'domain_route', (section) => appendGroup(section['.name']));
-	for (let id in keys(changes))
-		if (!(id in ['direct', 'proxy']))
-			appendGroup(id);
-
-	return findDomainGroupConflict(groups);
-}
 
 function readClientConfig() {
 	try {
@@ -183,260 +133,7 @@ const methods = {
 			return result;
 		}
 	},
-	domainlist_read: {
-		args: { id: 'id' },
-		call: function(req) {
-			const id = req.args?.id;
-			if (!validDomainListId(id))
-				return { content: null, error: 'illegal type' };
-
-			const filecontent = readfile(domainListPath(id));
-			return { content: filecontent };
-		}
-	},
-	domainlist_write: {
-		args: { lists: {}, routing_mode: 'routing_mode', group_states: {} },
-		call: function(req) {
-			const lists = req.args?.lists;
-			const routingMode = req.args?.routing_mode;
-			const groupStates = req.args?.group_states || {};
-			if (type(lists) !== 'object' || !(routingMode in ['bypass_mainland_china', 'global']))
-				return { result: false, error: 'invalid domain list request' };
-			if (type(groupStates) !== 'object')
-				return { result: false, error: 'invalid diversion group states' };
-			for (let id in keys(groupStates))
-				if (!validDomainListId(id) || !(groupStates[id] in ['0', '1']))
-					return { result: false, error: 'invalid diversion group states' };
-
-			let changes = {};
-			for (let id in keys(lists)) {
-				if (!validDomainListId(id) || type(lists[id]) !== 'string')
-					return { result: false, error: 'illegal domain list identifier' };
-
-				const content = normalizeDomainContent(lists[id]);
-				if (content === null)
-					return { result: false, error: `invalid domain in list ${id}` };
-				changes[id] = content;
-			}
-
-			const conflict = validateDomainLists(changes, routingMode, groupStates);
-			if (conflict)
-				return {
-					result: false,
-					error: `domain ${conflict.left.value} conflicts with ${conflict.right.value}`
-				};
-
-			if (system(`mkdir -p ${HP_DIR}/diversion`) !== 0)
-				return { result: false, error: 'failed to prepare domain list directory' };
-
-			let staged = [];
-			const cleanup = () => {
-				let succeeded = true;
-				for (let path in staged) {
-					if (lstat(path.temporary) && !unlink(path.temporary))
-						succeeded = false;
-					if (!path.preserve_backup && lstat(path.backup) && !unlink(path.backup))
-						succeeded = false;
-				}
-				return succeeded;
-			};
-
-			for (let id in keys(changes)) {
-				const file = domainListPath(id), temporary = file + '.new', backup = file + '.rollback';
-				const file_stat = lstat(file);
-				if ((file_stat && file_stat.type !== 'file') || lstat(temporary) || lstat(backup)) {
-					cleanup();
-					return { result: false, error: 'domain list transaction requires manual recovery' };
-				}
-
-				const path = {
-					file, temporary, backup,
-					had_original: !!file_stat,
-					installed: false,
-					preserve_backup: false
-				};
-				push(staged, path);
-
-				if (file_stat) {
-					const original = readfile(file);
-					if (original === null || writefile(backup, original) === null) {
-						const clean = cleanup();
-						return { result: false, error: clean ? 'failed to back up domain list' : 'failed to back up domain list; transaction files retained' };
-					}
-				}
-
-				if (writefile(temporary, changes[id]) === null) {
-					const clean = cleanup();
-					return { result: false, error: clean ? 'failed to stage domain list' : 'failed to stage domain list; transaction files retained' };
-				}
-			}
-
-			for (let path in staged) {
-				if (!rename(path.temporary, path.file)) {
-					let rollback_failed = false;
-					for (let i = length(staged) - 1; i >= 0; i--) {
-						const committed = staged[i];
-						if (!committed.installed)
-							continue;
-
-						if (committed.had_original) {
-							if (!rename(committed.backup, committed.file)) {
-								committed.preserve_backup = true;
-								rollback_failed = true;
-							}
-						} else if (!unlink(committed.file) && lstat(committed.file)) {
-							rollback_failed = true;
-						}
-					}
-
-					if (!cleanup())
-						rollback_failed = true;
-					return {
-						result: false,
-						error: rollback_failed ?
-							'failed to install domain list; rollback failed, recovery files retained' :
-							'failed to install domain list; previous files restored'
-					};
-				}
-				path.installed = true;
-			}
-
-			if (!cleanup())
-				return { result: true, warning: 'domain lists saved but transaction backup cleanup failed' };
-
-			return { result: true };
-		}
-	},
-	domainlist_remove: {
-		args: { id: 'id' },
-		call: function(req) {
-			const id = req.args?.id;
-			if (!validDomainListId(id) || id in ['direct', 'proxy'])
-				return { result: false, error: 'illegal domain list identifier' };
-
-			const file = domainListPath(id);
-			for (let path in [file, file + '.new']) {
-				if (readfile(path) === null)
-					continue;
-				unlink(path);
-				if (readfile(path) !== null)
-					return { result: false, error: 'failed to remove domain list' };
-			}
-
-			return { result: true };
-		}
-	},
-
-	certificate_write: {
-		args: { filename: 'filename' },
-		call: function(req) {
-			const writeCertificate = (filename, kind) => {
-				const tmpcert = '/tmp/homeproxy_certificate.tmp';
-				const filestat = lstat(tmpcert);
-
-				if (!filestat || filestat.type !== 'file' || filestat.size <= 0) {
-					system(`/bin/rm -f ${shellQuote(tmpcert)}`);
-					return { result: false, error: 'empty certificate file' };
-				}
-
-				let filecontent = readfile(tmpcert);
-				if (isBinary(filecontent)) {
-					system(`/bin/rm -f ${shellQuote(tmpcert)}`);
-					return { result: false, error: 'illegal file type: binary' };
-				}
-
-				const allowed = (kind === 'private') ?
-				      [ 'RSA PRIVATE KEY', 'EC PRIVATE KEY', 'PRIVATE KEY' ] :
-				      ((kind === 'ech') ? [ 'ECH CONFIGS' ] : [ 'CERTIFICATE' ]),
-				      multiple = kind === 'certificate',
-				      normalized = replace(trim(filecontent), /\r\n?/g, '\n'),
-				      lines = split(normalized, '\n');
-				let current, payload = '', blocks = 0, valid = true;
-
-				for (let line in lines) {
-					if (!current) {
-						if (!line)
-							continue;
-
-						const begin = match(line, /^-----BEGIN (.+)-----$/);
-						if (!begin || !(begin[1] in allowed)) {
-							valid = false;
-							break;
-						}
-
-						current = begin[1];
-						payload = '';
-						continue;
-					}
-
-					if (line === `-----END ${current}-----`) {
-						let decoded;
-						try {
-							decoded = payload ? b64dec(payload) : null;
-						} catch (e) {
-							decoded = null;
-						}
-
-						if (!decoded) {
-							valid = false;
-							break;
-						}
-
-						current = null;
-						payload = '';
-						blocks++;
-						continue;
-					}
-
-					if (!line || match(line, /^-----/) || !match(line, /^[A-Za-z0-9+\/]+={0,2}$/)) {
-						valid = false;
-						break;
-					}
-					payload += line;
-				}
-
-				if (!valid || current || blocks === 0 || (!multiple && blocks !== 1)) {
-					system(`/bin/rm -f ${shellQuote(tmpcert)}`);
-					return { result: false, error: 'this does not look like a correct PEM file' };
-				}
-
-				/* Sanitize certificate */
-				filecontent = trim(filecontent);
-				filecontent = replace(filecontent, /\r\n?/g, '\n');
-				if (!match(filecontent, /\n$/))
-					filecontent += '\n';
-
-				const certfile = `${HP_DIR}/certs/${filename}.pem`;
-				system(`/bin/mkdir -p ${shellQuote(HP_DIR + '/certs')}`);
-				if (writefile(certfile, filecontent) === null) {
-					system(`/bin/rm -f ${shellQuote(tmpcert)}`);
-					return { result: false, error: 'failed to write certificate file' };
-				}
-				if (system(`/bin/chown sing-box:sing-box ${shellQuote(HP_DIR + '/certs')} ${shellQuote(certfile)}`) !== 0 ||
-				    system(`/bin/chmod 700 ${shellQuote(HP_DIR + '/certs')}`) !== 0 ||
-				    system(`/bin/chmod 600 ${shellQuote(certfile)}`) !== 0) {
-					system(`/bin/rm -f ${shellQuote(tmpcert)} ${shellQuote(certfile)}`);
-					return { result: false, error: 'failed to set certificate file permissions' };
-				}
-				system(`/bin/rm -f ${shellQuote(tmpcert)}`);
-
-				return { result: true };
-			};
-
-			const filename = req.args?.filename;
-			switch (filename) {
-			case 'client_ca':
-			case 'server_publickey':
-				return writeCertificate(filename, 'certificate');
-			case 'client_ech_conf':
-				return writeCertificate(filename, 'ech');
-			case 'server_privatekey':
-				return writeCertificate(filename, 'private');
-			default:
-				return { result: false, error: 'illegal certificate filename' };
-			}
-		}
-	},
+	...fileMethods,
 
 	connection_check: {
 		args: { site: 'site' },
@@ -460,13 +157,7 @@ const methods = {
 			if (!fd)
 				return { result: false, error: 'failed to execute connection test' };
 
-			let payload = '', line;
-			while (true) {
-				line = fd.read('line');
-				if (line === null || line === '')
-					break;
-				payload += line;
-			}
+			const payload = fd.read('all') || '';
 			fd.close();
 
 			const responses = {};
@@ -534,10 +225,15 @@ const methods = {
 				return result;
 
 			/* Read all group selections and their histories in one local request. */
-			let api_groups;
+			let api_groups = null;
 			try {
 				const payload = readNativeAPI('group list --json');
-				api_groups = payload ? json(payload) : null;
+				if (payload) {
+					const list = json(payload);
+					api_groups = {};
+					for (let group in list)
+						api_groups[group.tag] = group;
+				}
 			} catch (e) {}
 			let node_ids = {};
 			for (let id, tag in createNodeOutboundTags(uci, 'homeproxy'))
@@ -546,7 +242,7 @@ const methods = {
 				node_ids['main-out'] = main_node;
 
 			function current(tag) {
-				const group = filter(api_groups || [], (entry) => entry.tag === tag)[0];
+				const group = api_groups?.[tag];
 				const selected = group?.selected;
 				if (!selected)
 					return { active: null, error: api_groups ? 'missing_current_proxy' : 'api_unavailable' };
@@ -603,10 +299,9 @@ const methods = {
 
 				try {
 					const endpoint = section.type === 'wireguard';
-					const outbound = endpoint ? renderEndpoint(section) : renderOutbound(section);
+					const outbound = renderNode(section, `probe-${length(entries)}`);
 					if (!outbound?.type)
 						die('failed to render sing-box outbound for node');
-					outbound.tag = `probe-${length(entries)}`;
 					const entry = { node, section, endpoint, outbound };
 					push(slots, entry);
 					push(entries, entry);
@@ -649,7 +344,7 @@ const methods = {
 						push(entry.endpoint ? config.endpoints : config.outbounds, entry.outbound);
 						addECHDNS(config, entry.section, config.route.default_domain_resolver);
 					}
-					if (!writefile(path, sprintf('%.J\n', removeBlankAttrs(config))))
+					if (!writeConfig(path, config))
 						die('failed to write temporary sing-box configuration');
 					const tags = join(' ', map(batch, (entry) => shellQuote(entry.outbound.tag)));
 					const output = readCommand(`/usr/bin/timeout 8 /usr/bin/sing-box -c ${shellQuote(path)} tools urltest --url https://cp.cloudflare.com/generate_204 ${tags} 2>/dev/null`);
@@ -744,22 +439,16 @@ const methods = {
 	singbox_get_features: {
 		call: function() {
 			let features = {};
-
-			const fd = popen('/usr/bin/sing-box version');
-			if (fd) {
-				for (let line = fd.read('line'); length(line); line = fd.read('line')) {
-					if (match(trim(line), /^sing-box version (.*)/))
-						features.version = match(trim(line), /^sing-box version (.*)/)[1];
-
-					let tags = match(trim(line), /^Tags: (.*)/);
-					if (tags)
-						for (let i in split(tags[1], ','))
-							features[i] = true;
-				}
-
-				fd.close();
+			const version = readCommand('/usr/bin/sing-box version');
+			for (let line in split(version || '', '\n')) {
+				const info = match(trim(line), /^sing-box version (.*)/);
+				if (info)
+					features.version = info[1];
+				const tags = match(trim(line), /^Tags: (.*)/);
+				if (tags)
+					for (let tag in split(tags[1], ','))
+						features[trim(tag)] = true;
 			}
-
 			features.hp_has_tcp_brutal = hasKernelModule('brutal.ko');
 
 			return features;
@@ -783,12 +472,7 @@ const methods = {
 	},
 	resources_update: {
 		call: function() {
-			const hpuci = cursor();
-			hpuci.load('homeproxy');
-			const mixed_port = int(hpuci.get('homeproxy', 'infra', 'mixed_port')) || 5330;
-			const update_proxy = (hpuci.get('homeproxy', 'subscription', 'update_via_proxy') === '1') ?
-				`HOMEPROXY_UPDATE_PROXY=${shellQuote(`http://127.0.0.1:${mixed_port}`)} ` : '';
-			const status = system(`${update_proxy}${HP_DIR}/scripts/update_resources.sh --background </dev/null >/dev/null 2>&1`);
+			const status = system(`${HP_DIR}/scripts/update_resources.sh --background </dev/null >/dev/null 2>&1`);
 			if (status !== 0 && status !== 2)
 				return { status: 1, running: false, error: 'start_failed' };
 			return { ...resourceUpdateStatus(), already_running: status === 2 };

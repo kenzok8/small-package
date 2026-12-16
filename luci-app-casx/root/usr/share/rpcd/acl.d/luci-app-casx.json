@@ -1,0 +1,11 @@
+{
+	"luci-app-casx": {
+		"description": "Grant UCI access for luci-app-casx",
+		"read": {
+			"uci": [ "casx" ]
+		},
+		"write": {
+			"uci": [ "casx" ]
+		}
+	}
+}

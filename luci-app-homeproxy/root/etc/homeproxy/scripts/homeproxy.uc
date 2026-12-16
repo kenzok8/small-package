@@ -4,7 +4,7 @@
  * Copyright (C) 2023 ImmortalWrt.org
  */
 
-import { popen, readfile } from 'fs';
+import { writefile } from 'fs';
 import { md5 } from 'digest';
 import { urldecode, urldecode_params } from 'luci.http';
 
@@ -46,48 +46,6 @@ export function getTime(epoch) {
 
 };
 
-export function fetchSubscription(url, ua, proxyUrl) {
-	if (!url || type(url) !== 'string')
-		return { error: 'invalid URL' };
-
-	if (!ua)
-		ua = 'homeproxy';
-
-	const maxSize = 4 * 1024 * 1024;
-	const proxyArg = proxyUrl ? `--proxy ${shellQuote(proxyUrl)} ` : '';
-	const outfd = popen(
-		`/usr/bin/curl -fsSL --compressed --retry 3 --retry-all-errors --retry-delay 1 ` +
-		`--connect-timeout 10 --max-time 60 ` +
-		`--max-filesize ${maxSize} ${proxyArg}-A ${shellQuote(ua)} -- ${shellQuote(url)} ` +
-		`2>/dev/null`
-	);
-	if (!outfd)
-		return { error: 'could not start curl' };
-
-	let chunks = [], total = 0, oversized = false;
-	while (true) {
-		const chunk = outfd.read(64 * 1024);
-		if (chunk === null || chunk === '')
-			break;
-		total += length(chunk);
-		if (total > maxSize) {
-			oversized = true;
-			break;
-		}
-		push(chunks, chunk);
-	}
-	const exitcode = outfd.close();
-	const output = join('', chunks);
-
-	if (oversized || exitcode === 63)
-		return { error: 'response exceeds 4 MiB' };
-	if (exitcode !== 0)
-		return { error: sprintf('curl exit %d', exitcode) };
-	if (isBinary(output))
-		return { error: 'response is not text' };
-	const content = trim(output);
-	return content ? { content } : { error: 'empty response' };
-};
 /* Utilities end */
 
 /* String helper start */
@@ -127,46 +85,47 @@ export function splitDomainList(domains) {
 	return { suffixes, keywords };
 };
 
-function domainSuffixOverlap(left, right) {
-	function endsWithDomain(value, suffix) {
-		const offset = length(value) - length(suffix);
-		return offset >= 0 && substr(value, offset) === suffix &&
-			(offset === 0 || substr(value, offset - 1, 1) === '.');
-	}
-
-	return endsWithDomain(left, right) || endsWithDomain(right, left);
-}
-
+// Match only against earlier groups, preserving LuCI's conflict order.
+// Suffixes need only their label boundaries. Keywords still match substrings.
 export function findDomainGroupConflict(groups) {
-	let entries = [];
+	let exact = {}, descendants = {}, entries = [], keywords = [];
 	for (let group in groups) {
-		for (let suffix in group.suffixes)
-			push(entries, { group: group.id, type: 'suffix', value: suffix });
-		for (let keyword in group.keywords)
-			push(entries, { group: group.id, type: 'keyword', value: keyword });
-	}
-
-	for (let i = 0; i < length(entries); i++) {
-		for (let j = 0; j < i; j++) {
-			const left = entries[i], right = entries[j];
-			if (left.group === right.group)
-				continue;
-
-			let overlap;
-			if (left.type === 'keyword' || right.type === 'keyword') {
-				const keyword = left.type === 'keyword' ? left.value : right.value;
-				const other = left.type === 'keyword' ? right.value : left.value;
-				overlap = index(other, keyword) >= 0 ||
-					(right.type === 'keyword' && index(keyword, other) >= 0);
-			} else {
-				overlap = domainSuffixOverlap(left.value, right.value);
+		for (let value in group.suffixes) {
+			let right = descendants[value];
+			for (let key = value; index(key, '.') >= 0; key = substr(key, index(key, '.') + 1)) {
+				const candidate = exact[key];
+				if (candidate && (!right || candidate.order < right.order))
+					right = candidate;
 			}
+			for (let keyword in keywords) {
+				if (right && right.order < keyword.order)
+					break;
+				if (index(value, keyword.value) >= 0) {
+					right = keyword;
+					break;
+				}
+			}
+			if (right)
+				return { left: { group: group.id, value }, right };
+		}
+		for (let value in group.keywords)
+			for (let right in entries)
+				if (index(right.value, value) >= 0 || index(value, right.value) >= 0)
+					return { left: { group: group.id, value }, right };
 
-			if (overlap)
-				return { left, right };
+		for (let value in group.suffixes) {
+			const entry = { group: group.id, value, order: length(entries) };
+			push(entries, entry);
+			exact[value] = entry;
+			for (let key = value; index(key, '.') >= 0; key = substr(key, index(key, '.') + 1))
+				descendants[key] ??= entry;
+		}
+		for (let value in group.keywords) {
+			const entry = { group: group.id, value, order: length(entries) };
+			push(entries, entry);
+			push(keywords, entry);
 		}
 	}
-
 	return null;
 };
 
@@ -277,21 +236,15 @@ export function reconcileUrltestNodes(uci, config, logger) {
 		reconcileList(section['.name'], 'urltest_nodes');
 	});
 	const mainNode = uci.get(config, 'config', 'main_node');
-	if (mainNode === 'urltest' && !length(mainNodes)) {
+	const emptyGroup = mainNode === 'urltest' && !length(mainNodes);
+	const missingNode = !isEmpty(mainNode) && mainNode !== 'urltest' && uci.get(config, mainNode) !== 'node';
+	if (emptyGroup || missingNode) {
 		const fallback = uci.get_first(config, 'node') || 'nil';
 		uci.set(config, 'config', 'main_node', fallback);
 		changed = true;
-		log((fallback === 'nil') ?
-			'Main URLTest group is empty; disabling the client.' :
-			sprintf('Main URLTest group is empty; switching to node %s.', fallback));
-	} else if (mainNode && mainNode !== 'nil' && mainNode !== 'urltest' &&
-		uci.get(config, mainNode) !== 'node') {
-		const fallback = uci.get_first(config, 'node') || 'nil';
-		uci.set(config, 'config', 'main_node', fallback);
-		changed = true;
-		log((fallback === 'nil') ?
-			'Main node is unavailable; disabling the client.' :
-			sprintf('Main node %s is unavailable; switching to node %s.', mainNode, fallback));
+		const reason = emptyGroup ? 'Main URLTest group is empty' :
+			(fallback === 'nil' ? 'Main node is unavailable' : `Main node ${mainNode} is unavailable`);
+		log(reason + (fallback === 'nil' ? '; disabling the client.' : `; switching to node ${fallback}.`));
 	}
 
 	return {
@@ -312,306 +265,31 @@ export function strToTime(str) {
 	return !isEmpty(str) ? (str + 's') : null;
 };
 
-function strListToInts(value) {
-	if (type(value) !== 'array' || isEmpty(value))
-		return null;
-
-	return map(value, (item) => int(item));
-};
-
-export function renderEndpoint(node) {
-	if (type(node) !== 'object' || isEmpty(node))
-		return null;
-
-	return {
-		type: node.type,
-		tag: 'cfg-' + node['.name'] + '-out',
-		address: node.wireguard_local_address,
-		mtu: strToInt(node.wireguard_mtu),
-		private_key: node.wireguard_private_key,
-		peers: (node.type === 'wireguard') ? [
-			{
-				address: node.address,
-				port: strToInt(node.port),
-				allowed_ips: [
-					'0.0.0.0/0',
-					'::/0'
-				],
-				persistent_keepalive_interval: strToInt(node.wireguard_persistent_keepalive_interval),
-				public_key: node.wireguard_peer_public_key,
-				pre_shared_key: node.wireguard_pre_shared_key,
-				reserved: strListToInts(node.wireguard_reserved)
-			}
-		] : null,
-		system: (node.type === 'wireguard') ? false : null,
-		tcp_fast_open: strToBool(node.tcp_fast_open),
-		tcp_multi_path: strToBool(node.tcp_multi_path),
-		udp_fragment: strToBool(node.udp_fragment)
-	};
-};
-
-export function renderV2RayTransport(node, server_mode) {
-	if (type(node) !== 'object' || isEmpty(node.transport) || node.transport === 'tcp')
-		return null;
-
-	switch (node.transport) {
-	case 'grpc':
-		return {
-			type: 'grpc',
-			service_name: node.grpc_servicename,
-			idle_timeout: strToTime(node.http_idle_timeout),
-			ping_timeout: strToTime(node.http_ping_timeout),
-			permit_without_stream: server_mode ? null : strToBool(node.grpc_permit_without_stream)
-		};
-	case 'http':
-		return {
-			type: 'http',
-			host: node.http_host,
-			path: node.http_path,
-			method: node.http_method,
-			idle_timeout: strToTime(node.http_idle_timeout),
-			ping_timeout: server_mode ? null : strToTime(node.http_ping_timeout)
-		};
-	case 'httpupgrade':
-		return {
-			type: 'httpupgrade',
-			host: node.httpupgrade_host,
-			path: node.http_path
-		};
-	case 'quic':
-		return { type: 'quic' };
-	case 'ws':
-		return {
-			type: 'ws',
-			path: node.ws_path,
-			headers: node.ws_host ? { Host: node.ws_host } : null,
-			max_early_data: strToInt(node.websocket_early_data),
-			early_data_header_name: node.websocket_early_data_header
-		};
-	default:
-		die(sprintf('Unsupported transport: %s (%s).', node.transport, node.label || node.type));
+function removeBlankAttrs(value) {
+	if (type(value) === 'array') {
+		let result = [];
+		for (let item in value)
+			if (item !== null && item !== '')
+				push(result, removeBlankAttrs(item));
+		return result;
 	}
-};
+	if (type(value) !== 'object')
+		return value;
 
-export function realityFingerprint(node, with_utls) {
-	if (node.tls_reality !== '1')
-		return node.tls_utls;
-	if (with_utls === false)
-		die('REALITY requires sing-box uTLS support.');
-	if (node.tls_utls in ['none', 'disable', 'disabled'])
-		die('REALITY requires a uTLS fingerprint.');
-	return isEmpty(node.tls_utls) ? 'chrome' : node.tls_utls;
-};
-
-export function normalizeCertificateSHA256(pin) {
-	if (pin === null || pin === '')
-		return null;
-	if (type(pin) !== 'string' || !match(pin, /^([0-9a-f]{64}|([0-9a-f]{2}:){31}[0-9a-f]{2})$/i))
-		die('Invalid TLS certificate SHA-256 fingerprint.');
-	return lc(replace(pin, /:/g, ''));
-};
-
-export function renderOutbound(node) {
-	if (type(node) !== 'object' || isEmpty(node))
-		return null;
-
-	const renderTLS = () => {
-		if (node.tls !== '1' || !(node.type in [
-			'anytls', 'http', 'hysteria', 'hysteria2', 'shadowtls',
-			'trojan', 'tuic', 'vless', 'vmess'
-		]))
-			return null;
-
-		const tls_utls_value = (node.type === 'anytls' && isEmpty(node.tls_utls)) ?
-			'chrome' : realityFingerprint(node);
-		const certificate_sha256 = normalizeCertificateSHA256(node.tls_cert_sha256);
-		return {
-			enabled: true,
-			server_name: node.tls_sni,
-			insecure: strToBool(node.tls_insecure),
-			alpn: node.tls_alpn,
-			min_version: node.tls_min_version,
-			max_version: node.tls_max_version,
-			cipher_suites: node.tls_cipher_suites,
-			certificate_path: node.tls_cert_path,
-			certificate_sha256: certificate_sha256 ? [b64enc(hexdec(certificate_sha256))] : null,
-			ech: (node.tls_ech === '1') ? {
-				enabled: true,
-				config: node.tls_ech_config,
-				config_path: node.tls_ech_config_path,
-				query_server_name: node.tls_ech_query_server_name
-			} : null,
-			utls: !isEmpty(tls_utls_value) ? {
-				enabled: true,
-				fingerprint: tls_utls_value
-			} : null,
-			reality: (node.tls_reality === '1') ? {
-				enabled: true,
-				public_key: node.tls_reality_public_key,
-				short_id: node.tls_reality_short_id
-			} : null
-		};
-	};
-
-	const renderMultiplex = () => {
-		if (node.multiplex !== '1' || !(node.type in ['shadowsocks', 'trojan', 'vless', 'vmess']))
-			return null;
-		return {
-			enabled: true,
-			protocol: node.multiplex_protocol,
-			max_connections: strToInt(node.multiplex_max_connections),
-			min_streams: strToInt(node.multiplex_min_streams),
-			max_streams: strToInt(node.multiplex_max_streams),
-			padding: strToBool(node.multiplex_padding),
-			brutal: (node.multiplex_brutal === '1') ? {
-				enabled: true,
-				up_mbps: strToInt(node.multiplex_brutal_up),
-				down_mbps: strToInt(node.multiplex_brutal_down)
-			} : null
-		};
-	};
-
-	const outbound = {
-		type: node.type,
-		tag: 'cfg-' + node['.name'] + '-out',
-		tcp_fast_open: (node.type !== 'anytls') ? strToBool(node.tcp_fast_open) : null,
-		tcp_multi_path: strToBool(node.tcp_multi_path),
-		udp_fragment: strToBool(node.udp_fragment)
-	};
-
-	if (node.type !== 'direct') {
-		outbound.server = node.address;
-		outbound.server_port = strToInt(node.port);
+	let result = {};
+	for (let key, item in value) {
+		// An explicit empty packet encoding disables XUDP.
+		if (item === null || (item === '' && !(key === 'packet_encoding' && value.type in ['vless', 'vmess'])))
+			continue;
+		result[key] = removeBlankAttrs(item);
 	}
+	return result;
+}
 
-	switch (node.type) {
-	case 'anytls':
-		outbound.password = node.password;
-		outbound.idle_session_check_interval = strToTime(node.anytls_idle_session_check_interval);
-		outbound.idle_session_timeout = strToTime(node.anytls_idle_session_timeout || '120');
-		outbound.min_idle_session = strToInt(node.anytls_min_idle_session);
-		break;
-	case 'http':
-		outbound.username = node.username;
-		outbound.password = node.password;
-		break;
-	case 'hysteria':
-	case 'hysteria2':
-		outbound.server_ports = node.hysteria_hopping_port;
-		outbound.hop_interval = strToTime(node.hysteria_hop_interval);
-		if (node.type === 'hysteria2' && !isEmpty(node.hysteria_hopping_port) && !isEmpty(node.hysteria_hop_interval_max)) {
-			outbound.hop_interval = strToTime(node.hysteria_hop_interval || '30');
-			outbound.hop_interval_max = strToTime(node.hysteria_hop_interval_max);
-		}
-		outbound.up_mbps = strToInt(node.hysteria_up_mbps);
-		outbound.down_mbps = strToInt(node.hysteria_down_mbps);
-		outbound.network = node.hysteria_network;
-		outbound.stream_receive_window = !isEmpty(node.hysteria_stream_receive_window) ? `${node.hysteria_stream_receive_window} B` : null;
-		outbound.connection_receive_window = !isEmpty(node.hysteria_connection_receive_window) ? `${node.hysteria_connection_receive_window} B` : null;
-		outbound.disable_path_mtu_discovery = strToBool(node.hysteria_disable_path_mtu_discovery);
-		outbound.disable_chrome_parrot = (node.type === 'hysteria2') ? strToBool(node.hysteria_disable_chrome_parrot) : null;
-		outbound.obfs = (node.type === 'hysteria2' && node.hysteria_obfs_type) ? {
-			type: node.hysteria_obfs_type,
-			password: node.hysteria_obfs_password
-		} : node.hysteria_obfs_password;
-		if (node.type === 'hysteria') {
-			outbound.auth = (node.hysteria_auth_type === 'base64') ? node.hysteria_auth_payload : null;
-			outbound.auth_str = (node.hysteria_auth_type === 'string') ? node.hysteria_auth_payload : null;
-		} else
-			outbound.password = node.password;
-		break;
-	case 'shadowsocks':
-		outbound.method = node.shadowsocks_encrypt_method;
-		outbound.password = node.password;
-		outbound.plugin = node.shadowsocks_plugin;
-		outbound.plugin_opts = node.shadowsocks_plugin_opts;
-		outbound.udp_over_tcp = (node.udp_over_tcp === '1' && node.multiplex !== '1') ? {
-			enabled: true,
-			version: strToInt(node.udp_over_tcp_version)
-		} : null;
-		break;
-	case 'shadowtls':
-		outbound.password = node.password;
-		outbound.version = strToInt(node.shadowtls_version);
-		break;
-	case 'socks':
-		outbound.username = node.username;
-		outbound.password = node.password;
-		outbound.version = node.socks_version;
-		outbound.udp_over_tcp = (node.udp_over_tcp === '1') ? {
-			enabled: true,
-			version: strToInt(node.udp_over_tcp_version)
-		} : null;
-		break;
-	case 'ssh':
-		outbound.user = node.username;
-		outbound.password = node.password;
-		outbound.client_version = node.ssh_client_version;
-		outbound.host_key = node.ssh_host_key;
-		outbound.host_key_algorithms = node.ssh_host_key_algo;
-		outbound.private_key = node.ssh_priv_key;
-		outbound.private_key_passphrase = node.ssh_priv_key_pp;
-		break;
-	case 'trojan':
-		outbound.password = node.password;
-		outbound.transport = renderV2RayTransport(node);
-		break;
-	case 'tuic':
-		outbound.uuid = node.uuid;
-		outbound.password = node.password;
-		outbound.congestion_control = node.tuic_congestion_control;
-		outbound.udp_relay_mode = node.tuic_udp_relay_mode;
-		outbound.udp_over_stream = strToBool(node.tuic_udp_over_stream);
-		outbound.zero_rtt_handshake = strToBool(node.tuic_enable_zero_rtt);
-		outbound.heartbeat = strToTime(node.tuic_heartbeat);
-		break;
-	case 'vless':
-		outbound.uuid = node.uuid;
-		outbound.flow = node.vless_flow;
-		outbound.packet_encoding = node.packet_encoding === 'none' ? '' : node.packet_encoding;
-		outbound.transport = renderV2RayTransport(node);
-		break;
-	case 'vmess':
-		outbound.uuid = node.uuid;
-		outbound.alter_id = strToInt(node.vmess_alterid);
-		outbound.security = node.vmess_encrypt;
-		outbound.global_padding = strToBool(node.vmess_global_padding);
-		outbound.authenticated_length = strToBool(node.vmess_authenticated_length);
-		outbound.packet_encoding = node.packet_encoding === 'none' ? '' : node.packet_encoding;
-		outbound.transport = renderV2RayTransport(node);
-		break;
-	}
-
-	outbound.tls = renderTLS();
-	outbound.multiplex = renderMultiplex();
-	return outbound;
-};
-
-export function removeBlankAttrs(res) {
-	let content;
-
-	if (type(res) === 'object') {
-		content = {};
-		map(keys(res), (k) => {
-			if (type(res[k]) in ['array', 'object'])
-				content[k] = removeBlankAttrs(res[k]);
-			else if (res[k] !== null && (res[k] !== '' ||
-			    (k === 'packet_encoding' && res.type in ['vless', 'vmess'])))
-				content[k] = res[k];
-		});
-	} else if (type(res) === 'array') {
-		content = [];
-		map(res, (k, i) => {
-			if (type(k) in ['array', 'object'])
-				push(content, removeBlankAttrs(k));
-			else if (k !== null && k !== '')
-				push(content, k);
-		});
-	} else
-		return res;
-
-	return content;
-};
+export function writeConfig(path, config) {
+	const content = sprintf('%.J\n', removeBlankAttrs(config));
+	return writefile(path, content) === length(content);
+}
 
 export function validateHostname(hostname) {
 	return (match(hostname, /^[a-zA-Z0-9_]+$/) != null ||
@@ -703,7 +381,7 @@ export function parseURL(url) {
 			return '';
 		});
 
-		if (match(objurl.userinfo, /^[A-Za-z0-9\+\-\_\.]+$/)) {
+		if (match(objurl.userinfo, /^[A-Za-z0-9+_.%~=-]+$/)) {
 			objurl.username = objurl.userinfo;
 			delete objurl.userinfo;
 		} else {
@@ -804,7 +482,7 @@ export function addECHDNS(config, node, resolver) {
 		push(config.dns.servers, {
 			tag,
 			type: server.protocol,
-			server: server.hostname,
+			server: replace(server.hostname, /\[|\]/g, ''),
 			server_port: strToInt(server.port),
 			path: server.protocol === 'https' ? server.pathname + (server.search ? '?' + server.search : '') : null,
 			domain_resolver: resolver

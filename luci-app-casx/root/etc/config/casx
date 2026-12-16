@@ -1,0 +1,8 @@
+config main
+	option 'http_port' '5115'
+	option 'reverse_port' '5225'
+	option 'image_name' 'ozoo0/cloud-auto-save-x:latest'
+	option 'config_path' ''
+	option 'media_path' ''
+	option 'strm_path' ''
+	option 'nasfile_path' ''

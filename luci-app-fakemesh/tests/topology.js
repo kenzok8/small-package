@@ -4,7 +4,16 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const source = fs.readFileSync(path.join(__dirname, '../htdocs/luci-static/resources/view/fakemesh/topology.js'), 'utf8');
-const view = new Function('view', 'rpc', source)({ extend: value => value }, { declare: () => () => {} });
+let request;
+const view = new Function('view', 'rpc', source)({ extend: value => value }, { declare: options => {
+	request = options;
+	return () => {};
+} });
+const acl = JSON.parse(fs.readFileSync(path.join(__dirname, '../root/usr/share/rpcd/acl.d/luci-app-fakemesh.json'), 'utf8'));
+assert.strictEqual(request.object, 'luci.fakemesh');
+assert.strictEqual(request.method, 'get_topology_view');
+assert(acl['luci-app-fakemesh'].read.ubus[request.object].includes(request.method));
+assert(!acl.unauthenticated.read.ubus[request.object].includes(request.method));
 
 function check(nodes, expectedParents) {
 	const root = view.buildNodeTree(nodes);
@@ -121,4 +130,4 @@ for (const id of poMsgids) {
 	assert(codeStrings.has(id), 'Unused translation in PO: ' + id);
 }
 
-console.log('9 frontend topology regression tests passed');
+console.log('10 frontend topology regression tests passed');

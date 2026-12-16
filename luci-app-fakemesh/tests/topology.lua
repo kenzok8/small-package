@@ -41,6 +41,7 @@ local function fixture()
 			["/tmp/hosts/fakemesh"] = ""
 		},
 		uci = {
+			["fakemesh.default.enabled"] = "1",
 			["fakemesh.default.role"] = "controller",
 			["fakemesh.default.id"] = "test-mesh",
 			["fakemesh.default.band"] = "5g"
@@ -183,6 +184,68 @@ local function test(name, run)
 	passed = passed + 1
 	print("ok: " .. name)
 end
+
+test("disabled or missing configuration stays local even with stale mesh and controller data", function()
+	for _, role in ipairs({"controller", "agent", "wap"}) do
+		for _, enabled in ipairs({"0", "off", ""}) do
+			local state = fixture()
+			state.uci["fakemesh.default.enabled"] = enabled ~= "" and enabled or nil
+			state.uci["fakemesh.default.role"] = role
+			state.uci["network.meshx0.hostname"] = "MESH-AGENT_020000000002"
+			state.uci_unavailable = enabled == "off"
+			register(state, agent(b_mac, "192.168.1.3"))
+			state.files["/proc/net/route"] = "br-lan 00000000 0101A8C0\n"
+			state.ubus["network.interface.wan"] = {status = {up = true, proto = "pppoe",
+				["ipv4-address"] = {{address = "203.0.113.1"}}}}
+			state.fdb = client_mac .. " dev lan1 master br-lan\n"
+			state.files["/tmp/dhcp.leases"] = "1234 " .. client_mac .. " 192.168.1.99 Desktop *\n"
+			state.ubus["luci.natflow"] = {get_mac_users = {result = {
+				{mac = client_mac, access_type = "wired", ip = {"192.168.1.99"}, rx_speed_bytes = 4096}
+			}}}
+			local methods = instantiate(state).methods
+			for _, name in ipairs({"get_topology", "get_node_info"}) do
+				local public = methods[name].call({local_view = true})
+				assert(public.enabled == false and not public.nodes and not public.mac and not public.mesh_id)
+			end
+			local topology = methods.get_topology_view.call()
+			assert(topology.enabled == false and topology.current_role == "standalone")
+			assert(not topology.mesh_id and not topology.controller_ip and topology.current_node_id == "local")
+			local node = topology.nodes[1]
+			assert(#topology.nodes == 1 and node.id == "local" and node.mac == ac_mac)
+			assert(node.role == "standalone" and not node.hop_count and not node.parent_id and not node.mesh_bssid)
+			assert(node.uplink.wan_ip == "203.0.113.1" and node.uplink.proto == "pppoe")
+			assert(topology.summary.mesh_mode == "standalone" and topology.summary.total_rx_speed == 4096)
+			assert(#topology.clients == 1 and topology.clients[1].node_id == "local" and topology.clients[1].hostname == "Desktop")
+			assert(not state.file_reads["/tmp/hosts/fakemesh"] and not state.file_reads["/proc/net/route"])
+			assert(#state.requests == 0)
+			for _, call in ipairs(state.calls) do assert(call ~= "umdns browse") end
+		end
+	end
+end)
+
+test("single controller reports WAN status independently of mesh status", function()
+	local state = fixture()
+	state.uci["network.wan.ipaddr"] = "203.0.113.1"
+	state.ubus["network.interface.wan"] = {status = {up = false, proto = "static"}}
+	local topology = instantiate(state).methods.get_topology_view.call()
+	assert(topology.enabled and topology.current_role == "controller" and topology.summary.mesh_mode == "single")
+	assert(topology.nodes[1].online and not topology.nodes[1].uplink.online and topology.nodes[1].uplink.wan_ip == "")
+end)
+
+test("IP-based node ids and configured wired AP roles survive controller polling", function()
+	local state = fixture()
+	state.uci["fakemesh.default.role"] = "wap"
+	state.ip = "192.168.1.2"
+	state.uci["network.meshx0.hostname"] = "MESH-AGENT_020000000002"
+	state.ubus.umdns = {browse = {["_fakemesh_test-mesh._tcp"] = {AC = {ipv4 = "192.168.1.1"}}}}
+	state.agents["192.168.1.1"] = {mac = ac_mac, role = "controller", mesh_id = "test-mesh"}
+	state.topologies["192.168.1.1"] = {mesh_id = "test-mesh", clients = {}, nodes = {
+		{id = "ac", role = "controller"}, {id = "node_192_168_1_2", ip = state.ip, role = "agent", role_known = false}
+	}}
+	local topology = instantiate(state).methods.get_topology_view.call()
+	assert(topology.current_node_id == "node_192_168_1_2" and topology.current_role == "wap")
+	assert(topology.nodes[2].role == "wap" and topology.nodes[2].role_known)
+end)
 
 test("sibling wired APs do not become each other's parent", function()
 	local state = fixture()
@@ -434,6 +497,7 @@ test("offline and unknown uplinks never invent an Ethernet speed", function()
 	local topology = instantiate(state).methods.get_topology.call()
 	local nodes = by_id(topology)
 	assert(nodes.node_020000000002.uplink.type == "unknown")
+	assert(nodes.node_020000000002.role_known == false)
 	assert(nodes.node_020000000003.uplink.type == "wired" and nodes.node_020000000003.uplink.speed == nil)
 	assert(nodes.node_020000000004.uplink.type == "unknown")
 	assert(topology.summary.wired_nodes == 1 and topology.summary.offline_agents == 1)
@@ -478,6 +542,8 @@ test("standalone agents retain known wired, wireless and unknown backhauls", fun
 		local topology = instantiate(state).methods.get_topology.call()
 		local controller, node = topology.nodes[1], topology.nodes[2]
 		assert(controller.online == false and controller.uplink.type == "root")
+		assert(controller.ip == "" and not node.hop_count and node.parent_ip == "")
+		assert(topology.current_role == node.role and topology.enabled)
 		assert(node.uplink.type == link and node.upstream.type == link and node.online)
 		assert(node.uplink ~= node.upstream and node.uplink ~= node.backhaul)
 		if link == "wired" then

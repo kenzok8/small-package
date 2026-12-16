@@ -1,0 +1,14 @@
+{
+	"admin/services/runtime-installer": {
+		"title": "运行环境安装器",
+		"order": 88,
+		"action": {
+			"type": "view",
+			"path": "runtime-installer/main"
+		},
+		"depends": {
+			"acl": [ "luci-app-runtime-installer" ],
+			"uci": [ "runtime_installer" ]
+		}
+	}
+}

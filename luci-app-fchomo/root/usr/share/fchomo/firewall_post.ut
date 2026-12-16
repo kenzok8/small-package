@@ -238,6 +238,10 @@ chain {{ inchain }} {
 {% endfunction %}
 {# Common function END -#}
 
+{# fw4 reloads the ruleset-post include independently of fchomo. Keep learned set elements. #}
+table inet fchomo
+flush table inet fchomo
+
 table inet fchomo {
 	{#- Reserved addresses #}
 	set inet4_local_addr {

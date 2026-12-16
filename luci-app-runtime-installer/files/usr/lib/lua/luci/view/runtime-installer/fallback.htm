@@ -1,0 +1,58 @@
+<%+header%>
+
+<%
+	local sys   = require "luci.sys"
+	local jsonc = require "luci.jsonc"
+	local raw   = sys.exec("/usr/libexec/runtime-installer/status.sh 2>/dev/null") or ""
+	local st    = jsonc.parse(raw)
+	local comps = (st and st.comps) or {}
+	local target = (st and st.target) or "-"
+	local free   = tonumber(st and st.free_mb) or 0
+	local base   = (st and st.base) or "-"
+%>
+
+<h2 name="content"><%:运行环境安装器%></h2>
+
+<div class="cbi-section">
+	<h3><%:当前固件的 LuCI 是旧版（Lua 界面）%></h3>
+	<p><%:本应用的图形化安装、版本切换与卸载依赖新版 LuCI（JS 界面，OpenWrt 21.02 及之后的官方版、ImmortalWrt、iStoreOS 等）。%></p>
+	<p><%:在这类固件上只能用命令行安装，已安装的运行时仍可正常使用，本页只做状态展示。%></p>
+</div>
+
+<div class="cbi-section">
+	<h3><%:安装位置%></h3>
+	<p><%:基准目录%>：<code><%=target%></code><br />
+	<%:所在磁盘%>：<code><%=base%></code>（<%:可用%> <%=free%> MB）</p>
+</div>
+
+<div class="cbi-section">
+	<h3><%:已安装的运行时%></h3>
+	<div class="table" style="width:100%">
+		<div class="tr table-titles">
+			<div class="th"><%:运行时%></div>
+			<div class="th"><%:状态%></div>
+			<div class="th"><%:版本%></div>
+			<div class="th"><%:占用%></div>
+		</div>
+		<% for _, c in ipairs(comps) do %>
+		<div class="tr">
+			<div class="td"><%=c.title or c.name%></div>
+			<div class="td">
+				<% if c.installed then %><%:已安装%><% else %><span style="color:#999"><%:未安装%></span><% end %>
+			</div>
+			<div class="td"><%=c.version or "-"%></div>
+			<div class="td"><%=c.size or "-"%></div>
+		</div>
+		<% end %>
+	</div>
+</div>
+
+<div class="cbi-section">
+	<h3><%:命令行用法%></h3>
+	<p><%:后台安装（组件用逗号分隔，可选：%>python、nodejs、go、rust、zig、java、deno、bun、luajit、php）：</p>
+	<pre>/usr/libexec/runtime-installer/start.sh <%=target == "-" and "/mnt/sda1" or target%> python,nodejs,go</pre>
+	<p><%:安装进度%>：<code>tail -f /tmp/runtime-installer/install.log</code><br />
+	<%:卸载某个运行时%>：<code>/usr/libexec/runtime-installer/uninstall.sh php</code></p>
+</div>
+
+<%+footer%>

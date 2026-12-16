@@ -230,26 +230,35 @@ local function config_snapshot(conn, name)
 	end
 end
 
-local function collect_local_node_info(conn)
+local enabled_values = { ["1"] = true, on = true, ["true"] = true, yes = true, enabled = true }
+
+local function collect_local_node_info(conn, local_view)
 	local own_connection = not conn
 	conn = conn or (ubus_has and ubus.connect())
 	local network_config = config_snapshot(conn, "network")
 	local mesh_config = config_snapshot(conn, "fakemesh")
+	local enabled = enabled_values[mesh_config("default", "enabled")] or false
+	-- Peer RPCs are accessible without a LuCI session. Never publish the
+	-- standalone device inventory or stale mesh settings through them.
+	if not enabled and not local_view then
+		if own_connection and conn then conn:close() end
+		return { enabled = false }
+	end
 	local arp = read_file("/proc/net/arp")
 	local fdb = exec("bridge fdb show 2>/dev/null")
 
-	local mac = network_config("meshx0", "hostname"):match("^MESH%-AGENT_([%x]+)") or ""
+	local mac = enabled and network_config("meshx0", "hostname"):match("^MESH%-AGENT_([%x]+)") or ""
 	if #mac == 12 then mac = mac:gsub("(..)", "%1:"):sub(1, 17):upper() end
 	if mac == "" then
 		mac = (read_file("/sys/class/net/br-lan/address")):upper()
 	end
 
-	local ip = (exec("ip -4 -o addr show br-lan 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1")):gsub("%s+", "")
+	local ip = (exec("ip -4 -o addr show br-lan 2>/dev/null | awk 'NR == 1 { split($4, a, \"/\"); print a[1] }'")):gsub("%s+", "")
 	if ip == "" then
 		ip = network_config("lan", "ipaddr")
 	end
 
-	local role = mesh_config("default", "role")
+	local role = enabled and mesh_config("default", "role") or "standalone"
 	if role == "" then role = "agent" end
 
 	local uptime = 0
@@ -263,8 +272,9 @@ local function collect_local_node_info(conn)
 		model = read_file("/tmp/sysinfo/model"),
 		uptime = uptime,
 		role = role,
-		mesh_id = mesh_config("default", "id"),
-		band = mesh_config("default", "band")
+		enabled = enabled,
+		mesh_id = enabled and mesh_config("default", "id") or nil,
+		band = enabled and mesh_config("default", "band") or nil
 	}
 
 	if info.model == "" then
@@ -273,7 +283,7 @@ local function collect_local_node_info(conn)
 	if info.model == "" then info.model = "X-WRT Device" end
 
 	-- Mesh BSSID (node's own meshx0 AP BSSID)
-	if conn then
+	if enabled and conn then
 		local st = conn:call("hostapd.meshx0", "get_status", {})
 		if st and st.bssid then
 			info.mesh_bssid = st.bssid:upper()
@@ -281,20 +291,24 @@ local function collect_local_node_info(conn)
 	end
 
 	-- Upstream connection detection ("我连着上游谁")
-	if role == "controller" then
-		local wan_proto = network_config("wan", "proto")
-		local wan_ip = (exec("ip -4 -o addr show wan 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1")):gsub("%s+", "")
-		if wan_ip == "" then
-			wan_ip = (exec("ip -4 -o addr show pppoe-wan 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1")):gsub("%s+", "")
-		end
-		if wan_ip == "" then
-			wan_ip = network_config("wan", "ipaddr")
+	if role == "controller" or not enabled then
+		-- Use the live interface, including PPPoE and VLAN-backed WANs.
+		local wan = conn and conn:call("network.interface.wan", "status", {})
+		local wan_ip = ""
+		if wan then
+			local addr = (wan["ipv4-address"] or {})[1]
+			if wan.up and addr then wan_ip = addr.address or "" end
+		else
+			wan_ip = (exec("ip -4 -o addr show wan 2>/dev/null | awk 'NR == 1 { split($4, a, \"/\"); print a[1] }'")):gsub("%s+", "")
+			if wan_ip == "" then
+				wan_ip = (exec("ip -4 -o addr show pppoe-wan 2>/dev/null | awk 'NR == 1 { split($4, a, \"/\"); print a[1] }'")):gsub("%s+", "")
+			end
 		end
 		info.upstream = {
 			type = "root",
-			proto = wan_proto ~= "" and wan_proto or "dhcp",
+			proto = wan and wan.proto or network_config("wan", "proto"),
 			wan_ip = wan_ip,
-			online = (wan_ip ~= "")
+			online = (wan and wan.up == true) or wan_ip ~= ""
 		}
 		info.backhaul = clone_table(info.upstream)
 	else
@@ -653,7 +667,7 @@ local function fetch_controller_topology(conn, local_info)
 			end
 		end
 	end
-	return nil, (controllers[1] or candidates[1] or {}).ip
+	return nil, controllers[1] and controllers[1].ip
 end
 
 local methods = {
@@ -664,14 +678,31 @@ local methods = {
 		end
 	},
 	get_topology = {
-		call = function()
+		call = function(_, local_view)
 			local conn = ubus_has and ubus.connect()
-			local local_info, snapshot = collect_local_node_info(conn)
+			local local_info, snapshot = collect_local_node_info(conn, local_view)
+			if not snapshot then
+				if conn then conn:close() end
+				return local_info
+			end
+			local enabled = local_info.enabled
 
-			if local_info.role ~= "controller" then
+			if enabled and local_info.role ~= "controller" then
 				local topo, ac_ip = fetch_controller_topology(conn, local_info)
 				local my_node_id = "node_" .. (local_info.mac ~= "" and local_info.mac:gsub(":", "") or local_info.ip:gsub("%.", "_"))
 				if topo then
+					-- A controller can assign an IP-based id before it learns our MAC.
+					for _, node in ipairs(topo.nodes) do
+						if node.id ~= "ac" and ((valid_mac(node.mac) and node.mac:upper() == local_info.mac)
+							or (not valid_mac(node.mac) and local_info.ip ~= "" and node.ip == local_info.ip)) then
+							my_node_id = node.id
+							node.role = local_info.role
+							node.role_known = true
+							break
+						end
+					end
+					topo.enabled = true
+					topo.current_role = local_info.role
 					topo.current_node_id = my_node_id
 					if conn then conn:close() end
 					return topo
@@ -683,17 +714,15 @@ local methods = {
 				my_node.online = true
 				my_node.parent_id = "ac"
 				my_node.parent_ip = ac_ip or ""
-				my_node.parent_hostname = "X-WRT"
-				my_node.parent_name = (ac_ip and ac_ip ~= "") and ("X-WRT (" .. ac_ip .. ")") or "X-WRT"
-				my_node.hop_count = 1
+				my_node.clients = nil
 				my_node.uplink = clone_table(my_node.upstream or my_node.backhaul) or { type = "unknown" }
 				if my_node.uplink.type == "wired" then my_node.uplink.speed = my_node.uplink.port_speed end
 
 				local ac_stub = {
 					id = "ac",
 					role = "controller",
-					hostname = "X-WRT",
-					ip = ac_ip or "192.168.16.1",
+					hostname = "",
+					ip = ac_ip or "",
 					mac = "",
 					model = "FakeMesh Controller",
 					online = false,
@@ -723,7 +752,7 @@ local methods = {
 					vpn = 0,
 					total_rx_speed = 0,
 					total_tx_speed = 0,
-					max_hops = 1,
+					max_hops = 0,
 					wireless_nodes = (my_node.upstream and my_node.upstream.type == "wireless") and 1 or 0,
 					wired_nodes = (my_node.upstream and my_node.upstream.type == "wired") and 1 or 0
 				}
@@ -743,7 +772,9 @@ local methods = {
 				if conn then conn:close() end
 
 				return {
-					mesh_id = local_info.mesh_id or "fakemesh",
+					enabled = true,
+					current_role = local_info.role,
+					mesh_id = local_info.mesh_id,
 					timestamp = os.time(),
 					current_node_id = my_node_id,
 					nodes = { ac_stub, my_node },
@@ -782,7 +813,7 @@ local methods = {
 			end
 
 			-- Discover all Agent nodes from /tmp/hosts/fakemesh
-			local f_mesh = io.open("/tmp/hosts/fakemesh", "r")
+			local f_mesh = enabled and io.open("/tmp/hosts/fakemesh", "r")
 			if f_mesh then
 				for line in f_mesh:lines() do
 					local aip, host = line:match("^%s*([%d%.]+)%s+([^%s]+)")
@@ -807,7 +838,7 @@ local methods = {
 			end
 
 			-- Concurrently request each Agent for real-time node reports
-			local agent_results = fetch_agents_parallel(agent_list, local_info.mesh_id)
+			local agent_results = #agent_list > 0 and fetch_agents_parallel(agent_list, local_info.mesh_id) or {}
 
 			for _, a in ipairs(agent_list) do
 				local agent_data = agent_results[a.ip]
@@ -841,6 +872,7 @@ local methods = {
 					local anode = {
 						id = a.node_id,
 						role = "agent",
+						role_known = false,
 						mac = a.mac,
 						ip = a.ip,
 						hostname = a.host,
@@ -1001,7 +1033,7 @@ local methods = {
 			local max_hops = 0
 			for _, n in ipairs(nodes) do
 				n.hop_count = get_hop(n.id)
-				if n.hop_count > max_hops then max_hops = n.hop_count end
+				if n.online and n.hop_count > max_hops then max_hops = n.hop_count end
 			end
 
 			-- Resolve upstream parent information for each node
@@ -1460,7 +1492,14 @@ local methods = {
 			end
 
 			summary.max_hops = max_hops
-			if summary.wireless_nodes > 0 and summary.wired_nodes > 0 then
+			if not enabled then
+				-- Use the normal client deduplication, DHCP and traffic aggregation
+				-- above, but do not expose the internal AC id as a real controller.
+				ac_node.id = "local"
+				ac_node.hop_count = nil
+				for _, client in ipairs(final_clients) do client.node_id = ac_node.id end
+				summary.mesh_mode = "standalone"
+			elseif summary.wireless_nodes > 0 and summary.wired_nodes > 0 then
 				summary.mesh_mode = "hybrid"
 			elseif summary.wireless_nodes > 0 then
 				summary.mesh_mode = "wireless"
@@ -1474,8 +1513,10 @@ local methods = {
 
 			return {
 				mesh_id = local_info.mesh_id,
-				controller_ip = ac_node.ip,
-				current_node_id = "ac",
+				enabled = enabled,
+				current_role = ac_node.role,
+				controller_ip = enabled and ac_node.ip or nil,
+				current_node_id = ac_node.id,
 				timestamp = os.time(),
 				nodes = nodes,
 				clients = final_clients,
@@ -1483,6 +1524,12 @@ local methods = {
 			}
 		end
 	}
+}
+
+-- Only the authenticated LuCI view may request the local inventory when
+-- FakeMesh is disabled. The second argument cannot be supplied by RPC input.
+methods.get_topology_view = {
+	call = function() return methods.get_topology.call(nil, true) end
 }
 
 local function parseInput()

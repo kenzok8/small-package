@@ -1,0 +1,11 @@
+{
+	"luci-app-crossdesk": {
+		"description": "Grant access to LuCI app crossdesk",
+		"read": {
+			"uci": [ "crossdesk" ]
+		},
+		"write": {
+			"uci": [ "crossdesk" ]
+		}
+	}
+}

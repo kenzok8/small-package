@@ -4,7 +4,7 @@
 		"read": {
 			"uci": [ "fakemesh", "fakemeshac", "network", "wireless", "dhcp", "system" ],
 			"ubus": {
-				"luci.fakemesh": [ "get_topology", "get_node_info" ],
+				"luci.fakemesh": [ "get_topology_view", "get_topology", "get_node_info" ],
 				"luci.natflow": [ "get_mac_users" ],
 				"network.wireless": [ "status" ],
 				"iwinfo": [ "info", "assoclist" ]
