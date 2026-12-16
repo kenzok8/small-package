@@ -642,6 +642,25 @@ validate_ac_config()
 	exit 0
 )
 
+# The recovery LAN and the mesh DHCP client share a bridge. Only release an
+# address owned by the temporary LAN, even if other addresses appear first.
+release_conflicting_lan()
+(
+	local addresses device promote
+	[ "$role" != "controller" ] && [ -n "$1" ] || exit 1
+	network_get_ipaddrs addresses lan && list_contains addresses "$1" || exit 1
+	[ "$(uci -q get network.lan.auto)" = 0 ] || exit 1
+	network_get_device device lan || exit 1
+
+	# Removing the primary IPv4 address would also drop a secondary DHCP
+	# lease in the same subnet while netifd still considers it active.
+	promote="/proc/sys/net/ipv4/conf/$device/promote_secondaries"
+	if [ -w "$promote" ] && [ "$(cat "$promote")" = 0 ]; then
+		echo 1 > "$promote" && trap 'echo 0 > "$promote"' EXIT
+	fi
+	ubus call network.interface.lan down
+)
+
 agent_sync_config()
 {
 	[ "$sync_ac" = "1" ] || {
@@ -698,10 +717,11 @@ agent_sync_config()
 		else
 			lost_ac=$((lost_ac+1))
 			logger -t fakemesh "agent_sync_config($pid): fetch config from $achost failed($lost_ac)!"
-			acip=$(ip route | grep "default via" -m1 | awk '{print $3}')
-			if test -n "$acip" && ifconfig br-lan | grep -q "addr:$acip "; then
-				logger -t fakemesh "agent_sync_config($pid): acip=$acip is setup on br-lan(lost_ac=$lost_ac)!"
-				ubus call network.interface.lan down
+			network_flush_cache
+			network_get_gateway acip meshx0 || acip=
+			if release_conflicting_lan "$acip"; then
+				logger -t fakemesh "agent_sync_config($pid): released temporary LAN address conflicting with mesh gateway $acip"
+				network_flush_cache
 				/etc/init.d/network reload
 				sleep 5
 			fi
