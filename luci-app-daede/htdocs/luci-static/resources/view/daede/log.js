@@ -170,13 +170,13 @@ function buildLine(ln) {
 	const cls = detectLevel(ln);
 	const parsed = parseLine(ln);
 	if (!parsed) {
-		return E('div', { 'class': 'dd-line ' + cls }, ln);
+		return E('div', { 'class': 'dd-line ' + cls }, [ ln ]);
 	}
 	const parts = [];
-	if (parsed.ts) parts.push(E('span', { 'class': 'dd-ts' }, parsed.ts));
+	if (parsed.ts) parts.push(E('span', { 'class': 'dd-ts' }, [ parsed.ts ]));
 	parts.push(E('span', { 'class': 'dd-lvl ' + lvlClass(parsed.lvl) }, lvlShort(parsed.lvl)));
-	parts.push(E('span', { 'class': 'dd-msg' }, parsed.msg));
-	if (parsed.kv) parts.push(E('span', { 'class': 'dd-kv' }, parsed.kv));
+	parts.push(E('span', { 'class': 'dd-msg' }, [ parsed.msg ]));
+	if (parsed.kv) parts.push(E('span', { 'class': 'dd-kv' }, [ parsed.kv ]));
 	return E('div', { 'class': 'dd-line ' + cls }, parts);
 }
 
@@ -291,7 +291,7 @@ return view.extend({
 				meta.textContent = '0 bytes · live';
 				ui.addNotification(null, E('p', {}, _('Log file cleared.')), 'info');
 			}).catch(function(e) {
-				ui.addNotification(null, E('p', {}, _('Failed to clear log: %s').format(e.message || e)), 'danger');
+				ui.addNotification(null, E('p', {}, [ _('Failed to clear log: %s').format(e.message || e) ]), 'danger');
 			}).finally(function() { btnTruncate.disabled = false; });
 		});
 
@@ -309,7 +309,7 @@ return view.extend({
 					.then(function() { btnStop.textContent = _('daed stopped'); })
 					.catch(function(e) {
 						btnStop.disabled = false;
-						ui.addNotification(null, E('p', {}, _('Failed to stop daed: %s').format(e.message || e)), 'error');
+						ui.addNotification(null, E('p', {}, [ _('Failed to stop daed: %s').format(e.message || e) ]), 'error');
 					});
 			});
 		}
@@ -351,7 +351,7 @@ return view.extend({
 
 		function renderEmpty(msg) {
 			while (pane.firstChild) pane.removeChild(pane.firstChild);
-			pane.appendChild(E('div', { 'class': 'dd-empty' }, msg));
+			pane.appendChild(E('div', { 'class': 'dd-empty' }, [ msg ]));
 		}
 
 		function tick() {

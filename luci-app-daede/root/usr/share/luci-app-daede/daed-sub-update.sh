@@ -21,10 +21,29 @@ json_escape() {
 
 cleanup() {
 	[ -n "$TMPDIR" ] && rm -rf "$TMPDIR"
+	rm -f "$LOCK/pid"
 	rmdir "$LOCK" 2>/dev/null
 }
 
-if ! mkdir "$LOCK" 2>/dev/null; then
+# The lock records its owner; a run killed with SIGKILL (no trap) would
+# otherwise leave the lock behind and silently skip every later cron run.
+take_lock() {
+	mkdir "$LOCK" 2>/dev/null && { echo "$$" > "$LOCK/pid"; return 0; }
+	local owner; owner="$(cat "$LOCK/pid" 2>/dev/null)"
+	case "$owner" in ''|*[!0-9]*) owner="" ;; esac
+	# Empty pid: the owner may still be between mkdir and the pid write.
+	if [ -z "$owner" ]; then
+		[ -n "$(find "$LOCK" -maxdepth 0 -mmin +10 2>/dev/null)" ] || return 1
+	elif kill -0 "$owner" 2>/dev/null; then
+		return 1
+	fi
+	log "removing stale lock (owner ${owner:-unknown})"
+	rm -f "$LOCK/pid"; rmdir "$LOCK" 2>/dev/null
+	mkdir "$LOCK" 2>/dev/null && { echo "$$" > "$LOCK/pid"; return 0; }
+	return 1
+}
+
+if ! take_lock; then
 	fail 1 "daed subscription update already running"
 fi
 trap cleanup EXIT INT TERM

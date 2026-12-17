@@ -150,7 +150,7 @@ function renderTopBar(ctx, listenAddr, onSwitched, initialHint) {
 		visibleUntil: 0,
 		hideTimer: null
 	};
-	const hint = E('div', { 'class': 'dd-topbar-hint' }, initialHint || '');
+	const hint = E('div', { 'class': 'dd-topbar-hint' }, [ initialHint || '' ]);
 	const showHint = function(msg) { hint.textContent = msg || ''; };
 	const segment = buildBackendSegment(ctx, onSwitched, showHint);
 
@@ -233,7 +233,7 @@ function renderTopBar(ctx, listenAddr, onSwitched, initialHint) {
 			return;
 		}
 		if (probeState.error) {
-			probeRow.appendChild(E('div', { 'class': 'dd-meta dd-err' }, probeState.error));
+			probeRow.appendChild(E('div', { 'class': 'dd-meta dd-err' }, [ probeState.error ]));
 			return;
 		}
 		probeState.items.forEach(function(item) {
@@ -300,7 +300,7 @@ function renderTopBar(ctx, listenAddr, onSwitched, initialHint) {
 
 		const actionsGroup = [];
 		if (lastError)
-			actionsGroup.push(E('span', { 'class': 'dd-meta dd-err' }, lastError));
+			actionsGroup.push(E('span', { 'class': 'dd-meta dd-err' }, [ lastError ]));
 
 		const ckBtn = E('button', { 'class': 'cbi-button dd-btn-ghost', 'type': 'button' }, _('Connectivity Check'));
 		ckBtn.disabled = probeState.running;

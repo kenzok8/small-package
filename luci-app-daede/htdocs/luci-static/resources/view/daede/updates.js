@@ -198,8 +198,8 @@ return view.extend({
 		const mkRow = function(icon, iconCls, name, meta, btn) {
 			return E('div', { 'class': 'dd-up-row' }, [
 				E('span', { 'class': 'dd-up-icon ' + iconCls }, icon),
-				E('span', { 'class': 'dd-up-name' }, name),
-				E('span', { 'class': 'dd-up-meta', 'title': meta }, meta),
+				E('span', { 'class': 'dd-up-name' }, [ name ]),
+				E('span', { 'class': 'dd-up-meta', 'title': meta }, [ meta ]),
 				E('span', {}, ''),
 				btn || E('span', {}, '')
 			]);
@@ -246,7 +246,7 @@ return view.extend({
 		const fileInput = E('input', { 'type': 'file', 'accept': '.tar.gz,.gz,application/gzip', 'style': 'display:none' });
 		let backupBusy = false;
 		const showBackupError = function(e) {
-			ui.addNotification(null, E('p', {}, e.message || String(e)), 'error');
+			ui.addNotification(null, E('p', {}, [ e.message || String(e) ]), 'error');
 		};
 		const configOperation = function(button, operation) {
 			if (backupBusy) return Promise.resolve();
@@ -269,7 +269,7 @@ return view.extend({
 			return new Promise(function(resolve) {
 				const answer = function(value) { ui.hideModal(); resolve(value); };
 				ui.showModal(_('Confirm configuration operation'), [
-					E('p', {}, message),
+					E('p', {}, [ message ]),
 					E('div', { 'class': 'right' }, [
 						E('button', { 'class': 'cbi-button', 'click': function() { answer(false); } }, _('Cancel')),
 						' ',
@@ -303,7 +303,7 @@ return view.extend({
 			daedSession.clear(window.localStorage);
 			['dae', 'daed', 'daede'].forEach(function(name) { uci.unload(name); });
 			ui.showModal(_('Configuration restored'), [
-				E('p', {}, message),
+				E('p', {}, [ message ]),
 				E('div', { 'class': 'right' }, E('button', {
 					'class': 'cbi-button cbi-button-positive', 'click': function() { window.location.reload(); }
 				}, _('Reload Page')))
@@ -453,10 +453,11 @@ return view.extend({
 						meta = _('installed') + ': ' + entry.r.installed + ' · ' + _('up to date');
 						btn.disabled = true;
 					}
-					const uncertain = entry.r.installed && (indexState !== 'success' || !entry.r.latest);
+					// No ⚠ while the index refreshes: an installed package is shown as
+					// ✓ and the meta text carries the refresh/failure detail.
 					pkgBody.appendChild(mkRow(
-						updatable ? '↑' : (uncertain ? '⚠' : (entry.r.installed ? '✓' : '✗')),
-						updatable ? 'dd-up-new' : (uncertain ? 'dd-up-warn' : (entry.r.installed ? 'dd-up-ok' : 'dd-up-err')),
+						updatable ? '↑' : (entry.r.installed ? '✓' : '✗'),
+						updatable ? 'dd-up-new' : (entry.r.installed ? 'dd-up-ok' : 'dd-up-err'),
 						entry.name,
 						meta,
 						btn

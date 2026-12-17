@@ -97,12 +97,12 @@ function detectPlaceholders(text) {
 function ellipsisCell(section_id) {
 	const v = this.cfgvalue(section_id) || '';
 	const short = v.length > 34 ? v.slice(0, 20) + '…' + v.slice(-11) : v;
-	return E('span', { 'title': v, 'style': 'font-family:ui-monospace,Menlo,monospace;font-size:12px' }, short);
+	return E('span', { 'title': v, 'style': 'font-family:ui-monospace,Menlo,monospace;font-size:12px' }, [ short ]);
 }
 
 function mutedCell(section_id) {
 	const v = this.cfgvalue(section_id) || '';
-	return E('span', { 'class': 'dd-meta', 'style': 'opacity:.55;font-size:11.5px' }, v);
+	return E('span', { 'class': 'dd-meta', 'style': 'opacity:.55;font-size:11.5px' }, [ v ]);
 }
 
 function autofillTags(stype, prefix) {
@@ -369,9 +369,9 @@ function createSpeedtestPanel(onResult) {
 			}
 			const meta = (n.source === 'manual' ? _('manual') : n.source) + ' · ' + n.proto;
 			listWrap.appendChild(E('div', { 'class': 'dd-speed-row' }, [
-				n.region ? E('span', { 'class': 'dd-conv-region-tag' }, n.region) : E('span', { 'class': 'dd-speed-reg-empty' }),
-				E('span', { 'class': 'dd-speed-name', 'title': n.name }, n.name),
-				E('span', { 'class': 'dd-speed-meta' }, meta),
+				n.region ? E('span', { 'class': 'dd-conv-region-tag' }, [ n.region ]) : E('span', { 'class': 'dd-speed-reg-empty' }),
+				E('span', { 'class': 'dd-speed-name', 'title': n.name }, [ n.name ]),
+				E('span', { 'class': 'dd-speed-meta' }, [ meta ]),
 				E('span', { 'class': 'dd-speed-lat ' + badgeCls }, badgeTxt)
 			]));
 		});
@@ -455,7 +455,7 @@ function createSpeedtestPanel(onResult) {
 		}).catch(function(e) {
 			summaryEl.textContent = e && e.message ? e.message : _('Speedtest failed');
 			while (listWrap.firstChild) listWrap.removeChild(listWrap.firstChild);
-			listWrap.appendChild(E('div', { 'class': 'dd-speed-empty' }, summaryEl.textContent));
+			listWrap.appendChild(E('div', { 'class': 'dd-speed-empty' }, [ summaryEl.textContent ]));
 		}).finally(function() {
 			state.running = false;
 			retestBtn.disabled = false;
@@ -616,7 +616,7 @@ function createDaeEditor(onPlaceholderChange) {
 		hits.forEach(function(h) {
 			const lnSpan = E('span', { 'class': 'dd-ph-ln', 'title': _('Jump to line') }, 'L' + h.line);
 			lnSpan.addEventListener('click', function() { jumpToLine(h.line); });
-			listEl.appendChild(E('li', {}, [ lnSpan, E('span', { 'class': 'dd-ph-txt' }, h.url) ]));
+			listEl.appendChild(E('li', {}, [ lnSpan, E('span', { 'class': 'dd-ph-txt' }, [ h.url ]) ]));
 		});
 		phWarn.classList.add('show');
 	}
@@ -1076,25 +1076,33 @@ function renderDaeWorkspace(ctx) {
 			return E('div', { 'class': 'dd-sub-acc-tools' }, [ upBtn, upMsg ]);
 		};
 
+		/* Same accordion as subscriptions, collapsed by default; the open state
+		   survives form.Map re-renders. Nodes are added from inside the card. */
 		let manualNodesExpanded = false;
 		const wrapManualNodes = function(secNode) {
-			const hasNodes = (uci.sections('dae', 'node') || []).length > 0;
-			const card = wrapSubCard(_('Manual nodes'), secNode);
-			if (hasNodes || manualNodesExpanded)
-				return card;
-			const toggle = E('button', { 'type': 'button', 'class': 'dd-manual-toggle' }, [
-				E('span', { 'class': 'dd-manual-plus' }, '+'),
-				E('span', {}, _('Add single node manually'))
+			const nodes = uci.sections('dae', 'node') || [];
+			const enabledCnt = nodes.filter(function(x) { return x.enabled !== '0'; }).length;
+			const chev = E('span', { 'class': 'dd-sub-acc-chev' }, '▸');
+			const metaEl = E('span', { 'class': 'dd-meta' },
+				nodes.length ? _('%d enabled').format(enabledCnt) : _('No manual nodes yet'));
+			const hintText = E('span', { 'class': 'dd-sub-acc-hint' },
+				manualNodesExpanded ? _('Collapse') : _('Manage'));
+			const bar = E('button', { 'type': 'button', 'class': 'dd-sub-acc-bar' }, [
+				E('span', { 'class': 'dd-sub-acc-left' }, [
+					chev,
+					E('span', { 'class': 'dd-sub-acc-title' }, _('Manual nodes')),
+					metaEl
+				]),
+				hintText
 			]);
-			card.style.display = 'none';
-			const wrap = E('div', { 'class': 'dd-manual-wrap' }, [ toggle, card ]);
-			toggle.addEventListener('click', function(ev) {
+			const body = E('div', { 'class': 'dd-sub-acc-body' }, [ secNode ]);
+			const card = E('div', { 'class': 'dd-subcard dd-sub-acc' + (manualNodesExpanded ? ' is-open' : '') }, [ bar, body ]);
+			bar.addEventListener('click', function(ev) {
 				ev.preventDefault();
-				manualNodesExpanded = true;
-				toggle.style.display = 'none';
-				card.style.display = '';
+				manualNodesExpanded = card.classList.toggle('is-open');
+				hintText.textContent = manualNodesExpanded ? _('Collapse') : _('Manage');
 			});
-			return wrap;
+			return card;
 		};
 
 		let subsExpanded = false;
@@ -1193,7 +1201,7 @@ function renderDaeWorkspace(ctx) {
 					});
 				});
 				return E('div', { 'class': 'dd-auto-group-chip' }, [
-					E('span', { 'class': 'dd-auto-group-name' }, g.name),
+					E('span', { 'class': 'dd-auto-group-name' }, [ g.name ]),
 					E('span', { 'class': 'dd-auto-group-note' }, g.note),
 					btn
 				]);
@@ -1232,8 +1240,8 @@ function renderDaeWorkspace(ctx) {
 					'class': 'dd-ov-item' + (onClick ? ' is-link' : '')
 				}, [
 					E('div', { 'class': 'dd-ov-label' }, label),
-					typeof val === 'string' ? E('div', { 'class': 'dd-ov-val' }, val) : val,
-					typeof sub === 'string' ? E('div', { 'class': 'dd-ov-sub' }, sub) : sub
+					typeof val === 'string' ? E('div', { 'class': 'dd-ov-val' }, [ val ]) : val,
+					typeof sub === 'string' ? E('div', { 'class': 'dd-ov-sub' }, [ sub ]) : sub
 				]);
 				if (onClick) {
 					el.addEventListener('click', function(ev) {

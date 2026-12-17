@@ -50,8 +50,9 @@ FIRST="$(mktemp /tmp/daede-clash-yaml-first.XXXXXX)"
 HDR="$(mktemp /tmp/daede-clash-yaml-hdr.XXXXXX)"
 FIRST_HDR="$(mktemp /tmp/daede-clash-yaml-fhdr.XXXXXX)"
 ERR="$(mktemp /tmp/daede-clash-yaml-error.XXXXXX)"
-trap 'rm -f "$TMP" "$FIRST" "$HDR" "$FIRST_HDR" "$ERR"' EXIT INT TERM
-chmod 600 "$TMP" "$FIRST" "$HDR" "$FIRST_HDR" "$ERR"
+RC="$(mktemp /tmp/daede-clash-yaml-rc.XXXXXX)"
+trap 'rm -f "$TMP" "$FIRST" "$HDR" "$FIRST_HDR" "$ERR" "$RC"' EXIT INT TERM
+chmod 600 "$TMP" "$FIRST" "$HDR" "$FIRST_HDR" "$ERR" "$RC"
 
 case "$UA_MODE" in
 	auto|browser|clash.meta|sing-box|v2rayN/6.45|Shadowrocket/2024|dae|ClashMeta|clash-verge/v2.4.2|ClashForWindows/0.20.39|Clash) ;;
@@ -101,36 +102,39 @@ emit_result() {
 }
 
 fetch_one() {
-	local ua="$1" size response_error
+	local ua="$1" size response_error rc
 	if [ "$ua" = "browser" ]; then
 		ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
 	fi
 	: >"$TMP"
 	: >"$HDR"
 	: >"$ERR"
-	if [ "$FETCH_BIN" = "curl" ]; then
-		if ! curl -fsSL --connect-timeout 10 --max-time 25 -A "$ua" -D "$HDR" -o "$TMP" "$URL" 2>"$ERR"; then
-			response_error="$(head -c 512 "$TMP" | tr '\r\n\t' '   ')"
-			LAST_ERROR="${response_error:-$(cat "$ERR")}"
-			[ -n "$LAST_ERROR" ] || LAST_ERROR="Failed to fetch subscription"
-			return 1
+	: >"$RC"  # a killed fetcher must not reuse the last attempt's status
+	# Cap the body while streaming: /tmp is RAM, and neither uclient-fetch nor
+	# older curl (chunked replies) stop at a size limit on their own.
+	{
+		if [ "$FETCH_BIN" = "curl" ]; then
+			curl -fsSL --connect-timeout 10 --max-time 25 -A "$ua" -D "$HDR" -o - "$URL" 2>"$ERR"
+		else
+			"$FETCH_BIN" -q -T 20 -U "$ua" -O - "$URL" 2>"$ERR"
 		fi
-	else
-		if ! "$FETCH_BIN" -q -T 20 -U "$ua" -O "$TMP" "$URL" 2>"$ERR"; then
-			response_error="$(head -c 512 "$TMP" | tr '\r\n\t' '   ')"
-			LAST_ERROR="${response_error:-$(cat "$ERR")}"
-			[ -n "$LAST_ERROR" ] || LAST_ERROR="Failed to fetch subscription"
-			return 1
-		fi
-	fi
+		echo "$?" >"$RC"
+	} | head -c "$((MAX_BYTES + 1))" >"$TMP"
+	rc="$(cat "$RC" 2>/dev/null)"
 
 	size="$(wc -c <"$TMP" | tr -d ' ')"
-	if [ "$size" -eq 0 ]; then
-		LAST_ERROR="Subscription response is empty"
-		return 1
-	fi
 	if [ "$size" -gt "$MAX_BYTES" ]; then
 		LAST_ERROR="Subscription response is too large (maximum 5 MiB)"
+		return 1
+	fi
+	if [ "${rc:-1}" != 0 ]; then
+		response_error="$(head -c 512 "$TMP" | tr '\r\n\t' '   ')"
+		LAST_ERROR="${response_error:-$(cat "$ERR")}"
+		[ -n "$LAST_ERROR" ] || LAST_ERROR="Failed to fetch subscription"
+		return 1
+	fi
+	if [ "$size" -eq 0 ]; then
+		LAST_ERROR="Subscription response is empty"
 		return 1
 	fi
 	return 0

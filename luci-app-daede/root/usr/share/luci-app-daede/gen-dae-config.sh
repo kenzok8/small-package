@@ -160,6 +160,20 @@ collect_subtag() {
 is_subtag() {
 	case "$SUB_TAGS" in *" $1 "*) return 0 ;; *) return 1 ;; esac
 }
+# Manual node tags, slugged the same way emit_node writes them, so a group
+# that picks a node by its (possibly CJK) tag matches the name dae sees.
+NODE_TAGS=""
+collect_nodetag() {
+	local t enabled
+	config_get_bool enabled "$1" enabled 1
+	[ "$enabled" = "1" ] || return 0
+	config_get t "$1" tag ""
+	t="$(dae_tag "$(sanitize "$t")")"
+	[ -n "$t" ] && NODE_TAGS="${NODE_TAGS} ${t} "
+}
+is_nodetag() {
+	case "$NODE_TAGS" in *" $1 "*) return 0 ;; *) return 1 ;; esac
+}
 # dae filter args are bare only for plain identifiers; anything with regex
 # chars / CJK / spaces must be wrapped as regex: '...' or the lexer chokes.
 filter_arg() {
@@ -199,6 +213,8 @@ _collect_source() {
 	local dt="$(dae_tag "$v")"
 	if is_subtag "$dt"; then
 		SUBS_ACC="${SUBS_ACC:+$SUBS_ACC, }$(filter_arg "$dt")"
+	elif is_nodetag "$dt"; then
+		NODES_ACC="${NODES_ACC:+$NODES_ACC, }$(filter_arg "$dt")"
 	else
 		NODES_ACC="${NODES_ACC:+$NODES_ACC, }$(filter_arg "$v")"
 	fi
@@ -236,8 +252,9 @@ generate() {
 	config_get lan_interface config lan_interface "br-lan"
 
 	SUB_BUF=""; NODE_BUF=""; GROUP_BUF=""; FIRST_GROUP=""; GROUP_NAMES_SEEN=""
-	SUB_TAGS=""
+	SUB_TAGS=""; NODE_TAGS=""
 	config_foreach collect_subtag subscription
+	config_foreach collect_nodetag node
 	config_foreach emit_sub subscription
 	config_foreach emit_node node
 	config_foreach emit_group group
@@ -275,8 +292,6 @@ generate() {
 	[ -n "$ai_group" ] || ai_group="ai_service"
 	media_group="$(sanitize "$media_group")"
 	[ -n "$media_group" ] || media_group="streaming"
-	tg_group="$(sanitize "$tg_group")"
-	[ -n "$tg_group" ] || tg_group="$fallback"
 
 	# Auto-create missing scenario groups so enabling a routing pack always validates.
 	if [ "$ai_split" = "1" ] && ! has_group "$ai_group" && ! is_builtin_outbound "$ai_group"; then
@@ -295,6 +310,13 @@ generate() {
 "
 		GROUP_NAMES_SEEN="$GROUP_NAMES_SEEN $media_group"
 	fi
+	# A renamed/deleted group leaves a stale routing.fallback (seeded as
+	# 'proxy'); dae rejects an unknown outbound, so fall back to the first group.
+	if ! has_group "$fallback" && ! is_builtin_outbound "$fallback"; then
+		fallback="$FIRST_GROUP"
+	fi
+	tg_group="$(sanitize "$tg_group")"
+	[ -n "$tg_group" ] || tg_group="$fallback"
 	if [ "$tg_split" = "1" ] && ! has_group "$tg_group" && ! is_builtin_outbound "$tg_group"; then
 		GROUP_BUF="${GROUP_BUF}    ${tg_group} {
         filter: !name(regex: '${INFO_EXCLUDE}')

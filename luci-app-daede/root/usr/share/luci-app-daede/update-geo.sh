@@ -41,16 +41,18 @@ schedule_backend_reload() {
 	(
 		sleep 25
 		ab="$(uci -q get daede.config.active_backend 2>/dev/null || echo daed)"
+		# daed's init has no reload hook (procd "reload" is a no-op when the
+		# command line is unchanged), so new geodata only loads on restart.
 		if [ "$ab" = dae ]; then
 			bin=dae; act=hot_reload
 		else
-			bin=daed; act=reload
+			bin=daed; act=restart
 		fi
 		if /bin/pidof "$bin" >/dev/null 2>&1; then
 			if "/etc/init.d/$bin" "$act" >/dev/null 2>&1; then
-				echo "$(date '+%F %T') reloaded $bin"
+				echo "$(date '+%F %T') $bin $act done"
 			else
-				echo "$(date '+%F %T') $bin reload failed"
+				echo "$(date '+%F %T') $bin $act failed"
 			fi
 		else
 			echo "$(date '+%F %T') $bin not running; skip reload"

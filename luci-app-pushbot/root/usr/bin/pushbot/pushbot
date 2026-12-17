@@ -798,7 +798,16 @@ function soc_temp(){
 		return
 	fi
 	[ -z "$soc_code" ] && local soctemp=`sensors 2>/dev/null|grep °C|sed -nr 's#^.*:.*\+(.*)°C .*#\1#gp'|sort -nr|head -n1`
-	[ -z "$soc_code" ] && [ -z "$soctemp" ] && local soctemp=`cat /sys/class/thermal/thermal_zone*/temp 2>/dev/null|sort -nr|head -n1|cut -c-2`
+	if [ -z "$soc_code" ] && [ -z "$soctemp" ]; then
+		# sysfs 以毫摄氏度为单位，取最高温度后按整数摄氏度输出。
+		cat /sys/class/thermal/thermal_zone*/temp 2>/dev/null | awk '
+			/^-?[0-9]+$/ {
+				if (!found || $1 + 0 > highest) highest = $1 + 0
+				found = 1
+			}
+			END { if (!found) exit 1; print int(highest / 1000) }'
+		return
+	fi
 	[ ! -z "$soctemp" ] && echo "$soctemp" && return
 	[ ! -z "$soc_code" ] && eval `echo "$soc_code"` 2>/dev/null
 }

@@ -710,7 +710,7 @@ msgid " are placeholder addresses from dae's template, not real subscriptions. R
 msgstr " 都是 dae 官方模板留的假地址，不是真订阅。把其中任意一行的 URL 换成你机场的订阅链接（删掉多余行），保存即可跑通。"
 
 msgid "Manual nodes"
-msgstr "手动添加节点"
+msgstr "手动节点"
 
 msgid "Update all subscriptions"
 msgstr "更新全部订阅"
@@ -1465,9 +1465,6 @@ msgstr "测速"
 msgid "Refresh"
 msgstr "更新"
 
-msgid "Add single node manually"
-msgstr "手动添加单节点"
-
 msgid "Save only"
 msgstr "仅保存"
 
@@ -1518,6 +1515,9 @@ msgstr "%d 个已启用"
 
 msgid "No subscriptions yet"
 msgstr "尚未添加订阅"
+
+msgid "No manual nodes yet"
+msgstr "尚未添加节点"
 
 msgid "Collapse"
 msgstr "收起"

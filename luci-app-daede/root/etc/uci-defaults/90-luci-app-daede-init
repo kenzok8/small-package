@@ -99,8 +99,10 @@ if [ -f /etc/config/dae ]; then
 				uci -q add_list dae.@group[$i].name_filter="$v"
 			done
 		fi
-		uci -q delete dae.@group[$i].filter_sub 2>/dev/null
-		uci -q delete dae.@group[$i].filter_node 2>/dev/null
+		# Absent on new/migrated configs; uci delete then exits 1 and set -e
+		# would abort before the commit below.
+		uci -q delete dae.@group[$i].filter_sub 2>/dev/null || true
+		uci -q delete dae.@group[$i].filter_node 2>/dev/null || true
 		i=$((i+1))
 	done
 	uci -q commit dae

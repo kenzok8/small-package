@@ -9,6 +9,15 @@ packages are listed at
 
 ## Unreleased
 
+- **All clients in one list** (#287). On a device with Wi-Fi and wired
+  clients, the Clients tile has an All tab beside Wi-Fi and Wired: both
+  kinds in one list under Device, Link, Network, Live and Seen, one
+  search over both. Wi-Fi stays the tab it opens on. In All, "wifi" and
+  "wired" in the search box narrow it to one kind. Everywhere in the
+  Clients search, a MAC address is found without its colons, with
+  dashes or in dotted groups (`00005e005333`, `00-00-5E-00-53-33`; four
+  digits at least), and a station is found by the name of its network
+  as a wired host already was.
 - **Hide details for screenshots.** A button beside Customize covers
   client names, the hostname, MAC and IP addresses, SSIDs, access point
   names and addresses, WireGuard peers and UPnP hosts with solid blocks

@@ -155,9 +155,6 @@ const CSS = [
 	'.dd-subcard-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0 0 10px}',
 	'.dd-subcard-head .dd-card-title{margin:0 !important}',
 	'.dd-subcard-actions{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}',
-	'.dd-manual-toggle{display:inline-flex !important;align-items:center !important;gap:6px !important;width:auto !important;height:30px !important;min-height:30px !important;padding:0 12px !important;margin:0 !important;border:1px dashed rgba(128,128,128,.24) !important;border-radius:8px !important;background:transparent !important;color:inherit !important;font-size:12px !important;font-weight:500;opacity:.68;cursor:pointer;box-shadow:none !important;transition:opacity .15s ease,border-color .15s ease}',
-	'.dd-manual-toggle:hover{opacity:1;border-color:rgba(74,160,101,.55) !important;color:#4aa065 !important}',
-	'.dd-manual-plus{font-size:14px;font-weight:600;line-height:1}',
 	/* Overview summary card (4-col PC / 2x2 mobile) */
 	'.dd-ov-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}',
 	'.dd-ov-item{display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:100% !important;height:auto !important;min-height:0 !important;padding:10px 12px !important;margin:0 !important;border:1px solid rgba(128,128,128,.12) !important;border-radius:8px !important;background:rgba(128,128,128,.03) !important;color:inherit !important;text-align:left;box-shadow:none !important;cursor:pointer;transition:border-color .16s ease,background .16s ease}',

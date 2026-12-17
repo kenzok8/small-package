@@ -409,7 +409,7 @@ return view.extend({
 			const exp = formatExpireDate(info.expire);
 			if (exp)
 				parts.push(_('Expires: %s').format(exp));
-			quotaBar.appendChild(E('div', { 'class': 'dd-conv-quota-text' }, parts.join(' · ')));
+			quotaBar.appendChild(E('div', { 'class': 'dd-conv-quota-text' }, [ parts.join(' · ') ]));
 			if (total > 0) {
 				quotaBar.appendChild(E('div', { 'class': 'dd-conv-quota-track' }, [
 					E('div', { 'class': 'dd-conv-quota-fill' + (pct >= 90 ? ' is-warn' : ''), 'style': 'width:' + pct + '%' })
@@ -454,14 +454,14 @@ return view.extend({
 				}
 
 				const regionTag = item.region && item.region !== 'OTHER'
-					? E('span', { 'class': 'dd-conv-region-tag' }, item.region)
+					? E('span', { 'class': 'dd-conv-region-tag' }, [ item.region ])
 					: '';
 
 				resultBody.appendChild(E('div', { 'class': 'dd-conv-result' }, [
 					checkbox,
 					E('span', { 'class': 'dd-conv-name', 'title': item.name }, [ regionTag, item.name ]),
-					E('span', { 'class': 'dd-conv-proto' }, item.type.toUpperCase()),
-					E('span', { 'class': 'dd-conv-result-state ' + resultClass, 'title': resultText }, resultText)
+					E('span', { 'class': 'dd-conv-proto' }, [ item.type.toUpperCase() ]),
+					E('span', { 'class': 'dd-conv-result-state ' + resultClass, 'title': resultText }, [ resultText ])
 				]));
 			});
 			if (!shown.length)
