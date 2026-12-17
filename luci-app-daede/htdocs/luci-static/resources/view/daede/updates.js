@@ -430,7 +430,11 @@ return view.extend({
 					// a stale compile-jell build) must never be offered as an upgrade.
 					const cmp = (entry.r.installed && entry.r.latest)
 						? cmpVer(entry.r.latest, entry.r.installed) : null;
-					const updatable = indexState === 'success' && cmp !== null && cmp > 0;
+					// The index state is global: one dead third-party feed marks the
+					// whole refresh failed even though our feed updated fine. Trust a
+					// version found in the index; only fall back to the refresh state
+					// when this package has no feed version at all.
+					const updatable = cmp !== null && cmp > 0;
 					let meta;
 					if (!entry.r.installed) {
 						meta = entry.r.state === 'manual' ? _('not installed via package manager')
@@ -438,17 +442,17 @@ return view.extend({
 							: entry.r.state === 'error' ? _('package status unavailable') : _('Not installed');
 						btn.disabled = true;
 						btn.textContent = _('Unavailable');
-					} else if (indexState === 'failed') {
-						meta = _('installed') + ': ' + entry.r.installed + ' · ' + _('package index refresh failed');
-						btn.disabled = true;
-					} else if (indexState !== 'success') {
-						meta = _('installed') + ': ' + entry.r.installed + ' · ' + _('refreshing package indexes');
-						btn.disabled = true;
-					} else if (!entry.r.latest) {
-						meta = _('installed') + ': ' + entry.r.installed + ' · ' + _('package not found in configured feeds');
-						btn.disabled = true;
 					} else if (updatable) {
 						meta = _('installed') + ': ' + entry.r.installed + ' → ' + _('latest') + ': ' + entry.r.latest;
+					} else if (!entry.r.latest) {
+						meta = _('installed') + ': ' + entry.r.installed + ' · ' + (
+							indexState === 'failed' ? _('package index refresh failed')
+							: indexState !== 'success' ? _('refreshing package indexes')
+							: _('package not found in configured feeds'));
+						btn.disabled = true;
+					} else if (indexState === 'running') {
+						meta = _('installed') + ': ' + entry.r.installed + ' · ' + _('refreshing package indexes');
+						btn.disabled = true;
 					} else {
 						meta = _('installed') + ': ' + entry.r.installed + ' · ' + _('up to date');
 						btn.disabled = true;

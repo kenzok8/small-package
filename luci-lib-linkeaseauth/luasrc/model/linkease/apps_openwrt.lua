@@ -50,7 +50,7 @@ local function direct_origin(state, authority)
 	local host = authority_host(authority)
 	if not bind or not port or tonumber(port) < 1 or tonumber(port) > 65535
 		or bind == "localhost" or bind == "::1" or bind:match("^127%.")
-		or host == "" or host:find("[^%w%.:%-]") then return nil end
+		or host == "" or host:find("[^%w%._:%-]") then return nil end
 	if bind ~= "" and bind ~= "0.0.0.0" and bind ~= "::" and bind ~= host then return nil end
 	local scheme = state.scheme or "http"
 	if scheme ~= "http" and scheme ~= "https" then return nil end
@@ -129,6 +129,18 @@ function M.new(dependencies)
 			enabled = config:find(proxy_mapping, 1, true) ~= nil
 		end
 		local supported = deps.sys.call("grep -qr 'proxy_prefix' /etc/init.d/uhttpd /lib/functions /usr/share/uhttpd 2>/dev/null") == 0
+		-- An administrator may provide /apps through an outer reverse proxy.
+		-- Scope that capability to its exact origin; LAN requests still use
+		-- the ordinary uhttpd or shared-listener decision.
+		local origin = deps.uci:get("linkease_app_entry", "main", "proxy_origin")
+			or (deps.read_uci and deps.read_uci("linkease_app_entry.main.proxy_origin"))
+		local authority = type(origin) == "string" and origin:match("^https?://([%w%._:%[%]%-]+)$")
+		-- Stock uhttpd may omit forwarded-protocol headers from CGI. Match
+		-- the configured authority; return a relative URL on that same host.
+		local outer_proxy = type(authority) == "string"
+			and authority:lower() == (deps.http.getenv("HTTP_HOST") or ""):lower()
+		supported = supported or outer_proxy
+		enabled = enabled or outer_proxy
 		local state_path = deps.uci:get("linkease_app_entry", "main", "state_file") or "/var/run/linkease-app-entry/state.json"
 		local raw = deps.fs.readfile(state_path)
 		local state = raw and deps.json.parse(raw) or {}

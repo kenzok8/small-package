@@ -173,6 +173,37 @@ for _, worker in ipairs({ "gateway", "linkeasefull" }) do
     end
 end
 
+-- An explicitly configured outer proxy serves /apps on its public origin.
+-- A DDNSTO domain must not be sent to an unpublished shared LAN port.
+for _, fixture in ipairs({
+    { host = "istoreos_gx.gd.ddnsto.com", scheme = "https", transport = "proxy" },
+    { host = "router.lan", scheme = "https", transport = "lan" },
+    { host = "istoreos_gx.gd.ddnsto.com", transport = "proxy" }
+}) do
+    local deps = dependencies("dockermanager.json", false)
+    local parse, get = deps.json.parse, deps.uci.get
+    deps.json.parse = function(raw)
+        if raw == "state" then return { active = "gateway", listen = "0.0.0.0:19290" } end
+        return parse(raw)
+    end
+    deps.uci.get = function(self, config, section, option)
+        if config == "linkease_app_entry" and option == "proxy_origin" then
+            return "https://istoreos_gx.gd.ddnsto.com"
+        end
+        return get(self, config, section, option)
+    end
+    deps.sys.call = function() return 1 end
+    deps.http.getenv = function(key)
+        if key == "HTTP_HOST" then return fixture.host end
+        if key == "HTTP_X_FORWARDED_PROTO" then return fixture.scheme end
+    end
+    local decision = apps_openwrt.new(deps):resolve("dockermanager")
+    equal(decision.available, true)
+    equal(decision.transport, fixture.transport)
+    local expected = (fixture.transport == "proxy" and "" or "http://" .. fixture.host .. ":19290") .. "/apps/dockermanager/"
+    equal(decision.url, expected)
+end
+
 for _, listener in ipairs({ "127.0.0.1:19290", "[::1]:19290", "invalid", "0.0.0.0:0", "0.0.0.0:65536" }) do
     local deps = dependencies("dockermanager.json", false)
     local parse = deps.json.parse

@@ -40,6 +40,7 @@ local function scenario(options)
 			return nil
 		end,
 		lan_ip = function() return "192.168.30.7" end,
+		proxy_origin = function() return options.proxy_origin end,
 		build_url = function(...)
 			local arguments = {...}
 			local url = "/cgi-bin/luci/admin/services/linkease_auth/auth_finish"
@@ -174,5 +175,14 @@ equal(result.redirect, "/apps/")
 bridge, result = scenario()
 bridge:auth_finish()
 equal(result.status, 403)
+
+bridge, result = scenario({
+	environment = { HTTP_HOST = "istoreos_gx.gd.ddnsto.com" },
+	proxy_origin = "https://istoreos_gx.gd.ddnsto.com"
+})
+equal(bridge:request_scheme(), "https", "declared HTTPS proxy must survive stock CGI header filtering")
+equal(bridge:absolute_luci_url("/cgi-bin/luci/"), "https://istoreos_gx.gd.ddnsto.com/cgi-bin/luci/")
+bridge, result = scenario({ proxy_origin = "https://istoreos_gx.gd.ddnsto.com" })
+equal(bridge:request_scheme(), "http", "public proxy settings must not change unrelated LAN requests")
 
 print("linkease auth bridge tests passed")

@@ -5,12 +5,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=v2rayA
-PKG_VERSION:=2.5.17
+PKG_VERSION:=2.5.18
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/v2rayA/v2rayA/tar.gz/v$(PKG_VERSION)?
-PKG_HASH:=f689126110342a6518bdad69da104e47ddce35c93dd9d78d3905693a42d03ee1
+PKG_HASH:=a89790eff0aacd086a04598eff10b6245088c811deca9206f4c0e574e6d261e1
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)/service
 
 PKG_LICENSE:=AGPL-3.0-only
@@ -60,7 +60,7 @@ define Download/v2raya-web
 	URL:=https://github.com/v2rayA/v2rayA/releases/download/v$(PKG_VERSION)/
 	URL_FILE:=web.tar.gz
 	FILE:=$(WEB_FILE)
-	HASH:=07b84bfd1b1dc28e58bc0113ffc33fa2dacc6c7787d7d7a46b344d842d9eb3c6
+	HASH:=351fb2724a64b147888580866e82425e2f983b37ae5a9217822edd4fb85070ca
 endef
 
 define Build/Prepare

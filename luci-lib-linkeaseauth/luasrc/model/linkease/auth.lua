@@ -36,6 +36,10 @@ local function default_dependencies()
 		lan_ip = function()
 			return require("luci.model.uci").cursor():get("network", "lan", "ipaddr") or ""
 		end,
+		proxy_origin = function()
+			return require("luci.model.uci").cursor():get("linkease_app_entry", "main", "proxy_origin")
+				or (require("luci.sys").exec("uci -q get linkease_app_entry.main.proxy_origin 2>/dev/null") or ""):match("^%s*(.-)%s*$")
+		end,
 		build_url = function(...) return dispatcher.build_url(...) end
 	}
 end
@@ -89,6 +93,12 @@ end
 function Bridge:request_scheme()
 	local http = self.dependencies.http
 	if http.getenv("HTTP_X_FORWARDED_PROTO") == "https" or http.getenv("HTTPS") == "on" then return "https" end
+	local origin = self.dependencies.proxy_origin and self.dependencies.proxy_origin()
+	local scheme, authority
+	if type(origin) == "string" then scheme, authority = origin:match("^(https?)://([^/]+)$") end
+	if valid_authority(authority) and authority:lower() == self:request_authority():lower() then
+		return scheme
+	end
 	return "http"
 end
 
