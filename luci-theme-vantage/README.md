@@ -390,8 +390,9 @@ the [spec](docs/SPEC.md#6-security-requirements).
   keys. Its permission is its own (`vantage-tile-tailnet`).
 - **The updater is opt-in and admin-only.** `luci-app-vantage-updater`
   sits in its own package and permission group
-  (`luci-app-vantage-updater`), takes no parameters from the browser,
-  only runs `apk` or `opkg` against your configured signed repository
+  (`luci-app-vantage-updater`). The browser sends back only the
+  confirmation ID the router issued for the package list you reviewed.
+  The updater only runs `apk` or `opkg` against your configured signed repository
   (never `--allow-untrusted` or `--force-*`) for already-installed
   allowlisted Vantage packages, and clears only LuCI's `/tmp` caches.
   Core packages keep zero package-manager permissions.

@@ -394,8 +394,11 @@ html[data-darkmode="true"] .vt-app {
 .vt-app.vt-private .vt-sens, .vt-app.vt-private .vt-sens * {
 	color: transparent !important; -webkit-text-fill-color: transparent; text-shadow: none; text-decoration-color: transparent;
 }
-/* a field being typed in (a device's name): its text goes, the caret stays */
+/* Keep the caret and placeholder legible without exposing selected text. */
 .vt-app.vt-private input.vt-sens { caret-color: var(--vt-text); }
+.vt-app.vt-private input.vt-sens::selection { color: transparent; }
+.vt-app.vt-private input.vt-sens:placeholder-shown { background: transparent; }
+.vt-app.vt-private input.vt-sens::placeholder { -webkit-text-fill-color: var(--vt-text-3); }
 
 .vt-app .vt-editbar {
 	position: sticky; top: calc(var(--v-stick-top, 3rem) + .5rem); z-index: var(--vt-z-float);

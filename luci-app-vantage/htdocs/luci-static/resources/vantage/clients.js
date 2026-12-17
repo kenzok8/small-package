@@ -64,7 +64,7 @@ var METHODS = {
 
 	buildClients: function() {
 		var self = this, el = this.el, ui = this.ui;
-		el.filter = E('input', { 'type': 'text', 'class': 'vt-filter-input', 'placeholder': _('Filter by name, address, SSID…'),
+		el.filter = E('input', { 'type': 'text', 'class': 'vt-filter-input vt-sens', 'placeholder': _('Filter by name, address, SSID…'),
 			'aria-label': _('Filter clients'), 'autocomplete': 'off', 'spellcheck': 'false',
 			'input': function(ev) { self.ui.filter = ev.target.value; self.pickClients(); } });
 		el.filterClear = E('button', { 'type': 'button', 'class': 'vt-filter-clear', 'aria-label': _('Clear filter', 'vantage'), 'hidden': 'hidden',
