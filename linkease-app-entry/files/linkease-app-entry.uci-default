@@ -31,5 +31,6 @@ if [ "$found" != 1 ] && grep -qr 'proxy_prefix' /etc/init.d/uhttpd /lib/function
 fi
 
 /etc/init.d/linkease-app-entry enable
-/etc/init.d/linkease-app-entry restart >/dev/null 2>&1 || true
+# This also runs from S10boot. S99linkease-app-entry owns boot startup;
+# live package installation starts the service through default_postinst.
 exit 0

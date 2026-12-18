@@ -22,9 +22,15 @@ uci -q batch <<-EOF >/dev/null
 	commit ucitrack
 EOF
 
+# rc.common disable matches S??name, so it cannot remove our old three-digit
+# priority. S100 sorts before S10boot and can launch the runtime before network.
+if [ "$(readlink /etc/rc.d/S100linkeasefull 2>/dev/null)" = "../init.d/linkeasefull" ]; then
+	rm -f /etc/rc.d/S100linkeasefull
+fi
 /etc/init.d/linkeasefull disable
 /etc/init.d/linkease-app-entry enable
 rm -f /var/run/linkease-app-entry/force-gateway
-/etc/init.d/linkease-app-entry restart >/dev/null 2>&1 || true
+# This also runs from S10boot. S99linkease-app-entry owns boot startup;
+# live package installation starts the service through default_postinst.
 
 exit 0

@@ -3,12 +3,22 @@
 # Compatibility control shim. linkease-app-entry is the only owner of port
 # 19290 and the only procd instance allowed to launch linkease-full.
 
-START=100
+START=99
 STOP=10
 
 ENTRY_INIT=/etc/init.d/linkease-app-entry
 FORCE_GATEWAY=/var/run/linkease-app-entry/force-gateway
 STATE_FILE=/var/run/linkease-app-entry/state.json
+
+# Only linkease-app-entry owns boot and shutdown. Old installations can retain
+# compatibility rc.d links; never enable or restart a worker through those links.
+boot() {
+	return 0
+}
+
+shutdown() {
+	return 0
+}
 
 sync_force_gateway() {
 	mkdir -p "$(dirname "$FORCE_GATEWAY")"
