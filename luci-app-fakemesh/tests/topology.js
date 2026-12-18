@@ -64,6 +64,17 @@ assert.strictEqual(view.formatLastActive(86400), '1 days ago');
 assert.strictEqual(view.formatLastActive(90000), '1d 1h ago');
 assert.strictEqual(view.formatLastActive(-1), '-');
 assert.strictEqual(view.formatLastActive(null), '-');
+
+// formatBytes & formatBitrate tests
+assert.strictEqual(view.formatBytes(0), '0 B');
+assert.strictEqual(view.formatBytes(1024), '1.0 KiB');
+assert.strictEqual(view.formatBytes(1048576), '1.0 MiB');
+assert.strictEqual(view.formatBytes(1073741824), '1.00 GiB');
+assert.strictEqual(view.formatBitrate(866.70000000000005), '866.7 Mbps');
+assert.strictEqual(view.formatBitrate(2401.9000000000001), '2401.9 Mbps');
+assert.strictEqual(view.formatBitrate(1201), '1201 Mbps');
+assert.strictEqual(view.formatBitrate(0), '-');
+assert.strictEqual(view.formatBitrate(null), '-');
 // Modal title translation regression tests
 let modalTitle = null;
 global.ui = {

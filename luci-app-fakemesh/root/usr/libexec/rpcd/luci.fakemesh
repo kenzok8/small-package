@@ -1154,7 +1154,7 @@ local methods = {
 						local is_vpn = (u.access_type == "vpn")
 						if not is_vpn and u.ifname and u.ifname ~= "" then
 							local ifl = u.ifname:lower()
-							if ifl:find("^tun") or ifl:find("^tap") or ifl:find("^wg") or ifl:find("^pptp") or ifl:find("^ppp") or ifl:find("^tailscale") or ifl:find("^zerotier") or ifl:find("^zt") or ifl:find("^natcap") then
+							if ifl:find("^tun") or ifl:find("^tap") or ifl:find("^wg") or ifl:find("^pptp") or ifl:find("^ppp") or ifl:find("^tailscale") or ifl:find("^zerotier") or ifl:find("^zt") or ifl:find("^natcap") or ifl:find("^ocvpn") then
 								is_vpn = true
 								u.access_type = "vpn"
 							end

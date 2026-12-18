@@ -27,12 +27,51 @@ function formatSpeed(bytesPerSec, capped) {
 function formatBytes(bytes) {
 	var b = parseFloat(bytes) || 0;
 	if (b >= 1073741824)
-		return (b / 1073741824).toFixed(2) + ' GB';
+		return (b / 1073741824).toFixed(2) + ' GiB';
 	if (b >= 1048576)
-		return (b / 1048576).toFixed(1) + ' MB';
+		return (b / 1048576).toFixed(1) + ' MiB';
 	if (b >= 1024)
-		return (b / 1024).toFixed(1) + ' KB';
+		return (b / 1024).toFixed(1) + ' KiB';
 	return b.toFixed(0) + ' B';
+}
+
+function formatBitrate(mbps) {
+	var v = parseFloat(mbps);
+	if (!isFinite(v) || v <= 0)
+		return '-';
+	return (Math.round(v * 10) / 10) + ' Mbps';
+}
+
+function signalClass(signal) {
+	var sig = parseFloat(signal);
+	if (!isFinite(sig) || sig === 0) return '';
+	if (sig < -72) return 'fm-sig-poor';
+	if (sig < -62) return 'fm-sig-fair';
+	return 'fm-sig-good';
+}
+
+function parseRgbColor(color) {
+	var m = typeof color === 'string' && color.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/);
+	if (!m) return null;
+	var alpha = m[4] !== undefined ? parseFloat(m[4]) : 1;
+	if (alpha === 0) return null;
+	return [parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10)];
+}
+
+function isDarkTheme() {
+	if (typeof document === 'undefined') return false;
+	if (document.documentElement && document.documentElement.getAttribute('data-darkmode') === 'true')
+		return true;
+	if (typeof window === 'undefined' || typeof window.getComputedStyle !== 'function')
+		return false;
+	var candidates = [document.body, document.documentElement];
+	for (var i = 0; i < candidates.length; i++) {
+		if (!candidates[i]) continue;
+		var rgb = parseRgbColor(window.getComputedStyle(candidates[i]).backgroundColor);
+		if (rgb)
+			return (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) < 128;
+	}
+	return false;
 }
 
 function formatUptime(sec) {
@@ -121,7 +160,7 @@ function getIconSvg(type) {
 		case 'ethernet':
 			return '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="7" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="17" cy="12" r="1.5"/></svg>';
 		default:
-			return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>';
+			return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><circle cx="12" cy="12" r="2.5"/><path d="M7.5 16.5h9"/></svg>';
 	}
 }
 
@@ -228,9 +267,21 @@ return view.extend({
 	viewMode: 'minimap',
 	selectedNodeId: 'ac',
 	formatLastActive: formatLastActive,
+	formatBytes: formatBytes,
+	formatBitrate: formatBitrate,
 
 	load: function() {
 		return callGetTopology().catch(function() { return null; });
+	},
+
+	syncTheme: function(root) {
+		if (typeof document === 'undefined') return;
+		var dark = isDarkTheme();
+		if (root && root.classList)
+			root.classList.toggle('fm-dark', dark);
+		document.querySelectorAll('.fm-view, .fm-detail-modal').forEach(function(el) {
+			el.classList.toggle('fm-dark', dark);
+		});
 	},
 
 	renderSummaryBar: function(data) {
@@ -250,11 +301,22 @@ return view.extend({
 		if (summary.wired_nodes) links.push(summary.wired_nodes + ' ' + _('Wired'));
 		if (summary.max_hops > 1) links.push(summary.max_hops + ' ' + _('Cascade Hops'));
 
-		function stat(label, value, extra) {
+		function metaItems(items) {
+			return items.map(function(text) {
+				return E('span', { 'class': 'fm-meta-item' }, [text]);
+			});
+		}
+
+		function stat(label, value, extra, extraClass) {
+			var sub = E([]);
+			if (Array.isArray(extra) && extra.length)
+				sub = E('div', { 'class': 'fm-stat-sub fm-meta-list' + (extraClass ? ' ' + extraClass : '') }, metaItems(extra));
+			else if (typeof extra === 'string' && extra)
+				sub = E('small', { 'class': 'fm-stat-sub' + (extraClass ? ' ' + extraClass : '') }, [extra]);
 			return E('div', { 'class': 'fm-stat-box' }, [
 				E('div', { 'class': 'fm-stat-title' }, [label]),
 				E('div', { 'class': 'fm-stat-val' }, value),
-				extra ? E('small', { 'class': 'fm-stat-sub' }, [extra]) : E([])
+				sub
 			]);
 		}
 
@@ -262,6 +324,9 @@ return view.extend({
 		[['wifi_6g', '6G'], ['wifi_5g', '5G'], ['wifi_2g', '2.4G'], ['wired', _('Wired')], ['vpn', 'VPN']].forEach(function(item) {
 			if (summary[item[0]]) bands.push(item[1] + ' × ' + summary[item[0]]);
 		});
+		var networkSub = note ?
+			E('div', { 'class': 'fm-stat-sub fm-network-note' }, [note]) :
+			(links.length ? E('div', { 'class': 'fm-stat-sub fm-meta-list' }, metaItems(links)) : E([]));
 		var stats = [
 			E('div', { 'class': 'fm-network' + (warning ? ' fm-warning' : '') }, [
 				E('div', { 'class': 'fm-network-title' }, [
@@ -269,13 +334,14 @@ return view.extend({
 					state.disabled ? E('a', { 'href': L.url('admin', 'mesh', 'fakemesh') }, [_('FakeMesh Settings') + ' →']) :
 						(role ? E('span', { 'class': 'fm-stat-sub' }, [_('This Device') + ' · ' + role]) : E([]))
 				]),
-				E('div', { 'class': 'fm-stat-sub' }, [note || links.join('  ·  ')])
+				networkSub
 			])
 		];
 		if (!state.single)
 			stats.push(stat(_('Mesh Nodes'), [online + ' / ' + data.nodes.length, E('small', {}, [_('Online')])],
-				online < data.nodes.length ? (data.nodes.length - online) + ' ' + _('Offline') : ''));
-		stats.push(stat(state.disabled || state.limited ? _('Local Clients') : _('Total Clients'), [String(data.clients.length)], bands.join('  ·  ')));
+				online < data.nodes.length ? (data.nodes.length - online) + ' ' + _('Offline') : '',
+				online < data.nodes.length ? 'fm-stat-warn' : ''));
+		stats.push(stat(state.disabled || state.limited ? _('Local Clients') : _('Total Clients'), [String(data.clients.length)], bands));
 		if (!state.limited && (summary.total_rx_speed != null || summary.total_tx_speed != null))
 			stats.push(stat(_('Total rate (2 s average)'), [
 				E('span', { 'class': 'fm-down' }, ['↓ ' + formatSpeed(summary.total_rx_speed, summary.total_rx_speed_capped)]),
@@ -292,6 +358,7 @@ return view.extend({
 				return E('button', {
 					'type': 'button',
 					'class': 'fm-toggle',
+					'data-fm-val': item.id,
 					'aria-pressed': String(self[prop] === item.id),
 					'click': function(ev) {
 						self[prop] = item.id;
@@ -310,18 +377,43 @@ return view.extend({
 			{ id: 'expanded', label: _('Expanded View') }
 		], 'viewMode');
 
+		var clearBtn = E('button', {
+			'type': 'button',
+			'class': 'fm-search-clear',
+			'aria-label': _('Clear search'),
+			'title': _('Clear search'),
+			'hidden': !self.searchQuery,
+			'click': function() {
+				searchInput.value = '';
+				self.searchQuery = '';
+				clearBtn.hidden = true;
+				window.clearTimeout(self.searchTimer);
+				self.updateCanvas();
+				searchInput.focus();
+			}
+		}, ['×']);
+
 		var searchInput = E('input', {
 			'type': 'search',
 			'aria-label': _('Search by Hostname, IP, MAC...'),
 			'class': 'cbi-input-text fm-search-input',
 			'placeholder': _('Search by Hostname, IP, MAC...'),
 			'value': self.searchQuery,
+			'keydown': function(ev) {
+				if (ev.key === 'Escape' && ev.target.value) {
+					ev.preventDefault();
+					clearBtn.click();
+				}
+			},
 			'input': function(ev) {
 				self.searchQuery = ev.target.value.toLowerCase().trim();
+				clearBtn.hidden = !ev.target.value;
 				window.clearTimeout(self.searchTimer);
 				self.searchTimer = window.setTimeout(function() { self.updateCanvas(); }, 150);
 			}
 		});
+
+		var searchBox = E('div', { 'class': 'fm-search-wrap' }, [searchInput, clearBtn]);
 
 		var bandButtons = buttons([
 			{ id: 'all', label: _('All Clients') },
@@ -334,14 +426,29 @@ return view.extend({
 
 		return E('div', { 'class': 'fm-toolbar' }, [
 			E('div', { 'class': 'fm-toggles fm-views' }, viewButtons),
-			searchInput,
+			searchBox,
 			E('div', { 'class': 'fm-toggles fm-filters' }, bandButtons)
 		]);
 	},
 
+	closeDetailModal: function() {
+		this.detailModal = null;
+		if (typeof document !== 'undefined' && this._boundEscape)
+			document.removeEventListener('keydown', this._boundEscape);
+		ui.hideModal();
+	},
+
 	closeDetailModalOnBackdrop: function(ev) {
 		if (ev.target === ev.currentTarget && ev.currentTarget.firstElementChild.classList.contains('fm-detail-modal'))
-			ui.hideModal();
+			this.closeDetailModal();
+	},
+
+	closeDetailModalOnEscape: function(ev) {
+		if (ev.key === 'Escape' && document.body.classList.contains('modal-overlay-active')) {
+			var overlay = document.getElementById('modal_overlay');
+			if (overlay && overlay.firstElementChild && overlay.firstElementChild.classList.contains('fm-detail-modal'))
+				this.closeDetailModal();
+		}
 	},
 
 	refreshStatusText: function() {
@@ -362,24 +469,43 @@ return view.extend({
 		});
 	},
 
-	showDetailModal: function(title, content, detail) {
+	showDetailModal: function(title, content, detail, extraAction) {
 		var self = this;
-		var children = [content, this.renderRefreshStatus(), E('div', { 'class': 'right' }, [
-			E('button', { 'class': 'btn btn-primary', 'click': function() {
-				self.detailModal = null;
-				ui.hideModal();
-			} }, _('Close'))
-		])];
+		if (!this._boundBackdrop) {
+			this._boundBackdrop = function(ev) { self.closeDetailModalOnBackdrop(ev); };
+		}
+		if (!this._boundEscape) {
+			this._boundEscape = function(ev) { self.closeDetailModalOnEscape(ev); };
+		}
+		var rightItems = [];
+		if (extraAction) rightItems.push(extraAction);
+		rightItems.push(E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-action', 'click': function() {
+			self.closeDetailModal();
+		} }, _('Close')));
+		var children = [
+			content,
+			E('div', { 'class': 'fm-modal-footer' }, [
+				this.renderRefreshStatus(),
+				E('div', { 'class': 'right fm-modal-actions' }, rightItems)
+			])
+		];
 		var previous = this.detailModal;
 		var modal;
+		var hasDom = typeof document !== 'undefined' && document.body && document.body.classList;
 		if (previous && previous.type === detail.type && previous.id === detail.id &&
-			previous.element.classList.contains('fm-detail-modal') && document.body.classList.contains('modal-overlay-active')) {
+			previous.element && previous.element.classList && previous.element.classList.contains('fm-detail-modal') &&
+			hasDom && document.body.classList.contains('modal-overlay-active')) {
 			modal = previous.element;
 			syncChildren(modal, E('div', {}, [E('h4', {}, [title])].concat(children)));
 		} else {
 			modal = ui.showModal([title], children, 'fm-detail-modal');
-			modal.parentNode.addEventListener('click', this.closeDetailModalOnBackdrop);
+			if (modal && modal.parentNode && modal.parentNode.addEventListener)
+				modal.parentNode.addEventListener('click', this._boundBackdrop);
+			if (hasDom)
+				document.addEventListener('keydown', this._boundEscape);
 		}
+		if (modal && modal.classList && hasDom)
+			modal.classList.toggle('fm-dark', isDarkTheme());
 		this.detailModal = { type: detail.type, id: detail.id, title: title, element: modal };
 	},
 
@@ -388,6 +514,8 @@ return view.extend({
 		if (!detail) return;
 		if (!document.body.classList.contains('modal-overlay-active') || !detail.element.classList.contains('fm-detail-modal')) {
 			this.detailModal = null;
+			if (this._boundEscape)
+				document.removeEventListener('keydown', this._boundEscape);
 			return;
 		}
 		var item = detail.type === 'node' ? this.findNode(detail.id) : this.findClient(detail.id);
@@ -403,8 +531,9 @@ return view.extend({
 	showNodeModal: function(node) {
 		var local = this.data && node.id === this.data.current_node_id;
 		var rows = [];
-		function row(label, value) {
-			rows.push(E('tr', {}, [ E('td', { 'class': 'font-weight-bold' }, [label]), E('td', {}, [value]) ]));
+		function row(label, value, mono) {
+			var cell = mono ? E('span', { 'class': 'fm-mono' }, [value]) : value;
+			rows.push(E('tr', {}, [ E('td', { 'class': 'fm-modal-key' }, [label]), E('td', {}, [cell]) ]));
 		}
 		row(_('Hostname'), node.hostname || '-');
 		row(_('Role & Status'), this.renderRole(node));
@@ -415,63 +544,95 @@ return view.extend({
 			} else {
 				var upstream = this.formatUpstream(node);
 				if (upstream) row(_('Upstream Node'), upstream);
-				row(_('Backhaul Link'), this.renderUplinkBadge(linkOf(node)));
+				var link = linkOf(node);
+				row(_('Backhaul Link'), this.renderUplinkBadge(link));
+				if (link.type === 'wireless' && (link.rx_bitrate > 0 || link.tx_bitrate > 0))
+					row(_('PHY Rate'), 'RX: ' + formatBitrate(link.rx_bitrate) + ' / TX: ' + formatBitrate(link.tx_bitrate));
 			}
 		}
-		row(_('IP Address'), node.ip || '-');
-		row(_('MAC Address'), node.mac || '-');
+		row(_('IP Address'), node.ip || '-', true);
+		row(_('MAC Address'), node.mac || '-', true);
 		if (node.model) row(_('Hardware Model'), node.model);
 		if (node.online !== false && node.uptime != null) row(_('Uptime'), formatUptime(node.uptime));
-		if (node.mesh_bssid) row(_('Mesh BSSID'), node.mesh_bssid);
+		if (node.mesh_bssid) row(_('Mesh BSSID'), node.mesh_bssid, true);
 		var body = E('div', { 'class': 'fm-modal-body' }, [
-			E('table', { 'class': 'table' }, rows),
-			canManage(node, local) ? this.renderManageLink(node) : E([])
+			E('table', { 'class': 'table' }, rows)
 		]);
-		this.showDetailModal(_('Node Details') + ': ' + (node.hostname || node.ip || nodeRole(node).label), body, { type: 'node', id: node.id });
+		this.showDetailModal(_('Node Details') + ': ' + (node.hostname || node.ip || nodeRole(node).label), body,
+			{ type: 'node', id: node.id }, canManage(node, local) ? this.renderManageLink(node) : null);
 	},
 
 	showClientModal: function(client, node) {
 		var ipContent = [];
 		if (client.ips && client.ips.length > 0) {
 			client.ips.forEach(function(ip, idx) {
-				ipContent.push(E('span', {
-					'class': 'fm-ip-badge',
-					'style': 'margin-right: 4px; font-size: 12px;'
-				}, [ip + (idx === 0 && client.ips.length > 1 ? ' (' + _('Primary') + ')' : '')]));
+				ipContent.push(E('span', { 'class': 'fm-ip-badge' },
+					[ip + (idx === 0 && client.ips.length > 1 ? ' (' + _('Primary') + ')' : '')]));
 			});
 		} else {
 			ipContent = [ E('span', { 'class': 'fm-ip-badge' }, [client.ip || '-']) ];
 		}
 
+		var nodeLabel = '-';
+		if (node) {
+			if (node.hostname && node.ip && node.hostname !== node.ip)
+				nodeLabel = node.hostname + ' (' + node.ip + ')';
+			else
+				nodeLabel = node.hostname || node.ip || '-';
+		}
+
+		var accessText;
+		if (client.access_type === 'wireless') {
+			accessText = (client.band || 'Wi-Fi') + (client.ssid ? ' (' + client.ssid + ')' : '');
+		} else if (client.access_type === 'vpn') {
+			accessText = 'VPN (' + (client.ifname || 'remote') + ')';
+		} else {
+			var wiredParts = [_('Wired')];
+			if (client.port || client.ifname) wiredParts.push(client.port || client.ifname);
+			if (client.port_speed) wiredParts.push(client.port_speed);
+			accessText = wiredParts.join(' · ');
+		}
+
 		var mainRows = [
-			E('tr', {}, [ E('td', { 'class': 'font-weight-bold' }, _('Device Name')), E('td', {}, [client.hostname || _('Unknown')]) ]),
-			E('tr', {}, [ E('td', { 'class': 'font-weight-bold' }, _('IPv4 Addresses')), E('td', {}, ipContent) ])
+			E('tr', {}, [ E('td', { 'class': 'fm-modal-key' }, [_('Device Name')]), E('td', {}, [client.hostname || _('Unknown')]) ]),
+			E('tr', {}, [ E('td', { 'class': 'fm-modal-key' }, [_('IPv4 Addresses')]), E('td', {}, [E('div', { 'class': 'fm-modal-badges' }, ipContent)]) ])
 		];
 
 		if (client.ip6 && client.ip6.length > 0) {
 			var ip6Rows = client.ip6.map(function(ip6) {
-				return E('div', { 'class': 'fm-ip6-badge', 'style': 'margin-bottom:3px; display:inline-block; font-size:11px;' }, [ip6]);
+				return E('span', { 'class': 'fm-ip6-badge' }, [ip6]);
 			});
-			mainRows.push(E('tr', {}, [ E('td', { 'class': 'font-weight-bold' }, _('IPv6 Addresses')), E('td', {}, ip6Rows) ]));
+			mainRows.push(E('tr', {}, [ E('td', { 'class': 'fm-modal-key' }, [_('IPv6 Addresses')]), E('td', {}, [E('div', { 'class': 'fm-modal-badges' }, ip6Rows)]) ]));
 		}
 
-		mainRows.push(E('tr', {}, [ E('td', { 'class': 'font-weight-bold' }, _('MAC Address')), E('td', {}, E('span', { 'class': 'fm-ip-badge' }, [client.mac || '-'])) ]));
-		mainRows.push(E('tr', {}, [ E('td', { 'class': 'font-weight-bold' }, _('Connected Node')), E('td', {}, [(node ? (node.hostname || node.ip) : '-') + ' (' + (node ? node.ip : '-') + ')']) ]));
-		mainRows.push(E('tr', {}, [ E('td', { 'class': 'font-weight-bold' }, _('Access Mode')), E('td', {}, [client.access_type === 'wireless' ? ((client.band || 'Wi-Fi') + ' (' + (client.ssid || '') + ')') : (client.access_type === 'vpn' ? ('VPN (' + (client.ifname || 'remote') + ')') : (_('Wired') + ' ' + (client.port || client.ifname || '')))]) ]));
+		mainRows.push(E('tr', {}, [ E('td', { 'class': 'fm-modal-key' }, [_('MAC Address')]), E('td', {}, [E('span', { 'class': 'fm-ip-badge' }, [client.mac || '-'])]) ]));
+		mainRows.push(E('tr', {}, [ E('td', { 'class': 'fm-modal-key' }, [_('Connected Node')]), E('td', {}, [nodeLabel]) ]));
+		mainRows.push(E('tr', {}, [ E('td', { 'class': 'fm-modal-key' }, [_('Access Mode')]), E('td', {}, [accessText]) ]));
 
 		if (client.access_type === 'wireless' && client.signal) {
-			mainRows.push(E('tr', {}, [ E('td', { 'class': 'font-weight-bold' }, _('Wi-Fi Signal')), E('td', {}, [(client.signal || 0) + ' dBm']) ]));
+			mainRows.push(E('tr', {}, [ E('td', { 'class': 'fm-modal-key' }, [_('Wi-Fi Signal')]), E('td', {}, [E('span', { 'class': 'fm-client-sig ' + signalClass(client.signal) }, [client.signal + ' dBm'])]) ]));
 		}
 		if (client.idle_time !== undefined && client.idle_time !== null) {
-			mainRows.push(E('tr', {}, [ E('td', { 'class': 'font-weight-bold' }, _('Last Active')), E('td', {}, [formatLastActive(client.idle_time)]) ]));
+			mainRows.push(E('tr', {}, [ E('td', { 'class': 'fm-modal-key' }, [_('Last Active')]), E('td', {}, [formatLastActive(client.idle_time)]) ]));
 		}
+
+		var speedCell = client.rx_speed == null && client.tx_speed == null ? ['—'] : [
+			E('span', { 'class': 'fm-down' }, ['↓ ' + formatSpeed(client.rx_speed, client.rx_speed_capped)]),
+			'  ',
+			E('span', { 'class': 'fm-up' }, ['↑ ' + formatSpeed(client.tx_speed, client.tx_speed_capped)])
+		];
+		var trafficCell = client.rx_bytes == null && client.tx_bytes == null ? ['—'] : [
+			E('span', { 'class': 'fm-down' }, ['↓ ' + formatBytes(client.rx_bytes)]),
+			'  ',
+			E('span', { 'class': 'fm-up' }, ['↑ ' + formatBytes(client.tx_bytes)])
+		];
 
 		var body = E('div', { 'class': 'fm-modal-body' }, [
 			E('table', { 'class': 'table' }, mainRows),
-			E('table', { 'class': 'table', 'style': 'margin-top:10px;' }, [
-				client.rate_rx || client.rate_tx ? E('tr', {}, [ E('td', { 'class': 'font-weight-bold' }, _('PHY Rate')), E('td', {}, ['RX: ' + (client.rate_rx || '-') + ' Mbps / TX: ' + (client.rate_tx || '-') + ' Mbps']) ]) : E([]),
-				E('tr', {}, [ E('td', { 'class': 'font-weight-bold' }, _('Average speed (2 s)')), E('td', {}, [client.rx_speed == null && client.tx_speed == null ? '—' : '↓ ' + formatSpeed(client.rx_speed, client.rx_speed_capped) + '  ↑ ' + formatSpeed(client.tx_speed, client.tx_speed_capped)]) ]),
-				E('tr', {}, [ E('td', { 'class': 'font-weight-bold' }, _('Total Traffic')), E('td', {}, [client.rx_bytes == null && client.tx_bytes == null ? '—' : '↓ ' + formatBytes(client.rx_bytes) + '  ↑ ' + formatBytes(client.tx_bytes)]) ])
+			E('table', { 'class': 'table fm-modal-metrics' }, [
+				client.rate_rx > 0 || client.rate_tx > 0 ? E('tr', {}, [ E('td', { 'class': 'fm-modal-key' }, [_('PHY Rate')]), E('td', {}, ['RX: ' + formatBitrate(client.rate_rx) + ' / TX: ' + formatBitrate(client.rate_tx)]) ]) : E([]),
+				E('tr', {}, [ E('td', { 'class': 'fm-modal-key' }, [_('Average speed (2 s)')]), E('td', {}, speedCell) ]),
+				E('tr', {}, [ E('td', { 'class': 'fm-modal-key' }, [_('Total Traffic')]), E('td', {}, trafficCell) ])
 			])
 		]);
 		this.showDetailModal(_('Client Details') + ': ' + (client.hostname || client.mac), body, { type: 'client', id: client.mac });
@@ -516,7 +677,7 @@ return view.extend({
 		if (band && (client.access_type !== 'wireless' || client.band !== band)) return false;
 		if ((this.filterBand === 'wired' || this.filterBand === 'vpn') && client.access_type !== this.filterBand) return false;
 		var query = this.searchQuery;
-		return !query || [client.hostname, client.mac, client.ip].concat(client.ips || [], client.ip6 || []).some(function(value) {
+		return !query || [client.hostname, client.mac, client.ip, client.ssid, client.port, client.ifname].concat(client.ips || [], client.ip6 || []).some(function(value) {
 			return value && value.toLowerCase().indexOf(query) !== -1;
 		});
 	},
@@ -545,11 +706,14 @@ return view.extend({
 			});
 		}
 
-		var subMeta = [
-			E('span', { 'class': 'fm-client-mac' }, [client.mac || ''])
-		];
+		var hasHostname = !!(client.hostname && client.hostname !== client.mac);
+		var subMeta = [];
+		if (hasHostname && client.mac)
+			subMeta.push(E('span', { 'class': 'fm-client-mac' }, [client.mac]));
 		if (client.access_type === 'wireless' && client.signal) {
-			subMeta.push(E('span', { 'class': 'fm-client-sig' }, [client.signal + ' dBm']));
+			subMeta.push(E('span', { 'class': 'fm-client-sig ' + signalClass(client.signal) }, [client.signal + ' dBm']));
+		} else if (client.access_type === 'wired' && client.port_speed) {
+			subMeta.push(E('span', { 'class': 'fm-client-port-speed' }, [client.port_speed]));
 		}
 		if (client.rx_speed > 0 || client.tx_speed > 0) {
 			subMeta.push(E('span', { 'class': 'fm-client-speed' }, [
@@ -574,7 +738,7 @@ return view.extend({
 			E('div', { 'class': 'fm-client-icon' }, getIconSvg(client.icon || 'device')),
 			E('div', { 'class': 'fm-client-info' }, [
 				E('div', { 'class': 'fm-client-top' }, [
-					E('div', { 'class': 'fm-client-name', 'title': client.hostname || client.mac }, [client.hostname || client.mac]),
+					E('div', { 'class': 'fm-client-name' + (hasHostname ? '' : ' fm-mono'), 'title': client.hostname || client.mac }, [client.hostname || client.mac]),
 					E('span', { 'class': 'badge ' + badgeClass }, [badgeText])
 				]),
 				ipBadges.length > 0 ? E('div', { 'class': 'fm-client-ip-row' }, ipBadges) : E([]),
@@ -582,7 +746,7 @@ return view.extend({
 					E('span', { 'class': 'ip6-prefix' }, 'IPv6:'),
 					E('div', { 'class': 'fm-ip6-list' }, ip6Badges)
 				]) : E([]),
-				E('div', { 'class': 'fm-client-sub' }, subMeta)
+				subMeta.length > 0 ? E('div', { 'class': 'fm-client-sub' }, subMeta) : E([])
 			])
 		]);
 
@@ -599,25 +763,23 @@ return view.extend({
 			var sigClass = sig ? 'link-good' : '';
 			if (sig < -72) sigClass = 'link-poor';
 			else if (sig < -62) sigClass = 'link-fair';
+			var parts = [E('strong', {}, [uplink.band ? uplink.band + ' Mesh' : _('Wireless Mesh')])];
+			if (sig) parts.push(E('span', { 'class': 'fm-uplink-part' }, ['· ' + sig + ' dBm']));
+			if (uplink.rx_bitrate > 0) parts.push(E('span', { 'class': 'fm-uplink-part' }, ['· ' + formatBitrate(uplink.rx_bitrate)]));
 
 			return E('div', { 'class': 'fm-uplink-badge ' + sigClass }, [
 				E('span', { 'class': 'fm-uplink-icon' }, getIconSvg('wifi')),
-				E('span', {}, [
-					E('strong', {}, [uplink.band ? uplink.band + ' Mesh' : _('Wireless Mesh')]),
-					sig ? (' · ' + sig + ' dBm') : '',
-					uplink.rx_bitrate ? (' · ' + uplink.rx_bitrate + ' Mbps') : ''
-				])
+				E('span', { 'class': 'fm-uplink-text' }, parts)
 			]);
 		}
 
 		// Wired uplink
+		var wiredParts = [E('strong', {}, _('Wired Ethernet'))];
+		if (uplink.port) wiredParts.push(E('span', { 'class': 'fm-uplink-part' }, ['· ' + uplink.port]));
+		if (uplink.speed || uplink.port_speed) wiredParts.push(E('span', { 'class': 'fm-uplink-part' }, ['· ' + (uplink.speed || uplink.port_speed)]));
 		return E('div', { 'class': 'fm-uplink-badge link-wired' }, [
 			E('span', { 'class': 'fm-uplink-icon' }, getIconSvg('ethernet')),
-			E('span', {}, [
-				E('strong', {}, _('Wired Ethernet')),
-				uplink.port ? (' · ' + uplink.port) : '',
-				uplink.speed || uplink.port_speed ? (' · ' + (uplink.speed || uplink.port_speed)) : ''
-			])
+			E('span', { 'class': 'fm-uplink-text' }, wiredParts)
 		]);
 	},
 
@@ -637,15 +799,15 @@ return view.extend({
 	renderNodeFacts: function(node, single) {
 		var self = this;
 		var facts = [];
-		function fact(label, value) {
+		function fact(label, value, cls) {
 			if (!value) return;
-			facts.push(E('div', { 'class': 'fm-hero-item' }, [
+			facts.push(E('div', { 'class': 'fm-hero-item' + (cls ? ' ' + cls : '') }, [
 				E('div', { 'class': 'fm-hero-label' }, [label]),
-				E('div', { 'class': 'fm-hero-val' }, [value])
+				E('div', { 'class': 'fm-hero-val' + (cls === 'fm-mono-val' ? ' fm-mono' : '') }, [value])
 			]));
 		}
-		fact(_('IP Address'), node.ip);
-		fact(_('MAC Address'), node.mac);
+		fact(_('IP Address'), node.ip, 'fm-mono-val');
+		fact(_('MAC Address'), node.mac, 'fm-mono-val');
 		fact(_('Hardware Model'), node.model);
 		if (node.online !== false) {
 			if (node.uptime != null) fact(_('Uptime'), formatUptime(node.uptime));
@@ -666,9 +828,9 @@ return view.extend({
 				}
 				fact(_('Upstream Node'), upstream);
 				if (single || self.viewMode === 'minimap')
-					fact(_('Backhaul Link'), self.renderUplinkBadge(linkOf(node)));
+					fact(_('Backhaul Link'), self.renderUplinkBadge(linkOf(node)), 'fm-hero-wide');
 			}
-			fact(_('Mesh BSSID'), node.mesh_bssid);
+			fact(_('Mesh BSSID'), node.mesh_bssid, 'fm-mono-val');
 		}
 		return E('div', { 'class': 'fm-focused-hero' }, facts);
 	},
@@ -693,7 +855,7 @@ return view.extend({
 				}, [_('Node Details')]),
 				canManage(node, local) ? self.renderManageLink(node) : E([]),
 				!single && self.viewMode === 'minimap' ? E('button', {
-					'type': 'button', 'class': 'fm-action',
+					'type': 'button', 'class': 'fm-action fm-map-jump',
 					'click': function() {
 						var chip = document.querySelector('.fm-chip.selected');
 						if (chip) {
@@ -876,8 +1038,17 @@ return view.extend({
 	},
 
 	updateControls: function(container, state) {
+		var self = this;
 		container.querySelector('.fm-toolbar').hidden = !validSnapshot(this.data);
 		container.querySelector('.fm-views').hidden = !!state.single;
+		container.querySelectorAll('.fm-views button[data-fm-val]').forEach(function(b) {
+			b.setAttribute('aria-pressed', String(b.getAttribute('data-fm-val') === self.viewMode));
+		});
+		container.querySelectorAll('.fm-filters button[data-fm-val]').forEach(function(b) {
+			b.setAttribute('aria-pressed', String(b.getAttribute('data-fm-val') === self.filterBand));
+		});
+		var clearBtn = container.querySelector('.fm-search-clear');
+		if (clearBtn) clearBtn.hidden = !this.searchQuery;
 	},
 
 	renderTree: function(data) {
@@ -929,30 +1100,54 @@ return view.extend({
 		if (document.getElementById('fakemesh-topology-styles')) return;
 		var style = E('style', { 'id': 'fakemesh-topology-styles' }, `
 			.fm-view, .fm-detail-modal {
-				--fm-card: var(--bg-high, var(--card-bg, #fff));
-				--fm-tint: var(--bg-medium, #f5f7fa);
-				--fm-text: var(--text-high, var(--text-color, #1e293b));
-				--fm-muted: var(--text-medium, #64748b);
-				--fm-line: var(--border-color, #d9e1eb);
+				--fm-card: var(--bg-high, var(--background-color-high, var(--card-bg, #fff)));
+				--fm-tint: var(--bg-medium, var(--background-color-medium, #f5f7fa));
+				--fm-text: var(--text-high, var(--text-color-high, var(--text-color, #1e293b)));
+				--fm-muted: var(--text-medium, var(--text-color-medium, #64748b));
+				--fm-line: var(--border-color, var(--border-color-medium, #d9e1eb));
+				--fm-conn: #94a3b8;
 				--fm-blue: #0369a1;
+				--fm-accent: #0284c7;
+				--fm-down: #047857;
+				--fm-up: #0369a1;
+				--fm-warn: #b45309;
+				--fm-poor: #b91c1c;
 				color: var(--fm-text);
 				overflow-wrap: anywhere;
 				font-size: 14px;
 				line-height: 1.45;
 			}
+			:root[data-darkmode="true"] :is(.fm-view, .fm-detail-modal),
+			:is(.fm-view, .fm-detail-modal).fm-dark {
+				--fm-card: var(--bg-high, var(--background-color-high, #252526));
+				--fm-tint: var(--bg-medium, var(--background-color-medium, #2d2d30));
+				--fm-text: var(--text-high, var(--text-color-high, #e2e8f0));
+				--fm-muted: var(--text-medium, var(--text-color-medium, #94a3b8));
+				--fm-line: var(--border-color, var(--border-color-medium, #3e3e42));
+				--fm-conn: #64748b;
+				--fm-blue: #38bdf8;
+				--fm-accent: #0284c7;
+				--fm-down: #34d399;
+				--fm-up: #60a5fa;
+				--fm-warn: #fbbf24;
+				--fm-poor: #f87171;
+			}
 			.fm-view *, .fm-detail-modal * { box-sizing: border-box; min-width: 0; }
 			.fm-view [hidden] { display: none !important; }
-			.fm-view :focus-visible { outline: 2px solid #0284c7; outline-offset: 2px; }
-			.fm-view svg { display: block; }
+			.fm-view :focus-visible, .fm-detail-modal :focus-visible { outline: 2px solid var(--fm-accent); outline-offset: 2px; }
+			.fm-view svg, .fm-detail-modal svg { display: block; }
 			.fm-page-header, .fm-toolbar, .fm-focused-title-bar, .fm-focused-actions, .fm-network-title,
 			.fm-stat-val, .fm-node-role, .fm-mini-footer, .fm-focused-terminals-hdr, .fm-cascade-header {
 				display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
 			}
 			.fm-page-header, .fm-focused-title-bar, .fm-mini-footer { justify-content: space-between; }
-			.fm-view .fm-page-header h2 { margin: 0; padding: 0; border: 0; }
+			.fm-view .fm-page-header h2 {
+				margin: 0; padding: 0; border: 0; background: none !important; box-shadow: none !important;
+				color: var(--fm-text);
+			}
 			.fm-page-header { margin-bottom: 14px; }
 			[data-fm-refresh-status] { color: var(--fm-muted); font-size: 12px; }
-			[data-fm-refresh-status].text-warning, .fm-warning .fm-stat-sub { color: #b45309; }
+			[data-fm-refresh-status].text-warning, .fm-warning .fm-network-note, .fm-stat-sub.fm-stat-warn { color: var(--fm-warn); font-weight: 500; }
 			.fm-summary-bar, .fm-node-card, .fm-minimap-container {
 				background: var(--fm-card); border: 1px solid var(--fm-line); border-radius: 12px;
 			}
@@ -960,40 +1155,56 @@ return view.extend({
 				display: flex; align-items: stretch; flex-wrap: wrap;
 				font-variant-numeric: tabular-nums; overflow: hidden; margin-bottom: 16px;
 			}
-			.fm-network, .fm-stat-box { padding: 13px 18px; display: flex; flex-direction: column; justify-content: center; gap: 3px; }
-			.fm-network { flex: 2 1 220px; background: var(--fm-tint); border-inline-start: 4px solid #0284c7; }
+			.fm-network, .fm-stat-box { padding: 13px 18px; display: flex; flex-direction: column; gap: 4px; }
+			.fm-network { flex: 2 1 220px; justify-content: center; background: var(--fm-tint); border-inline-start: 4px solid var(--fm-accent); }
 			.fm-network.fm-warning { border-color: #eab308; }
 			.fm-network-title strong { font-size: 17px; }
-			.fm-stat-box { flex: 1 1 134px; }
+			.fm-stat-box { flex: 1 1 134px; justify-content: flex-start; border-inline-start: 1px solid var(--fm-line); }
 			.fm-stat-box:last-child { flex-basis: 186px; }
 			.fm-stat-title, .fm-stat-sub, .fm-hero-label, .fm-minimap-hint { font-size: 12px; color: var(--fm-muted); text-wrap: pretty; }
+			.fm-meta-list { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
+			.fm-meta-item { white-space: nowrap; }
 			.fm-stat-val { font-size: 17px; font-weight: 600; }
 			.fm-stat-val small { font-weight: 400; font-size: 12px; }
 			.fm-stat-val .fm-down, .fm-stat-val .fm-up { font-size: 14px; }
-			.fm-down { color: #047857; }
-			.fm-up { color: #0369a1; }
+			.fm-down { color: var(--fm-down); }
+			.fm-up { color: var(--fm-up); }
 			.fm-toolbar { margin-bottom: 14px; gap: 10px; }
 			.fm-toggles {
 				display: flex; flex-wrap: wrap; align-items: center; gap: 3px;
-				background: var(--fm-tint); padding: 3px; border-radius: 8px;
+				background: var(--fm-tint); border: 1px solid var(--fm-line); padding: 3px; border-radius: 8px;
 			}
 			.fm-view .fm-toggle, .fm-view .fm-action, .fm-detail-modal .fm-action, .fm-network a {
 				font: inherit; font-size: 13px; cursor: pointer; text-decoration: none;
-				background: none; border: 0; box-shadow: none; margin: 0; padding: 0;
-				color: var(--fm-blue); text-transform: none;
+				background: none !important; border: 0 !important; box-shadow: none !important;
+				margin: 0; padding: 0; color: var(--fm-blue); text-transform: none;
 			}
 			.fm-view .fm-toggle {
-				flex: auto; color: var(--fm-text); padding: 6px 11px;
-				border-radius: 6px; min-height: 32px; white-space: nowrap;
+				flex: auto; color: var(--fm-text); padding: 5px 11px;
+				border-radius: 6px; min-height: 30px; white-space: nowrap;
 			}
-			.fm-view .fm-toggle:hover { background: var(--fm-card); }
-			.fm-view .fm-toggle[aria-pressed=true] { background: var(--fm-blue); color: white; font-weight: 600; }
-			.fm-view .fm-action:hover, .fm-network a:hover { text-decoration: underline; }
+			.fm-view .fm-toggle:hover { background: var(--fm-card) !important; }
+			.fm-view .fm-toggle[aria-pressed=true] {
+				background: var(--fm-accent) !important; color: #fff !important; font-weight: 600;
+			}
+			.fm-view .fm-action:hover, .fm-detail-modal .fm-action:hover, .fm-network a:hover { text-decoration: underline; }
+			.fm-search-wrap { flex: 1 1 175px; position: relative; display: flex; align-items: center; min-width: 0; }
 			.fm-view input.fm-search-input {
-				flex: 1 1 175px; width: auto; min-width: 0; max-width: 100%; height: 38px;
-				background: var(--fm-card); color: var(--fm-text); padding: 0 12px; margin: 0;
-				border: 1px solid var(--fm-line); border-radius: 8px; font-size: 13px;
+				width: 100%; min-width: 0; max-width: 100%; height: 38px;
+				background: var(--fm-card) !important; color: var(--fm-text) !important;
+				padding: 0 32px 0 12px; margin: 0;
+				border: 1px solid var(--fm-line) !important; border-radius: 8px; font-size: 13px;
+				box-shadow: none !important;
 			}
+			.fm-view input.fm-search-input::placeholder { color: var(--fm-muted); opacity: 0.85; }
+			.fm-view input.fm-search-input::-webkit-search-cancel-button { display: none; }
+			.fm-view .fm-search-clear {
+				position: absolute; inset-inline-end: 6px; width: 24px; height: 24px;
+				display: grid; place-items: center; border-radius: 50%; cursor: pointer;
+				background: transparent !important; border: 0 !important; box-shadow: none !important;
+				color: var(--fm-muted); font-size: 16px; line-height: 1; padding: 0; margin: 0;
+			}
+			.fm-view .fm-search-clear:hover { background: var(--fm-tint) !important; color: var(--fm-text); }
 			.fm-view .badge, .fm-detail-modal .badge, .fm-match {
 				display: inline-flex; align-items: center; font-weight: 500; font-size: 11px;
 				padding: 2px 7px; line-height: 1.5; border-radius: 5px; border: 0;
@@ -1006,6 +1217,13 @@ return view.extend({
 			:is(.fm-view,.fm-detail-modal) :is(.badge-standalone,.icon-standalone,.badge-secondary) { background: #e2e8f0; color: #334155; }
 			.fm-view .badge-vpn { background: #fce7f3; color: #9d174d; }
 			:is(.fm-view,.fm-detail-modal) .badge-local { background: #ccfbf1; color: #115e59; }
+			:is(:root[data-darkmode="true"] .fm-view, :root[data-darkmode="true"] .fm-detail-modal, .fm-view.fm-dark, .fm-detail-modal.fm-dark) :is(.badge-6g,.badge-agent,.icon-agent) { background: rgba(34,197,94,.18); color: #86efac; }
+			:is(:root[data-darkmode="true"] .fm-view, :root[data-darkmode="true"] .fm-detail-modal, .fm-view.fm-dark, .fm-detail-modal.fm-dark) :is(.badge-5g,.badge-controller,.icon-controller,.fm-match) { background: rgba(56,189,248,.18); color: #7dd3fc; }
+			:is(:root[data-darkmode="true"] .fm-view, .fm-view.fm-dark) .badge-2g { background: rgba(245,158,11,.2); color: #fcd34d; }
+			:is(:root[data-darkmode="true"] .fm-view, :root[data-darkmode="true"] .fm-detail-modal, .fm-view.fm-dark, .fm-detail-modal.fm-dark) :is(.badge-wired,.icon-wired) { background: rgba(167,139,250,.2); color: #c4b5fd; }
+			:is(:root[data-darkmode="true"] .fm-view, :root[data-darkmode="true"] .fm-detail-modal, .fm-view.fm-dark, .fm-detail-modal.fm-dark) :is(.badge-standalone,.icon-standalone,.badge-secondary) { background: rgba(148,163,184,.18); color: #cbd5e1; }
+			:is(:root[data-darkmode="true"] .fm-view, .fm-view.fm-dark) .badge-vpn { background: rgba(244,114,182,.2); color: #f9a8d4; }
+			:is(:root[data-darkmode="true"] .fm-view, :root[data-darkmode="true"] .fm-detail-modal, .fm-view.fm-dark, .fm-detail-modal.fm-dark) .badge-local { background: rgba(45,212,191,.18); color: #5eead4; }
 			.fm-node-card { padding: 16px; width: 100%; scroll-margin-top: 72px; }
 			.fm-node-header { display: flex; align-items: center; gap: 10px; }
 			.fm-node-icon, .fm-mini-icon, .fm-client-icon {
@@ -1019,7 +1237,7 @@ return view.extend({
 			.fm-hop, .fm-status { font-size: 11px; color: var(--fm-muted); }
 			.fm-status { display: inline-flex; align-items: center; gap: 4px; }
 			.fm-status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #16a34a; }
-			.fm-status.offline { color: #b45309; }
+			.fm-status.offline { color: var(--fm-warn); }
 			.fm-status.offline::before { background: #d97706; }
 			.fm-offline { border-style: dashed; }
 			.fm-focused-hero, .fm-focused-clients-grid, .fm-children-grid {
@@ -1029,8 +1247,11 @@ return view.extend({
 				grid-template-columns: repeat(auto-fit, minmax(min(100%, 146px), 1fr));
 				margin-top: 14px; padding: 12px 14px; background: var(--fm-tint); border-radius: 8px;
 			}
+			.fm-hero-item.fm-hero-wide { grid-column: span 2; }
 			.fm-hero-val { font-size: 13px; font-weight: 500; margin-top: 3px; }
+			.fm-hero-val.fm-mono, .fm-mono { font-family: ui-monospace, monospace; font-size: 12.5px; }
 			.fm-hero-val .fm-action { text-align: start; }
+			.fm-hero-val .fm-uplink-badge { margin: 0; }
 			.fm-focused-terminals-hdr { margin: 18px 0 10px; }
 			.fm-focused-terminals-hdr span { color: var(--fm-muted); font-variant-numeric: tabular-nums; }
 			.fm-focused-clients-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 295px),1fr)); gap: 10px; }
@@ -1038,28 +1259,70 @@ return view.extend({
 			.fm-client-card {
 				display: flex; align-items: flex-start; gap: 10px; padding: 12px;
 				cursor: pointer; background: var(--fm-card); border: 1px solid var(--fm-line);
-				border-radius: 9px; font-size: 12px;
+				border-radius: 9px; font-size: 12px; font-variant-numeric: tabular-nums;
+				transition: border-color .15s ease, box-shadow .15s ease;
 			}
-			.fm-client-card:hover, .fm-chip:hover { border-color: #38bdf8; box-shadow: 0 2px 8px rgba(2,132,199,.1); }
+			.fm-client-card:hover, .fm-chip:hover { border-color: #38bdf8; box-shadow: 0 2px 8px rgba(2,132,199,.14); }
 			.fm-client-icon { color: var(--fm-muted); background: var(--fm-tint); }
 			.fm-client-info { flex: 1; }
 			.fm-client-top, .fm-client-sub { display: flex; align-items: center; justify-content: space-between; gap: 4px 8px; }
 			.fm-client-name, .fm-chip .fm-node-name { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+			.fm-client-name.fm-mono { font-size: 13px; }
 			.fm-client-top .badge { flex: none; max-width: 52%; }
 			.fm-client-sub { flex-wrap: wrap; color: var(--fm-muted); margin-top: 6px; font-size: 11px; }
-			.fm-client-speed { display: flex; gap: 4px 8px; flex-wrap: wrap; }
+			.fm-client-speed { display: flex; gap: 4px 8px; flex-wrap: wrap; margin-inline-start: auto; }
+			.fm-client-idle { margin-inline-start: auto; }
 			.fm-client-mac, .fm-address, .fm-ip-badge, .fm-ip6-badge { font-family: ui-monospace, monospace; }
 			.fm-client-ip-row, .fm-client-ip6-row, .fm-ip6-list { display: flex; flex-wrap: wrap; gap: 4px; }
 			.fm-client-ip-row, .fm-client-ip6-row { margin-top: 5px; }
-			.fm-client-ip6-row { flex-wrap: nowrap; }
+			.fm-client-ip6-row { flex-wrap: nowrap; align-items: center; }
 			.fm-ip-badge, .fm-ip6-badge {
-				display: inline-block; max-width: 100%; background: var(--fm-tint);
-				font-size: 11px; line-height: 1.5; padding: 1px 5px; border-radius: 4px;
+				display: inline-block; max-width: 100%; background: var(--fm-tint); color: var(--fm-text);
+				font-size: 11px; line-height: 1.5; padding: 1px 6px; border-radius: 4px;
 			}
 			.fm-view .ip6-prefix { flex: none; font-size: 11px; color: var(--fm-muted); }
 			.fm-client-card .fm-ip6-badge { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 			.fm-client-sig { font-weight: 500; }
-			.fm-detail-modal .fm-modal-body td { white-space: normal; overflow-wrap: anywhere; }
+			.fm-sig-good { color: var(--fm-down); }
+			.fm-sig-fair { color: var(--fm-warn); }
+			.fm-sig-poor { color: var(--fm-poor); }
+			.fm-detail-modal { font-variant-numeric: tabular-nums; }
+			.fm-detail-modal .fm-modal-body table {
+				table-layout: fixed; width: 100%; border-collapse: collapse; margin: 0;
+			}
+			.fm-detail-modal .fm-modal-body table.fm-modal-metrics {
+				margin-top: 10px; border-top: 2px solid var(--fm-line);
+			}
+			.fm-detail-modal .fm-modal-body tr { border-bottom: 1px solid var(--fm-line); }
+			.fm-detail-modal .fm-modal-body tr:last-child { border-bottom: 0; }
+			.fm-detail-modal .fm-modal-body td {
+				padding: 8px 10px; vertical-align: middle; background: transparent !important;
+				color: var(--fm-text) !important; white-space: normal; overflow-wrap: anywhere; border: 0;
+			}
+			.fm-detail-modal .fm-modal-body td.fm-modal-key {
+				width: 34%; max-width: 180px; color: var(--fm-muted) !important; font-weight: 500;
+			}
+			.fm-detail-modal .fm-modal-body .fm-uplink-badge { margin: 0; }
+			.fm-detail-modal .fm-modal-badges { display: flex; flex-wrap: wrap; gap: 4px; }
+			.fm-detail-modal .fm-ip-badge, .fm-detail-modal .fm-ip6-badge { font-size: 12px; }
+			.fm-detail-modal .fm-modal-footer {
+				display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 14px;
+				margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--fm-line);
+			}
+			.fm-detail-modal .fm-modal-actions {
+				display: flex; align-items: center; gap: 12px; margin-inline-start: auto;
+			}
+			@media screen and (max-width: 600px) {
+				.fm-detail-modal .fm-modal-body table { table-layout: auto; }
+				.fm-detail-modal .fm-modal-body tr {
+					display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; padding: 6px 2px;
+				}
+				.fm-detail-modal .fm-modal-body td,
+				.fm-detail-modal .fm-modal-body td.fm-modal-key {
+					display: block; width: auto; max-width: 100%; padding: 0;
+				}
+				.fm-detail-modal .fm-modal-body td.fm-modal-key { font-size: 12px; }
+			}
 
 			/* Map and expanded tree share link styling. */
 			.fm-view { container: fm-view / inline-size; }
@@ -1073,9 +1336,11 @@ return view.extend({
 				display: inline-flex; align-items: center; gap: 6px; font-size: 12px;
 				max-width: 100%; position: relative;
 			}
+			.fm-uplink-text { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 5px; }
+			.fm-uplink-part { white-space: nowrap; }
 			.fm-device-path { display: flex; align-items: center; }
 			.fm-wan { font-weight: 500; }
-			.fm-wan::after { content: ''; width: 46px; height: 2px; margin: 0 12px 0 6px; background: #94a3b8; }
+			.fm-wan::after { content: ''; width: 46px; height: 2px; margin: 0 12px 0 6px; background: var(--fm-conn); }
 			.fm-wan-box, .fm-uplink-badge {
 				width: fit-content; padding: 4px 10px; border: 1px solid var(--fm-line);
 				border-radius: 16px; background: var(--fm-card); margin: 0 auto;
@@ -1084,23 +1349,32 @@ return view.extend({
 			.fm-wan-icon svg { width: 18px; height: 18px; }
 			.fm-wan-box::after {
 				content: ''; position: absolute; left: 50%; height: 14px; top: 100%;
-				border-inline-start: 2px solid #94a3b8;
+				border-inline-start: 2px solid var(--fm-conn);
 			}
 			.fm-uplink-icon, .fm-wan-icon { flex: none; }
 			.fm-uplink-badge.link-good { background: #ecfdf5; border-color: #a7f3d0; color: #065f46; }
 			.fm-uplink-badge.link-fair { background: #fffbeb; border-color: #fde68a; color: #92400e; }
 			.fm-uplink-badge.link-poor { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
 			.fm-uplink-badge.link-wired { background: #f5f3ff; border-color: #ddd6fe; color: #5b21b6; }
+			:is(:root[data-darkmode="true"] .fm-view, :root[data-darkmode="true"] .fm-detail-modal, .fm-view.fm-dark, .fm-detail-modal.fm-dark) .fm-uplink-badge.link-good { background: rgba(16,185,129,.16); border-color: rgba(52,211,153,.4); color: #6ee7b7; }
+			:is(:root[data-darkmode="true"] .fm-view, :root[data-darkmode="true"] .fm-detail-modal, .fm-view.fm-dark, .fm-detail-modal.fm-dark) .fm-uplink-badge.link-fair { background: rgba(245,158,11,.16); border-color: rgba(251,191,36,.4); color: #fcd34d; }
+			:is(:root[data-darkmode="true"] .fm-view, :root[data-darkmode="true"] .fm-detail-modal, .fm-view.fm-dark, .fm-detail-modal.fm-dark) .fm-uplink-badge.link-poor { background: rgba(239,68,68,.18); border-color: rgba(248,113,113,.45); color: #fca5a5; }
+			:is(:root[data-darkmode="true"] .fm-view, :root[data-darkmode="true"] .fm-detail-modal, .fm-view.fm-dark, .fm-detail-modal.fm-dark) .fm-uplink-badge.link-wired { background: rgba(139,92,246,.18); border-color: rgba(167,139,250,.4); color: #c4b5fd; }
 			.fm-chip {
 				border: 1px solid var(--fm-line); border-radius: 10px; padding: 12px;
 				background: var(--fm-card); cursor: pointer; max-width: 100%;
+				transition: border-color .15s ease, box-shadow .15s ease;
 			}
 			.fm-chip.selected { background: #f0f9ff; color: #0c4a6e; border-color: #0284c7; box-shadow: 0 0 0 2px #0284c733; }
 			.fm-chip.selected :is(.fm-mini-footer, .fm-status.online, .fm-hop) { color: #475569; }
+			:is(:root[data-darkmode="true"] .fm-view, .fm-view.fm-dark) .fm-chip.selected {
+				background: rgba(14,165,233,.14); color: #e0f2fe; border-color: #38bdf8; box-shadow: 0 0 0 2px rgba(56,189,248,.25);
+			}
+			:is(:root[data-darkmode="true"] .fm-view, .fm-view.fm-dark) .fm-chip.selected :is(.fm-mini-footer, .fm-status.online, .fm-hop) { color: #bae6fd; }
 			.fm-mini-footer { font-size: 12px; margin-top: 8px; color: var(--fm-muted); }
 			.fm-tree-fork-col, .fm-tree-children-fork { position: relative; }
 			.fm-tree-fork-col::before, .fm-tree-fork-col::after, .fm-tree-children-fork::before {
-				content: ''; position: absolute; border-color: #94a3b8; border-style: solid; border-width: 0;
+				content: ''; position: absolute; border-color: var(--fm-conn); border-style: solid; border-width: 0;
 			}
 			.fm-diagram .fm-tree-fork-col.fm-disconnected::after { border-style: dashed; }
 			.fm-tree-fork-col { padding: 12px 0 0 18px; }
@@ -1118,6 +1392,7 @@ return view.extend({
 			@container fm-view (min-width: 900px) {
 				.fm-trio { container: fm-fork / inline-size; }
 				.fm-split { display: grid; grid-template-columns: minmax(340px, 35%) 1fr; gap: 14px; align-items: start; }
+				.fm-split .fm-map-jump { display: none; }
 			}
 			@container fm-fork (min-width: 560px) {
 				.fm-diagram .fm-tree-node-wrapper { display: flex; flex-direction: column; align-items: center; }
@@ -1137,29 +1412,33 @@ return view.extend({
 					left: 50%; top: 0; width: 0; height: 14px; border-width: 0 0 0 2px;
 				}
 				.fm-diagram .fm-tree-fork-col > .fm-uplink-badge {
-					z-index: 1; margin-bottom: 14px; max-width: 264px;
+					z-index: 1; margin-bottom: 14px; max-width: 280px;
 				}
 				.fm-diagram .fm-tree-fork-col > .fm-uplink-badge::after {
-					content: ''; position: absolute; top: 100%; left: 50%; height: 15px; border-left: 2px solid #94a3b8;
+					content: ''; position: absolute; top: 100%; left: 50%; height: 15px; border-left: 2px solid var(--fm-conn);
 				}
 				.fm-diagram .fm-disconnected { padding-top: 56px; }
 				.fm-diagram .fm-disconnected::after { height: 56px; }
 			}
+			@container fm-fork (min-width: 680px) {
+				.fm-pair .fm-diagram .fm-chip { width: 316px; }
+			}
 			.fm-cascade-container { margin-top: 8px; border-top: 1px solid var(--fm-line); }
 			.fm-cascade-header { color: var(--fm-muted); font-size: 12px; padding-top: 10px; }
 			.fm-uplink-connector-wrap { display: flex; flex-direction: column; align-items: center; }
-			.fm-connector-line { margin: auto; height: 12px; width: 2px; background: #94a3b8; }
+			.fm-connector-line { margin: auto; height: 12px; width: 2px; background: var(--fm-conn); }
 			@container fm-view (max-width: 600px) {
 				.fm-device-path { flex-direction: column; align-items: flex-start; gap: 14px; }
 				.fm-wan { padding-inline-start: 11px; }
 				.fm-wan::after { position: absolute; left: 19px; width: 2px; height: 14px; top: 100%; margin: 0; }
 				.fm-network { flex-basis: 100%; }
-				.fm-stat-box, .fm-stat-box:last-child { flex: 1 1 100px; padding: 10px; }
+				.fm-stat-box, .fm-stat-box:last-child { flex: 1 1 100px; padding: 10px; border-inline-start: 0; border-top: 1px solid var(--fm-line); }
 				.fm-stat-val, .fm-stat-val .fm-up, .fm-stat-val .fm-down { font-size: 13px; }
 				.fm-node-card, .fm-minimap-container { padding: 10px; }
 				.fm-toggles { width: 100%; }
 				.fm-view .fm-toggle { padding: 5px 7px; min-height: 34px; }
-				.fm-view input.fm-search-input { flex-basis: 100%; font-size: 16px; }
+				.fm-search-wrap { flex-basis: 100%; }
+				.fm-view input.fm-search-input { font-size: 16px; }
 				.fm-focused-hero { grid-template-columns: repeat(2, minmax(0,1fr)); padding: 10px; }
 				.fm-client-card { padding: 9px; }
 			}
@@ -1190,13 +1469,14 @@ return view.extend({
 	},
 
 	render: function(topoData) {
+		var self = this;
 		this.injectStyles();
 		this.data = validSnapshot(topoData) ? topoData : {};
 		this.lastSuccessfulRefresh = validSnapshot(topoData) ? Date.now() : null;
 		this.refreshFailed = !this.lastSuccessfulRefresh;
 		this.selectedNodeId = this.data.current_node_id || 'ac';
 
-		var container = E('div', { 'class': 'cbi-map fm-view' }, [
+		var container = E('div', { 'class': 'cbi-map fm-view' + (isDarkTheme() ? ' fm-dark' : '') }, [
 			E('div', { 'class': 'fm-page-header' }, [
 				E('h2', {}, _('Network Topology')),
 				this.renderRefreshStatus()
@@ -1205,6 +1485,14 @@ return view.extend({
 			this.renderToolbar(),
 			E('div', { 'id': 'fm-topology-canvas' }, [this.renderTree(this.data)])
 		]);
+		if (typeof window !== 'undefined' && typeof window.matchMedia === 'function' && !this._themeMedia) {
+			try {
+				this._themeMedia = window.matchMedia('(prefers-color-scheme: dark)');
+				if (this._themeMedia && this._themeMedia.addEventListener) {
+					this._themeMedia.addEventListener('change', function() { self.syncTheme(container); });
+				}
+			} catch (e) {}
+		}
 		this.updateControls(container, topologyState(this.data));
 		this.pollData();
 		return container;

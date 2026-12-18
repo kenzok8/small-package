@@ -93,6 +93,10 @@ const luciPath = process.env.LUCI_JS || path.resolve(__dirname, '../../../luci/m
 			await new Promise(resolve => setTimeout(resolve, 220));
 			check(renders === 1, 'search was not debounced');
 			check(document.querySelectorAll('.fm-client-card').length === 1, 'search filter incorrect');
+			const clearBtn = document.querySelector('.fm-search-clear');
+			check(clearBtn && !clearBtn.hidden, 'clear search button missing');
+			clearBtn.click();
+			check(input.value === '' && clearBtn.hidden && document.querySelectorAll('.fm-client-card').length === 2, 'clear search failed');
 			window.topology.searchQuery = '';
 			window.topology.filterBand = '6g';
 			window.topology.updateCanvas();

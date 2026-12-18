@@ -672,4 +672,14 @@ test("request deadline kills and reaps stalled children and closes responses", f
 	assert(ready.closed and stalled.closed)
 end)
 
+test("ocvpn interfaces are classified as VPN clients", function()
+	local state = fixture()
+	state.ubus["luci.natflow"] = {get_mac_users = {result = {
+		{mac = "02:00:0A:08:0A:02", access_type = "wired", ifname = "ocvpnudp", ip = {"10.8.10.2"}, rx_bytes = 4096, tx_bytes = 2048}
+	}}}
+	local topology = instantiate(state).methods.get_topology.call()
+	assert(#topology.clients == 1 and topology.summary.vpn == 1 and topology.summary.wired == 0)
+	assert(topology.clients[1].access_type == "vpn" and topology.clients[1].icon == "vpn" and topology.clients[1].ifname == "ocvpnudp")
+end)
+
 print(string.format("%d topology regression tests passed", passed))

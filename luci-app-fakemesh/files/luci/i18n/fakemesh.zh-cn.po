@@ -33,6 +33,9 @@ msgstr "密钥"
 msgid "No configured radio supports this backhaul band."
 msgstr "没有已配置的无线电支持此回程频段。"
 
+msgid "6 GHz and WPA3-SAE require a passphrase between 8 and 63 characters."
+msgstr "6G 频段和 WPA3-SAE 需要 8 到 63 个字符的密码。"
+
 msgid "Leave empty if encryption is not required."
 msgstr "不需要加密时请留空。"
 
@@ -125,6 +128,9 @@ msgstr "2G+5G"
 
 msgid "2G+5G+6G"
 msgstr "2G+5G+6G"
+
+msgid "2G+6G"
+msgstr "2G+6G"
 
 msgid "5G+6G"
 msgstr "5G+6G"
@@ -365,3 +371,6 @@ msgstr "本机终端"
 
 msgid "Retrying automatically…"
 msgstr "正在自动重试…"
+
+msgid "Clear search"
+msgstr "清除搜索"
