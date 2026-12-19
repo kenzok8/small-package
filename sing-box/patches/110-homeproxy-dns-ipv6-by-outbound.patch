@@ -237,7 +237,7 @@ so switching nodes does not leave a filtered answer in the DNS cache.
 +}
 --- a/dns/router.go
 +++ b/dns/router.go
-@@ -44,6 +44,7 @@ type Router struct {
+@@ -42,6 +42,7 @@ type Router struct {
  	outbound              adapter.OutboundManager
  	powerManager          *powerreport.Manager
  	client                adapter.DNSClient
@@ -245,9 +245,9 @@ so switching nodes does not leave a filtered answer in the DNS cache.
  	rawRules              []option.DNSRule
  	rules                 []adapter.DNSRule
  	defaultDomainStrategy C.DomainStrategy
-@@ -124,6 +125,9 @@ func NewRouter(ctx context.Context, logF
- 	}) {
- 		router.dnsECHPublicNames = common.Must1(freelru.New[string, string](1024, maphash.NewHasher[string]().Hash32, true))
+@@ -116,6 +117,9 @@ func NewRouter(ctx context.Context, logF
+ 	if options.ReverseMapping {
+ 		router.dnsReverseMapping = common.Must1(freelru.New[netip.Addr, string](1024, maphash.NewHasher[netip.Addr]().Hash32, true))
  	}
 +	if len(options.IPv6ByOutbound) > 0 {
 +		router.ipv6ByOutbound = newOutboundIPv6Filter(ctx, router.logger, router.outbound, options.IPv6ByOutbound)
@@ -255,7 +255,7 @@ so switching nodes does not leave a filtered answer in the DNS cache.
  	return router, nil
  }
  
-@@ -141,6 +145,9 @@ func (r *Router) Start(stage adapter.Sta
+@@ -133,6 +137,9 @@ func (r *Router) Start(stage adapter.Sta
  	monitor := taskmonitor.New(r.logger, C.StartTimeout)
  	switch stage {
  	case adapter.StartStateStart:
@@ -265,7 +265,7 @@ so switching nodes does not leave a filtered answer in the DNS cache.
  		scope.Add(func() error {
  			r.rulesAccess.Lock()
  			r.closing = true
-@@ -1291,6 +1298,7 @@ func (r *Router) Exchange(ctx context.Co
+@@ -1227,6 +1234,7 @@ func (r *Router) Exchange(ctx context.Co
  	if err != nil {
  		return nil, err
  	}
@@ -273,7 +273,7 @@ so switching nodes does not leave a filtered answer in the DNS cache.
  	if !options.DisableReverseMapping {
  		r.recordReverseMapping(message, response, transport)
  	}
-@@ -1329,6 +1337,7 @@ func (r *Router) finishExchangeAsync(mes
+@@ -1265,6 +1273,7 @@ func (r *Router) finishExchangeAsync(mes
  		callback(nil, err)
  		return
  	}
