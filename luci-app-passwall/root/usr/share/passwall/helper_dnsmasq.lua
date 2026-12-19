@@ -344,7 +344,7 @@ function add_rule(var)
 		done
 		]])
 		-- 关闭补充捕获时不遍历分流规则，开关变化时使旧配置失效。
-		new_rules = new_rules .. ":shunt:v2:" .. tostring(USE_SHUNT_RULES) .. ":" .. (USE_GEOVIEW or "0")
+		new_rules = new_rules .. ":shunt:v3:" .. tostring(USE_SHUNT_RULES) .. ":" .. (USE_GEOVIEW or "0")
 		if USE_SHUNT_RULES then
 			local node = api.uci_get_c(NODE)
 			local rules = {}
@@ -670,7 +670,8 @@ function add_rule(var)
 			local prefix = FLAG == "default" and "psw_" or "psw_" .. FLAG .. "_"
 			local sets = setflag_4 .. prefix .. "shunt," .. setflag_6 .. prefix .. "shunt6"
 			-- GFW 模式下中国列表仅用于排除分流域名，不生成中国列表的 DNS 和 IP 集合规则。
-			if USE_GFW_LIST == "1" and CHN_LIST == "0" then
+			local skip_cn = USE_GFW_LIST == "1" and CHN_LIST == "0"
+			if skip_cn then
 				local f = io.open("/usr/share/passwall/rules/chnlist")
 				if f then
 					for line in f:lines() do
@@ -698,7 +699,7 @@ function add_rule(var)
 					if not line:find("#") and not line:find("regexp:") and not line:find("ext:") and not line:find("rule-set:") and not line:find("rs:") then
 						if line:find("geosite:") then
 							local tag = line:match(":([^:]+)$")
-							if tag and not tags[tag] then
+							if tag and not tags[tag] and not (skip_cn and tag:match("^[cC][nN]%s*$")) then
 								tags[tag] = true
 								table.insert(geosite, tag)
 							end

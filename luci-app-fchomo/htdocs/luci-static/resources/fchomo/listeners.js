@@ -304,7 +304,7 @@ function renderListeners(s, uciconfig, isClient) {
 		let node = form.DynamicList.prototype.renderWidget.apply(this, arguments);
 
 		(node.querySelector('.control-group') || node).appendChild(E('button', {
-			class: 'cbi-button cbi-button-positive',
+			class: 'cbi-button cbi-button-add',
 			title: _('Generate'),
 			click: ui.createHandlerFn(this, hm.handleGenKey, section_id, this.hm_options || this.option)
 		}, [ _('Generate') ]));

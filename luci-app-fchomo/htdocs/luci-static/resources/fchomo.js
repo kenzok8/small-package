@@ -752,7 +752,7 @@ const CBICopyValue = form.Value.extend({
 
 	renderCopyButton(getValue) {
 		return E('button', {
-			class: 'cbi-button cbi-button-add',
+			class: 'cbi-button cbi-button-positive',
 			click: ui.createHandlerFn(this, async () => {
 				try {
 					await navigator.clipboard.writeText(String(getValue() ?? ''));
@@ -1406,12 +1406,12 @@ function renderStatus(elemId, isRunning, instance, noGlobal) {
 
 	return E([
 		E('button', {
-			class: 'cbi-button cbi-button-apply' + (noGlobal ? ' hidden' : ''),
+			class: 'cbi-button cbi-button-reload' + (noGlobal ? ' hidden' : ''),
 			click: ui.createHandlerFn(this, handleReload, instance)
 		}, [ _('Reload') ]),
 		updateStatus(E('span', { id: elemId, style: 'border: unset; font-style: italic; font-weight: bold' }), isRunning ? true : false),
 		E('a', {
-			class: 'cbi-button cbi-button-apply %s'.format(visible ? '' : 'hidden'),
+			class: 'cbi-button cbi-button-action %s'.format(visible ? '' : 'hidden'),
 			href: visible ? getDashURL(isRunning) : '',
 			target: '_blank',
 			rel: 'noreferrer noopener'
@@ -1534,7 +1534,7 @@ function renderResDownload(section_id) {
 
 	let node = E([
 		E('button', {
-			class: 'cbi-button cbi-button-add',
+			class: 'cbi-button cbi-button-positive',
 			disabled: (type !== 'http') || null,
 			click: ui.createHandlerFn(this, (section_type, section_id, type, url, header) => {
 				if (type === 'http') {
@@ -1563,7 +1563,7 @@ function renderResLink(section_id) {
 			title: this.readonly ? this.readonly : null
 		}, [
 			E('button', {
-				class: 'cbi-button cbi-button-apply',
+				class: 'cbi-button cbi-button-action',
 				disabled: (this.readonly !== false || type === 'inline') || null,
 				click: ui.createHandlerFn(this, (section_type, section_id) => {
 					let path = encodeURIComponent(`${HM_DIR.replace(/^\//, '')}/${section_type}`);

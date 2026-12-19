@@ -152,6 +152,13 @@ sync_local_direct() {
 	mv -f "$temp" "$target" || { rm -f "$temp"; return 1; }
 }
 
+# Panels such as HonkLoom run without Doona; the core only needs the files when ui points at them.
+doona_ui_configured() {
+	set -- /etc/honk/config.dae
+	[ "$settings_owner" != system ] || set -- "$@" /etc/honk/system.dae
+	sed 's/#.*//' "$@" 2>/dev/null | grep -Eq "(^|[[:space:]{])ui:[[:space:]]*['\"]?/usr/share/doona"
+}
+
 check_config() {
 	runtime_nfqueue_enable=
 	runtime_native_api_enabled=
@@ -176,7 +183,10 @@ check_config() {
 	runtime_native_api_listen=$(printf '%s\n' "$core_validation_result" | jsonfilter -e '@.runtime.native_api_listen' 2>/dev/null)
 	runtime_clash_api_listen=$(printf '%s\n' "$core_validation_result" | jsonfilter -e '@.runtime.clash_api_listen' 2>/dev/null)
 	config_error=
-	[ -r /usr/share/doona/index.html ] || { fail "缺少 Doona 静态文件（/usr/share/doona/index.html），请重新安装 luci-app-honk"; return 1; }
+	if doona_ui_configured && [ ! -r /usr/share/doona/index.html ]; then
+		fail "缺少 Doona 静态文件（/usr/share/doona/index.html），请重新安装 luci-app-honk"
+		return 1
+	fi
 	[ "$settings_owner" = system ] || return 0
 	[ -f /etc/honk/system.dae ] && [ ! -L /etc/honk/system.dae ] || { fail "/etc/honk/system.dae 不是普通文件（可能被替换成软链）"; return 1; }
 	system_config_readonly || { fail "/etc/honk/system.dae 权限不对，应为 0600"; return 1; }

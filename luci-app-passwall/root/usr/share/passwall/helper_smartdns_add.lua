@@ -634,6 +634,11 @@ if IS_SHUNT_NODE and USE_SHUNT_RULES then
 
 	-- 缓存只依赖生效的域名和上层列表，切换分流出口无需重新解析。
 	local domains = table.concat(rules, "\n")
+	if USE_GFW_LIST == "1" and CHN_LIST == "0" then
+		domains = domains:gsub("[^\r\n]+", function(line)
+			if line:match("^%s*geosite:[cC][nN]%s*$") then return "" end
+		end)
+	end
 	local inputs = {"shunt_host", USE_GEOVIEW or "0", domains}
 	local lists = {}
 	local function exclude_list(path)

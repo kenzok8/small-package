@@ -81,7 +81,7 @@ function renderResVersion(node, type, repo) {
 	return L.resolveDefault(callResVersion(type, repo), {}).then((res) => {
 		let resEl = E([
 			E('button', {
-				'class': 'cbi-button cbi-button-apply',
+				'class': 'cbi-button cbi-button-action',
 				'click': ui.createHandlerFn(this, handleResUpdate, type, repo)
 			}, [ _('Check update') ]),
 			updateResVersion(E('span', { style: 'border: unset; font-weight: bold; align-items: center' }), res.version)
@@ -207,7 +207,7 @@ return view.extend({
 
 			return E([
 				E('button', {
-					'class': 'cbi-button cbi-button-apply',
+					'class': 'cbi-button cbi-button-action',
 					'click': ui.createHandlerFn(this, async () => {
 						const weight = document.getElementById(ElId);
 						weight.replaceChildren();
@@ -259,7 +259,7 @@ return view.extend({
 							}, res[1]))
 					]),
 					E('button', {
-						'class': 'cbi-button cbi-button-apply',
+						'class': 'cbi-button cbi-button-action',
 						'click': ui.createHandlerFn(this, () => {
 							const stun = this.formvalue(this.section.section);
 							const l4proto = document.getElementById('_status_nattest_l4proto').value;
