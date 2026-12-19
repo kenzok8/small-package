@@ -169,6 +169,9 @@ msgstr "在此处添加行星文件的 base64 文本。"
 msgid "Address"
 msgstr "地址"
 
+msgid "Advertise tags"
+msgstr "服务标签"
+
 msgid "After disabling, communication will only be possible via relay."
 msgstr "禁用后，只能通过中继进行通信。"
 
@@ -1139,7 +1142,9 @@ msgstr "单位为字节。留空则使用 <code>%s</code>。"
 msgid ""
 "In bytes. Larger windows may improve high-bandwidth/high-latency downloads "
 "but increase memory use and loaded latency."
-msgstr "单位为字节。较大的窗口或许能改善高带宽/高延迟环境下的下载表现，但会增加内存占用及加载延迟。"
+msgstr ""
+"单位为字节。较大的窗口或许能改善高带宽/高延迟环境下的下载表现，但会增加内存占"
+"用及加载延迟。"
 
 msgid "In millisecond."
 msgstr "单位为毫秒。"

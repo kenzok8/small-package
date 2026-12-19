@@ -673,6 +673,7 @@ uci.foreach(uciconf, ucinode, (cfg) => {
 
 		/* Tailscale */
 		"auth-key": cfg.tailscale_auth_key,
+		"advertise-tags": cfg.tailscale_advertise_tags, // Array
 		"control-url": cfg.tailscale_control_url,
 		ephemeral: strToBool(cfg.tailscale_ephemeral),
 		"accept-routes": strToBool(cfg.tailscale_accept_routes),

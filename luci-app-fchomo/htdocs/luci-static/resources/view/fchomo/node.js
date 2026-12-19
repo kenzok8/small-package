@@ -985,6 +985,11 @@ return view.extend({
 		so.depends('type', 'tailscale');
 		so.modalonly = true;
 
+		so = ss.taboption('field_general', form.DynamicList, 'tailscale_advertise_tags', _('Advertise tags'));
+		so.placeholder = 'tag:mihomo';
+		so.depends('type', 'tailscale');
+		so.modalonly = true;
+
 		so = ss.taboption('field_general', form.Flag, 'tailscale_ephemeral', _('As ephemeral node'));
 		so.default = so.disabled;
 		so.depends('type', 'tailscale');

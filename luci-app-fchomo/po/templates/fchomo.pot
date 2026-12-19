@@ -257,6 +257,10 @@ msgstr ""
 msgid "Address"
 msgstr ""
 
+#: htdocs/luci-static/resources/view/fchomo/node.js:988
+msgid "Advertise tags"
+msgstr ""
+
 #: htdocs/luci-static/resources/view/fchomo/node.js:1176
 msgid "After disabling, communication will only be possible via relay."
 msgstr ""
