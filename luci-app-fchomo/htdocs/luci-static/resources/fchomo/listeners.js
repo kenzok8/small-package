@@ -198,11 +198,6 @@ function renderListeners(s, uciconfig, isClient) {
 	o.depends('type', 'mieru');
 	o.modalonly = true;
 
-	o = s.taboption('field_general', form.Flag, 'mieru_user_hint_is_mandatory', _('User-hint is mandatory'),);
-	o.default = o.disabled;
-	o.depends('type', 'mieru');
-	o.modalonly = true;
-
 	o = s.taboption('field_general', form.Value, 'mieru_tcp_idle_timeout', _('TCP idle timeout'),
 		_('In seconds.') + ' ' + _('Minimum value is $s.').format('60'));
 	o.placeholder = '1800';
