@@ -24,6 +24,11 @@
 
 ```bash
  sed -i '$a src-git smpackage https://github.com/kenzok8/small-package' feeds.conf.default
+ ./scripts/feeds update -a
+ # golang 需要 1.27，替换官方 golang
+ rm -rf feeds/packages/lang/golang
+ git clone https://github.com/kenzok8/golang -b 1.27 feeds/packages/lang/golang
+ ./scripts/feeds install -a
 ```
 对于强迫症的同学（有报错信息、或Lean源码编译出错的情况），请尝试删除冲突的插件
 
