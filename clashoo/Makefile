@@ -78,10 +78,6 @@ define Package/clashoo/install
 	ln -sf /var/run/clash/fw4_tun_forward.nft $(1)/usr/share/nftables.d/chain-pre/forward/99-clashoo-tun.nft
 	$(INSTALL_DATA) $(CURDIR)/files/etc/config/clashoo $(1)/usr/share/clashoo/clashoo.default
 	$(CP) $(CURDIR)/files/usr/share/clashoo/* $(1)/usr/share/clashoo/
-	$(INSTALL_BIN) $(CURDIR)/files/usr/share/clashoo/migrate_lan_acl.sh $(1)/usr/share/clashoo/migrate_lan_acl.sh
-	$(INSTALL_BIN) $(CURDIR)/files/usr/share/clashoo/migrate_fake_ip_filter.sh $(1)/usr/share/clashoo/migrate_fake_ip_filter.sh
-	$(INSTALL_BIN) $(CURDIR)/files/usr/share/clashoo/detect_core_arch.sh $(1)/usr/share/clashoo/detect_core_arch.sh
-	$(INSTALL_BIN) $(CURDIR)/files/usr/share/clashoo/diagnose_bypass.sh $(1)/usr/share/clashoo/diagnose_bypass.sh
 
 	$(RM) $(1)/usr/share/clashoo/update.log
 	$(RM) $(1)/usr/share/clashoo/geoip.log
@@ -138,9 +134,8 @@ if [ -z "$${IPKG_INSTROOT}" ]; then
 	if [ -f /usr/share/clashoo/bin/mihomo-stable ] && [ -f /usr/bin/mihomo-stable ] && [ ! -L /usr/bin/mihomo-stable ] && cmp -s /usr/bin/mihomo-stable /usr/share/clashoo/bin/mihomo-stable; then
 		rm -f /usr/bin/mihomo-stable
 	fi
-	/usr/share/clashoo/migrate_lan_acl.sh >/dev/null 2>&1 || true
-	/usr/share/clashoo/migrate_fake_ip_filter.sh >/dev/null 2>&1 || true
-	/usr/share/clashoo/detect_core_arch.sh >/dev/null 2>&1 || true
+	sh /usr/share/clashoo/setup/migrate_config.sh >/dev/null 2>&1 || true
+	sh /usr/share/clashoo/setup/detect_core_arch.sh >/dev/null 2>&1 || true
 	if [ "$$(uci -q get clashoo.config.enable 2>/dev/null)" = "1" ]; then
 		/etc/init.d/clashoo enable 2>/dev/null || true
 	else

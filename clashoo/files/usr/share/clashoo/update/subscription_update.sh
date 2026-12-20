@@ -12,6 +12,22 @@ UPDATE_LOG="${CLASHOO_UPDATE_LOG:-/tmp/clash_update.txt}"
 SERVICE_CMD="${CLASHOO_SERVICE_CMD:-/etc/init.d/clashoo}"
 TMP_DIR="${CLASHOO_TMP_DIR:-/tmp}"
 
+cron_due() {
+	local interval last
+	[ "$(uci -q get clashoo.config.auto_subscription_update 2>/dev/null)" = "1" ] || return 1
+	"$SERVICE_CMD" status >/dev/null 2>&1 || return 1
+	interval="$(uci -q get clashoo.config.subscription_update_interval 2>/dev/null)"
+	echo "$interval" | grep -Eq '^[0-9]+$' && [ "$interval" -gt 0 ] || interval=72
+	last="$(sed -n 's/^last_run=//p' "$STATUS_FILE" 2>/dev/null | head -1)"
+	echo "$last" | grep -Eq '^[0-9]+$' || last=0
+	[ $(($(date +%s) - last)) -ge $((interval * 3600)) ]
+}
+
+if [ "$1" = "--cron" ]; then
+	cron_due || exit 0
+	set -- --all
+fi
+
 . /usr/share/clashoo/update/sub_download.sh
 
 updated=0

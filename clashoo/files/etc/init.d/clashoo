@@ -915,7 +915,7 @@ add_cron(){
 
 	sub_auto=$(uci get clashoo.config.auto_subscription_update 2>/dev/null)
 	if [ "${sub_auto:-0}" -eq 1 ]; then
-		[ -z "$(grep -w "/usr/share/clashoo/update/subscription_update_cron.sh" "$CRON_FILE" 2>/dev/null)" ] && echo "7 * * * * sh /usr/share/clashoo/update/subscription_update_cron.sh >/dev/null 2>&1" >> "$CRON_FILE"
+		[ -z "$(grep -w "/usr/share/clashoo/update/subscription_update.sh" "$CRON_FILE" 2>/dev/null)" ] && echo "7 * * * * sh /usr/share/clashoo/update/subscription_update.sh --cron >/dev/null 2>&1" >> "$CRON_FILE"
 	fi
 	
 	lgbm_auto=$(uci get clashoo.config.smart_lgbm_auto_update 2>/dev/null)
@@ -944,7 +944,7 @@ del_cron(){
 	sed -i '/clashoo.txt/d' "$CRON_FILE"
 	sed -i '/update\/lgbm_update.sh/d' "$CRON_FILE"
 	sed -i '/\/usr\/share\/clash\/lgbm_update.sh/d' "$CRON_FILE"
-	sed -i '/update\/subscription_update_cron.sh/d' "$CRON_FILE"
+	sed -i '/update\/subscription_update_cron.sh/d; /update\/subscription_update.sh/d' "$CRON_FILE"
 	/etc/init.d/cron restart
 #=========================================================================================================================== 	
 }
@@ -1620,8 +1620,7 @@ _start_service_impl(){
 
 	cleanup_legacy_startup_backups
 	migrate_legacy_clash_dir
-	/usr/share/clashoo/migrate_lan_acl.sh >/dev/null 2>&1 || true
-	/usr/share/clashoo/migrate_fake_ip_filter.sh >/dev/null 2>&1 || true
+	sh /usr/share/clashoo/setup/migrate_config.sh >/dev/null 2>&1 || true
 	runtime_state_reset
 
 	if [ "${enable:-0}" -eq 1 ]; then
