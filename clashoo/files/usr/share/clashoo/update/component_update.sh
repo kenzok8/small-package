@@ -9,7 +9,7 @@ FEED_BASE_URL="https://down.dllkids.xyz/openwrt-feed/clashoo"
 GITHUB_API_URL="https://api.github.com/repos/kenzok8/openwrt-clashoo/releases/latest"
 ENV_GITHUB_PROXY_PREFIX="${GITHUB_PROXY_PREFIX:-}"
 UCI_GITHUB_PROXY_PREFIX="$(uci -q get clashoo.config.core_mirror_prefix 2>/dev/null)"
-GITHUB_PROXY_PREFIX="${UCI_GITHUB_PROXY_PREFIX:-${ENV_GITHUB_PROXY_PREFIX:-https://ghfast.top/}}"
+GITHUB_PROXY_PREFIX="${UCI_GITHUB_PROXY_PREFIX:-${ENV_GITHUB_PROXY_PREFIX:-https://gh-proxy.com/}}"
 case "$GITHUB_PROXY_PREFIX" in
   */) ;;
   *) GITHUB_PROXY_PREFIX="${GITHUB_PROXY_PREFIX}/" ;;
@@ -66,8 +66,8 @@ fetch_text() {
 }
 
 download_file() {
-  url="$1"
-  out="$2"
+  # local: callers still need their own url after a failed try
+  local url="$1" out="$2" proxy
   proxy="$(detect_proxy)"
   if command -v curl >/dev/null 2>&1; then
     curl -fL --connect-timeout "$CONNECT_TIMEOUT" --speed-time "$LOW_SPEED_TIME" --speed-limit "$LOW_SPEED_LIMIT" ${proxy:+--proxy "$proxy"} "$url" -o "$out"
@@ -80,16 +80,13 @@ download_file() {
   wget -qO "$out" --timeout="$REQUEST_TIMEOUT" "$url"
 }
 
-download_url() {
+# Mirrors can die at any time, so fall back to GitHub directly
+download_github() {
   url="$1"
-  case "$url" in
-    https://github.com/*)
-      printf '%s%s\n' "$GITHUB_PROXY_PREFIX" "$url"
-      ;;
-    *)
-      printf '%s\n' "$url"
-      ;;
-  esac
+  out="$2"
+  download_file "${GITHUB_PROXY_PREFIX}${url}" "$out" && return 0
+  log "加速站下载失败，改为直连 GitHub"
+  download_file "$url" "$out"
 }
 
 root_free_kb() {
@@ -182,7 +179,10 @@ download_package_file() {
   url="$1"
   out="$2"
   name="$3"
-  download_file "$(download_url "$url")" "$out" || finish 1 "下载 ${name} 失败"
+  case "$url" in
+    https://github.com/*) download_github "$url" "$out" ;;
+    *) download_file "$url" "$out" ;;
+  esac || finish 1 "下载 ${name} 失败"
   verify_downloaded_package "$out" || finish 1 "${name} 文件校验失败"
 }
 
@@ -274,7 +274,7 @@ load_manifest_urls() {
 load_github_urls() {
   arch="$1"
   ext="$2"
-  payload="$(fetch_text "$GITHUB_API_URL" || true)"
+  payload="$(fetch_text "$GITHUB_API_URL" || fetch_text "${GITHUB_PROXY_PREFIX}${GITHUB_API_URL}" || true)"
   [ -n "$payload" ] || return 1
 
   urls="$(printf '%s\n' "$payload" | sed -n 's/.*"browser_download_url":[[:space:]]*"\([^"]*\)".*/\1/p')"

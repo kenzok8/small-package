@@ -69,7 +69,7 @@ fetch_with_fallback() {
 	case "$url" in
 		https://github.com/*)
 			echo "$(date '+%F %T') direct fetch failed, trying mirror fallback"
-			curl -fsSL --connect-timeout 15 --max-time "$max_time" -o "$out" "https://ghfast.top/${url}"
+			curl -fsSL --connect-timeout 15 --max-time "$max_time" -o "$out" "https://gh-proxy.com/${url}"
 			return $?
 			;;
 	esac
@@ -86,7 +86,7 @@ fetch_expected_sha() {
 	if [ -z "$raw" ]; then
 		case "$sum_url" in
 			https://github.com/*)
-				raw="$(curl -fsSL --connect-timeout 8 --max-time 20 "https://ghfast.top/${sum_url}" 2>/dev/null || true)"
+				raw="$(curl -fsSL --connect-timeout 8 --max-time 20 "https://gh-proxy.com/${sum_url}" 2>/dev/null || true)"
 				;;
 		esac
 	fi

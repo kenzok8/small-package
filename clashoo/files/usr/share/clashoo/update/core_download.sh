@@ -144,12 +144,10 @@ normalize_prefix() {
 }
 
 mirror_prefixes() {
-	# 默认源按 2026-04 实测排序：mirror.ghproxy.com 已挂、hub.gitmirror.com/git.886.be 全死、
-	# gh.idayer.com/ghproxy.net 限速截断；只保留 gh-proxy.com + ghfast.top 两条快通道。
-	# 末尾会自动追加裸 GitHub（download_with_mirrors 末尾会 push 一个空 prefix）。
+	# download_with_mirrors appends direct GitHub
 	custom="$(normalize_prefix "$MIRROR_PREFIX")"
 	prefixes=""
-	for prefix in "$custom" "https://gh-proxy.com/" "https://ghfast.top/"; do
+	for prefix in "$custom" "https://gh-proxy.com/"; do
 		[ -n "$prefix" ] || continue
 		case " $prefixes " in
 			*" $prefix "*) ;;
@@ -1214,7 +1212,7 @@ fi
 
 write_log "开始下载内核"
 if ! download_with_mirrors "$URL" /tmp/clash.gz; then
-	write_log "内核下载失败：所有镜像源均不可达（已尝试 gh-proxy.com / ghfast.top / 裸 GitHub）"
+	write_log "内核下载失败：所有镜像源均不可达（已尝试加速站和直连 GitHub）"
 	write_log "可设置自定义镜像前缀：uci set clashoo.config.core_mirror_prefix='https://your.mirror/' && uci commit clashoo"
 	exit 1
 fi
