@@ -14,10 +14,14 @@ msgid "AirConnect"
 msgstr "隔空播放"
 
 #: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:68
+msgid "AirPlay Name"
+msgstr "AirPlay 名称"
+
+#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:73
 msgid "Bind interface"
 msgstr "绑定接口"
 
-#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:88
+#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:93
 msgid "Chromecast"
 msgstr ""
 
@@ -25,11 +29,11 @@ msgstr ""
 msgid "Collecting data..."
 msgstr "获取数据中..."
 
-#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:88
+#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:93
 msgid "Enable Chromecast Device Support"
 msgstr "启用 Chromecast 设备支持"
 
-#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:76
+#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:81
 msgid "Enable UPnP/Sonos Device Support"
 msgstr "启用 UPnP/Sonos 设备支持"
 
@@ -41,7 +45,7 @@ msgstr "启用"
 msgid "Grant UCI access for luci-app-airconnect"
 msgstr "授予 luci-app-airconnect UCI 访问权限"
 
-#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:80
+#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:85
 msgid "How Sonos should treat the stream (affects buffering/behavior)"
 msgstr "指定 Sonos 对流的处理方式（会影响缓冲和播放行为）"
 
@@ -57,22 +61,22 @@ msgstr "运行中"
 msgid "Send audio to UPnP/Sonos/Chromecast players using AirPlay."
 msgstr "通过 AirPlay 将音频流传输到 UPnP/Sonos 和 Chromecast 设备。"
 
-#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:80
+#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:85
 msgid "Sonos stream mode"
 msgstr "Sonos 流模式"
 
-#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:76
+#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:81
 msgid "UPnP/Sonos"
 msgstr ""
 
-#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:81
+#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:86
 msgid "broadcast"
 msgstr "广播"
 
-#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:83
+#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:88
 msgid "radio"
 msgstr "电台"
 
-#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:82
+#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:87
 msgid "track"
 msgstr "曲目"

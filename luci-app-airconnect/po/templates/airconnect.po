@@ -7,10 +7,14 @@ msgid "AirConnect"
 msgstr ""
 
 #: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:68
+msgid "AirPlay Name"
+msgstr ""
+
+#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:73
 msgid "Bind interface"
 msgstr ""
 
-#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:88
+#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:93
 msgid "Chromecast"
 msgstr ""
 
@@ -18,11 +22,11 @@ msgstr ""
 msgid "Collecting data..."
 msgstr ""
 
-#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:88
+#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:93
 msgid "Enable Chromecast Device Support"
 msgstr ""
 
-#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:76
+#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:81
 msgid "Enable UPnP/Sonos Device Support"
 msgstr ""
 
@@ -34,7 +38,7 @@ msgstr ""
 msgid "Grant UCI access for luci-app-airconnect"
 msgstr ""
 
-#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:80
+#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:85
 msgid "How Sonos should treat the stream (affects buffering/behavior)"
 msgstr ""
 
@@ -50,22 +54,22 @@ msgstr ""
 msgid "Send audio to UPnP/Sonos/Chromecast players using AirPlay."
 msgstr ""
 
-#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:80
+#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:85
 msgid "Sonos stream mode"
 msgstr ""
 
-#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:76
+#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:81
 msgid "UPnP/Sonos"
 msgstr ""
 
-#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:81
+#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:86
 msgid "broadcast"
 msgstr ""
 
-#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:83
+#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:88
 msgid "radio"
 msgstr ""
 
-#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:82
+#: luci-app-airconnect/htdocs/luci-static/resources/view/airconnect.js:87
 msgid "track"
 msgstr ""

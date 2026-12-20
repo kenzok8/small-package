@@ -11,6 +11,7 @@ get_config() {
 	config_get aircast $1 aircast "1"
 	config_get airupnp $1 airupnp "1"
 	config_get stream_type $1 stream_type "broadcast"
+	config_get name_format $1 name_format "%s+"
 }
 
 start_service() {
@@ -26,6 +27,7 @@ start_service() {
 		procd_append_param command -Z
 		procd_append_param command -b $interface
 		procd_append_param command -S $stream_type
+		procd_append_param command -N "$name_format"
 		procd_set_param stdout 0
 		procd_set_param stderr 0
 		procd_set_param respawn
@@ -39,6 +41,7 @@ start_service() {
 		procd_append_param command -l 1000:2000
 		procd_append_param command -Z
 		procd_append_param command -b $interface
+		procd_append_param command -N "$name_format"
 		procd_set_param stdout 0
 		procd_set_param stderr 0
 		procd_set_param respawn

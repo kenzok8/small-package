@@ -65,6 +65,11 @@ return view.extend({
 		o.default = o.disabled;
 		o.rmempty = false;
 
+		o = s.option(form.Value, 'name_format', _('AirPlay Name'));
+		o.placeholder = '%s+';
+		o.default = '%s+';
+		o.rmempty = false;
+
 		o = s.option(widgets.DeviceSelect, 'interface', _('Bind interface'));
 		o.filter = function (section_id, value) {
 			const dev = this.devices.find(d => d.getName() === value);

@@ -7,12 +7,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=airconnect
-PKG_VERSION:=1.12.5
+PKG_VERSION:=1.12.8
 PKG_RELEASE:=1
 
 PKG_SOURCE:=AirConnect-$(PKG_VERSION)-src.tar.xz
 PKG_SOURCE_URL:=https://github.com/sbwml/airconnect-src/releases/download/$(PKG_VERSION)/
-PKG_HASH:=b9e3c1f0efe31411ee9cb6f966f57d7e05b8ac000621da2538165ef64eb40f66
+PKG_HASH:=df5acc6844da0da459748e160825a244ad2fbe4378b4af230e10adad1d581fe3
 
 PKG_BUILD_DIR:=$(BUILD_DIR)/AirConnect-$(PKG_VERSION)
 
