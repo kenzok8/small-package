@@ -1,23 +1,14 @@
 #!/bin/sh
 
-REAL_LOG="/usr/share/clashoo/clashoo_real.txt"
 UPDATE_LOG="/tmp/clash_update.txt"
 LIST_FILE="/usr/share/clashbackup/confit_list.conf"
 SUB_DIR="/usr/share/clashoo/config/sub"
 TMP_PREFIX="/tmp/clash_sub_$$"
-DEFAULT_SUB_UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36'
+
+. /usr/share/clashoo/update/sub_download.sh
 
 subtype="$(uci -q get clashoo.config.subcri 2>/dev/null)"
 config_name_raw="$(uci -q get clashoo.config.config_name 2>/dev/null)"
-lang="$(uci -q get luci.main.lang 2>/dev/null)"
-
-log_text() {
-	if [ "$lang" = "en" ]; then
-		echo "$1" >"$REAL_LOG"
-	else
-		echo "$2" >"$REAL_LOG"
-	fi
-}
 
 log_update() {
 	printf '  %s - %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >>"$UPDATE_LOG"
@@ -127,122 +118,30 @@ ensure_system_dns() {
 	sleep 2
 }
 
-extract_host() {
-	printf '%s' "$1" | sed -e 's#^[a-zA-Z0-9+.-]*://##' -e 's#/.*$##' -e 's#:.*$##' -e 's#.*@##'
-}
-
-resolve_via() {
-	local host dns
-	host="$1"
-	dns="$2"
-	nslookup "$host" "$dns" 2>/dev/null | awk '
-		/^Address/ {
-			ip = $NF
-			if (ip ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ &&
-				ip !~ /^127\./ &&
-				ip !~ /^0\./ &&
-				ip !~ /^198\.18\./ &&
-				ip != "8.8.8.8" && ip != "8.8.4.4" &&
-				ip != "1.1.1.1" && ip != "1.0.0.1" &&
-				ip != "223.5.5.5" && ip != "223.6.6.6" &&
-				ip != "119.29.29.29" && ip != "114.114.114.114") {
-				print ip
-				exit
-			}
-		}'
-}
-
-curl_subscription() {
-	local url tmp hdr err ua host ip http_code rc
-	url="$1"
-	tmp="$2"
-	hdr="$3"
-	err="$4"
-	ua="$5"
-	host="$6"
-	ip="$7"
-
-	rm -f "$tmp" "$hdr" "$err" >/dev/null 2>&1
-
-	set --
-	if [ -n "$host" ] && [ -n "$ip" ]; then
-		set -- --resolve "$host:443:$ip" --resolve "$host:80:$ip"
-	fi
-	http_code="$(curl -sSL --connect-timeout 15 --max-time 60 \
-		--speed-time 30 --speed-limit 1 --retry 2 \
-		-H "User-Agent: ${ua}" -D "$hdr" -o "$tmp" \
-		"$@" \
-		-w '%{http_code}' "$url" 2>"$err")"
-	rc=$?
-	printf '%s\n' "$http_code"
-	return "$rc"
-}
-
 download_subscription() {
-	local url target tmp hdr err rc http_code info_line ua err_msg
-	local host ip dns
+	local url target tmp hdr ua
 	url="$1"
 	target="$2"
 	tmp="${TMP_PREFIX}.yaml"
 	hdr="${TMP_PREFIX}.hdr"
-	err="${TMP_PREFIX}.err"
 
 	ua="$(uci -q get clashoo.config.sub_ua 2>/dev/null)"
 	[ -n "$ua" ] || ua="$DEFAULT_SUB_UA"
 
-	if command -v curl >/dev/null 2>&1; then
-		http_code="$(curl_subscription "$url" "$tmp" "$hdr" "$err" "$ua" "" "")"
-		rc=$?
-
-		if [ "$rc" -ne 0 ] || [ "$http_code" = "000" ]; then
-			host="$(extract_host "$url")"
-			case "$host" in
-				''|[-.]*|*[!A-Za-z0-9.-]*) host='' ;;
-			esac
-			if [ -n "$host" ]; then
-				for dns in 223.5.5.5 119.29.29.29 1.1.1.1 8.8.8.8; do
-					ip="$(resolve_via "$host" "$dns")"
-					[ -n "$ip" ] || continue
-					log_update "DNS 回退：${host} -> ${ip} (@${dns})"
-					http_code="$(curl_subscription "$url" "$tmp" "$hdr" "$err" "$ua" "$host" "$ip")"
-					rc=$?
-					[ "$rc" -eq 0 ] && [ "$http_code" = "200" ] && break
-				done
-			fi
-		fi
-	else
-		wget -q --timeout=20 \
-			--user-agent="$ua" "$url" -O "$tmp" 2>"$err"
-		rc=$?
-		http_code=""
-	fi
-
-	if [ "$rc" -ne 0 ]; then
-		err_msg="$(grep -a 'curl:' "$err" 2>/dev/null | tail -1)"
-		[ -z "$err_msg" ] && err_msg="$(tail -1 "$err" 2>/dev/null)"
-		log_update "下载失败：$(basename "$target") rc=${rc} ${err_msg}"
-		rm -f "$tmp" "$hdr" "$err" >/dev/null 2>&1
-		return 1
-	fi
-
-	if [ -n "$http_code" ] && [ "$http_code" != "200" ]; then
-		log_update "下载失败：$(basename "$target") HTTP ${http_code}"
-		rm -f "$tmp" "$hdr" "$err" >/dev/null 2>&1
+	if ! download_to "$url" "$tmp" "$hdr" "$ua"; then
+		log_update "下载失败：$(basename "$target") ${DOWNLOAD_ERROR}"
+		rm -f "$tmp" "$hdr" >/dev/null 2>&1
 		return 1
 	fi
 
 	if ! grep -Eq '^(proxies|proxy-providers):' "$tmp" 2>/dev/null; then
 		log_update "校验失败：$(basename "$target") 内容不含 proxies/proxy-providers"
-		rm -f "$tmp" "$hdr" "$err" >/dev/null 2>&1
+		rm -f "$tmp" "$hdr" >/dev/null 2>&1
 		return 1
 	fi
 
-	info_line="$(grep -i 'subscription-userinfo:' "$hdr" 2>/dev/null | head -1 | \
-		sed 's/^[Ss]ubscription-[Uu]serinfo:[[:space:]]*//' | tr -d '\r')"
-	[ -n "$info_line" ] && printf '%s\n' "$info_line" > "${target}.info" || \
-		rm -f "${target}.info" >/dev/null 2>&1
-
-	rm -f "$hdr" "$err" >/dev/null 2>&1
+	update_info "$hdr" "$target"
+	rm -f "$hdr" >/dev/null 2>&1
 	mv "$tmp" "$target" >/dev/null 2>&1 || {
 		rm -f "$tmp" >/dev/null 2>&1
 		return 1
@@ -267,7 +166,7 @@ upsert_meta() {
 
 cleanup_tmp() {
 	rm -f "${TMP_PREFIX}.yaml" "${TMP_PREFIX}.urls" "${TMP_PREFIX}.list" \
-		"${TMP_PREFIX}.hdr" "${TMP_PREFIX}.err" >/dev/null 2>&1
+		"${TMP_PREFIX}.hdr" >/dev/null 2>&1
 }
 
 trap cleanup_tmp EXIT INT TERM
@@ -283,15 +182,11 @@ get_subscription_urls | sed '/^[[:space:]]*$/d' | awk '!seen[$0]++' >"$URLS_FILE
 url_count="$(wc -l <"$URLS_FILE" 2>/dev/null | tr -d ' ')"
 if [ -z "$url_count" ] || [ "$url_count" -eq 0 ]; then
 	log_update "未找到订阅链接"
-	log_text "No subscription URL found" "未找到订阅链接"
-	sleep 2
-	log_text "Clash for OpenWRT" "Clash for OpenWRT"
 	exit 1
 fi
 
 ensure_system_dns
 log_update "开始下载订阅（共 ${url_count} 条）"
-log_text "Downloading subscription..." "开始下载订阅..."
 
 base_name="$(sanitize_custom_name "$config_name_raw")"
 timestamp="$(date +%Y%m%d)"
@@ -339,15 +234,11 @@ if [ "$success" -gt 0 ]; then
 		uci set clashoo.config.config_type='1'
 		uci commit clashoo
 	fi
-	log_text "Subscription download completed: ${success} success, ${failed} failed" "订阅下载完成：成功 ${success} 个，失败 ${failed} 个"
 	log_update "订阅下载完成：成功 ${success} 个，失败 ${failed} 个"
 	ret=0
 else
-	log_text "All subscription downloads failed" "订阅下载失败"
 	log_update "订阅下载失败：全部链接失败"
 	ret=1
 fi
 
-sleep 2
-log_text "Clash for OpenWRT" "Clash for OpenWRT"
 exit "$ret"

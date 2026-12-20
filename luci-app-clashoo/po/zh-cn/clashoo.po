@@ -3,52 +3,52 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Project-Id-Version: luci-app-clashoo\n"
 "PO-Revision-Date: 2026-07-10 09:23+0800\n"
-"Last-Translator: kenzok8 <kenzok8@gmail.com>\n"
+"Last-Translator: kenzok8\n"
 "Language-Team: Chinese (Simplified)\n"
 "Language: zh_CN\n"
 "MIME-Version: 1.0\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid " (auto-detected by device)"
+msgid "(auto-detected by device)"
 msgstr "（按设备自动检测）"
 
-msgid " (expired)"
+msgid "(expired)"
 msgstr "（已过期）"
 
-msgid " (refreshing)"
+msgid "(refreshing)"
 msgstr "（刷新中）"
 
-msgid " candidates"
+msgid "candidates"
 msgstr " 个候选"
 
-msgid " days)"
+msgid "days)"
 msgstr " 天）"
 
-msgid " files)"
+msgid "files)"
 msgstr " 个文件）"
 
-msgid " groups"
+msgid "groups"
 msgstr " 组"
 
-msgid " latency test failed: "
+msgid "latency test failed:"
 msgstr " 测速失败: "
 
-msgid " saved"
+msgid "saved"
 msgstr " 已保存"
 
-msgid " seconds"
+msgid "seconds"
 msgstr " 秒"
 
-msgid " switch error"
+msgid "switch error"
 msgstr " 切换异常"
 
-msgid " switch failed: "
+msgid "switch failed:"
 msgstr " 切换失败: "
 
-msgid " update succeeded"
+msgid "update succeeded"
 msgstr " 更新成功"
 
-msgid " updated"
+msgid "updated"
 msgstr " 已更新"
 
 msgid "$1 updated"
@@ -60,10 +60,10 @@ msgstr "（空）"
 msgid ", click Start to take effect"
 msgstr "，点击启动后生效"
 
-msgid ", failed "
+msgid ", failed"
 msgstr "，失败 "
 
-msgid ", skipped "
+msgid ", skipped"
 msgstr "，跳过 "
 
 msgid ", switched to active configuration"
@@ -72,10 +72,10 @@ msgstr "，已切换为活动配置"
 msgid ", switching to active configuration..."
 msgstr "，正在切换为活动配置..."
 
-msgid ", unchanged "
+msgid ", unchanged"
 msgstr "，未变化 "
 
-msgid "; updated "
+msgid "; updated"
 msgstr "；更新 "
 
 msgid "<em>(empty)</em>"
@@ -86,12 +86,6 @@ msgstr "大陆流量在防火墙层直接绕过核心，DNS 体验略弱。按�
 
 msgid "Fast resolution and accurate routing; China routing is handled by the core."
 msgstr "解析快、分流准，大陆分流由内核完成。"
-
-msgid "<strong>Prerequisite:</strong> The configuration must include transparent proxying (TUN auto-route or TProxy inbound). Takes effect after restart."
-msgstr "<strong>前提：</strong>配置自带透明代理（TUN auto-route 或 TProxy 入站），重启生效。"
-
-msgid "<strong>Warning:</strong> IPv6 resolution is also disabled when IPv6 Proxy is off, to keep the real address from leaking."
-msgstr "<strong>注意：</strong>「IPv6 代理」关闭时会一并停用 IPv6 解析，避免真实地址泄漏。"
 
 msgid "Not detected, please select"
 msgstr "未检测到，请手动选择"
@@ -120,17 +114,11 @@ msgstr "高级 DNS"
 msgid "Advanced Settings (core / data components)"
 msgstr "高级设置（内核 / 数据组件）"
 
-msgid "For providers that directly offer sing-box JSON subscriptions, or links already converted by external tools. After fetching, click Update on the corresponding item in the Configuration Files tab to fetch the latest configuration again."
-msgstr "适用于机场直接提供 sing-box JSON 格式订阅、或已用外部工具转换好的链接。拉取后可在「配置文件」标签的对应条目点击「更新」重新拉取最新配置。"
-
 msgid "All"
 msgstr "全部"
 
 msgid "All components are up to date"
 msgstr "所有组件已是最新"
-
-msgid "All Devices"
-msgstr "所有设备"
 
 msgid "All Ports"
 msgstr "所有端口"
@@ -140,9 +128,6 @@ msgstr "允许局域网连接"
 
 msgid "Allowlist"
 msgstr "白名单"
-
-msgid "Allowlist (only listed items use fake-IP)"
-msgstr "白名单（仅列入走 fake-IP）"
 
 msgid "Alpha"
 msgstr "Alpha 版"
@@ -174,14 +159,8 @@ msgstr "自动识别"
 msgid "Automatically choose available DNS and update only upstream servers; split policies and advanced settings remain unchanged."
 msgstr "自动选择可用 DNS，仅更新上游服务器；分流策略和高级设置保持不变。"
 
-msgid "Automatically switch Url-test and Load-balance policy groups to Smart policy groups"
-msgstr "自动切换 Url-test、Load-balance 策略组到 Smart 策略组"
-
 msgid "Automation Tasks"
 msgstr "自动化任务"
-
-msgid "Backend Core"
-msgstr "后端核心"
 
 msgid "Backup and Restore"
 msgstr "备份与还原"
@@ -191,12 +170,6 @@ msgstr "备份文件过大"
 
 msgid "Backup exported"
 msgstr "备份已导出"
-
-msgid "Backup exported ("
-msgstr "备份已导出（"
-
-msgid "Backup files contain subscription and node credentials. Store them securely."
-msgstr "备份文件包含订阅和节点凭据，请妥善保管。"
 
 msgid "Backup restored, restarting service"
 msgstr "已还原备份，正在重启服务"
@@ -209,12 +182,6 @@ msgstr "阻断 QUIC"
 
 msgid "Blocklist"
 msgstr "黑名单"
-
-msgid "Blocklist (listed items use real IP, default)"
-msgstr "黑名单（列入走真 IP，默认）"
-
-msgid "Blocklist (default): listed domains get a real IP — <code>+.lan</code>, <code>rule-set:cn_domain</code>, <code>geosite:cn</code>.<br>\nAllowlist: only listed domains get fake-IP.<br>\nRule mode: every entry needs a <code>fake-ip</code> / <code>real-ip</code> action; Clashoo adds <code>real-ip</code> for you."
-msgstr "黑名单（默认）：列出的域名返回真实 IP，可写 +.lan、rule-set:cn_domain、geosite:cn。<br>白名单：只有列出的域名走 Fake-IP。<br>规则模式：每条必须带 fake-ip / real-ip 动作，Clashoo 会自动补 real-ip。"
 
 msgid "Bypass China IPv4"
 msgstr "大陆 IPv4 绕过"
@@ -234,17 +201,11 @@ msgstr "字节跳动"
 msgid "Cannot connect to core API. Check runtime status."
 msgstr "无法连接核心 API，请检查运行状态"
 
-msgid "Check and Update"
-msgstr "检查并更新"
-
 msgid "Check Updates"
 msgstr "检查更新"
 
 msgid "Checking configuration file"
 msgstr "正在检查配置文件"
-
-msgid "Checking environment…"
-msgstr "检查环境…"
 
 msgid "Checking…"
 msgstr "检查中…"
@@ -261,9 +222,6 @@ msgstr "清理失败（mihomo 可能未运行）"
 msgid "Cleanup interval (hours)"
 msgstr "清理间隔（小时）"
 
-msgid "Currently fake-ip: this role is skipped, the entry is saved but not used. Switch to redir-host to make it a secondary resolver."
-msgstr "当前是 fake-ip：这一项会被跳过，配置会保存但不生效。改成 redir-host 后才会作为备用解析器。"
-
 msgid "Clear"
 msgstr "清理"
 
@@ -276,9 +234,6 @@ msgstr "清理 Smart 缓存"
 msgid "Clear the current log file? This cannot be undone."
 msgstr "确定要清空当前日志文件吗？此操作不可恢复。"
 
-msgid "redir-host mode: used as a secondary encrypted resolver."
-msgstr "redir-host 模式：作为备用加密解析器。"
-
 msgid "Clear View"
 msgstr "清空显示"
 
@@ -287,9 +242,6 @@ msgstr "编辑后点击保存；切换配置后服务将自动重启"
 
 msgid "Collapse"
 msgstr "折叠"
-
-msgid "Collect node latency data for LightGBM model training"
-msgstr "收集节点延迟数据供 LightGBM 模型训练"
 
 msgid "Collect Training Data"
 msgstr "收集训练数据"
@@ -342,17 +294,14 @@ msgstr "连接失败"
 msgid "Connections"
 msgstr "连接"
 
-msgid "Convert YAML subscriptions to sing-box JSON, automatically injecting TUN transparent proxy and China direct rules. Files with the same name are overwritten; use the same name when updating."
-msgstr "将 YAML 订阅转换为 sing-box JSON，自动注入 TUN 透明代理与大陆直连规则。同名文件直接覆盖，更新时填相同名称即可。"
-
 msgid "Core and Data"
 msgstr "内核与数据"
 
+msgid "Core did not start. Check System → Log."
+msgstr "内核未能启动，请查看 系统 → 日志"
+
 msgid "Core did not start within 15 seconds (procd is recovering)"
 msgstr "内核未在 15 秒内启动（procd 自愈中）"
-
-msgid "Core Download"
-msgstr "内核下载"
 
 msgid "Core is not running. Start it before switching nodes."
 msgstr "核心未运行，启动后可切换节点"
@@ -369,22 +318,16 @@ msgstr "内核切换"
 msgid "Core switch failed"
 msgstr "切换内核失败"
 
-msgid "Core Type"
-msgstr "核心类型"
-
 msgid "Core type saved, takes effect on next start or restart"
 msgstr "内核类型已保存，下次启动或重启后生效"
 
 msgid "Core verification failed. Check System → Core."
 msgstr "内核校验未通过，请到「系统 → 内核」检查"
 
-msgid "Correct routing by forcing a domain or IP to Direct or Proxy. These rules take priority over subscription rules and apply to both mihomo and sing-box."
-msgstr "纠正分流：把某个域名或 IP 强制走「直连」或「代理」，规则优先于订阅自带规则，mihomo 与 sing-box 均生效。"
-
 msgid "CPU Architecture"
 msgstr "处理器架构"
 
-msgid "CPU architecture set to "
+msgid "CPU architecture set to"
 msgstr "处理器架构已设为 "
 
 msgid "curl or wget not found"
@@ -398,9 +341,6 @@ msgstr "当前配置未记录订阅链接"
 
 msgid "Current configuration is a custom file; no subscription update needed"
 msgstr "当前配置为自定义文件，无需更新订阅"
-
-msgid "Current version: "
-msgstr "当前版本: "
 
 msgid "Current: %s"
 msgstr "当前：%s"
@@ -426,9 +366,6 @@ msgstr "管理面板"
 msgid "Dashboard Port"
 msgstr "面板端口"
 
-msgid "Dashboard Settings"
-msgstr "管理面板配置"
-
 msgid "Default"
 msgstr "默认"
 
@@ -437,9 +374,6 @@ msgstr "降级运行"
 
 msgid "Delete"
 msgstr "删除"
-
-msgid "Delete "
-msgstr "删除 "
 
 msgid "Direct"
 msgstr "直连"
@@ -465,7 +399,7 @@ msgstr "DNS 自动配置已应用，服务正在重启"
 msgid "DNS auto setup failed"
 msgstr "DNS 自动配置失败"
 
-msgid "DNS auto setup failed: "
+msgid "DNS auto setup failed:"
 msgstr "DNS 自动配置失败: "
 
 msgid "DNS auto setup saved, service is not running"
@@ -483,23 +417,14 @@ msgstr "DNS 监听端口"
 msgid "DNS Policy"
 msgstr "分流解析策略"
 
-msgid "DNS queries follow the routing rules, so overseas domains resolve through the proxy instead of a polluted result. Requires proxy-server-nameserver."
-msgstr "DNS 查询按分流规则走，境外域名经代理解析，避免拿到污染结果。需要配置节点域名解析（proxy-server-nameserver）。"
-
 msgid "DNS Respect Rules"
 msgstr "DNS 遵循分流规则"
 
 msgid "Domain / IP"
 msgstr "域名 / IP"
 
-msgid "Domain keyword (e.g. youtube)"
-msgstr "域名关键词（如 youtube）"
-
 msgid "Domain Split DNS"
 msgstr "域名分流解析"
-
-msgid "Domain suffix (e.g. google.com)"
-msgstr "域名后缀（如 google.com）"
 
 msgid "Domestic"
 msgstr "国内"
@@ -519,17 +444,8 @@ msgstr "下载订阅"
 msgid "Download succeeded"
 msgstr "下载成功"
 
-msgid "Downloaded Subscriptions"
-msgstr "已下载订阅"
-
-msgid "Downloading LightGBM model..."
-msgstr "正在下载 LightGBM 模型..."
-
 msgid "Downloading subscription..."
 msgstr "正在下载订阅..."
-
-msgid "Downloading..."
-msgstr "下载中..."
 
 msgid "Downloading…"
 msgstr "下载中…"
@@ -540,7 +456,7 @@ msgstr "ECS 客户端子网"
 msgid "Edit"
 msgstr "编辑"
 
-msgid "Editing: "
+msgid "Editing:"
 msgstr "编辑："
 
 msgid "Enable"
@@ -561,34 +477,22 @@ msgstr "增强模式"
 msgid "Enter remote template URL, e.g. https://raw.githubusercontent.com/…/Clash.yaml"
 msgstr "输入远程模板 URL，例如 https://raw.githubusercontent.com/…/Clash.yaml"
 
-msgid "Enter subscription URL (injected into template proxy-providers)"
-msgstr "输入订阅链接 URL（注入到模板的 proxy-providers）"
-
 msgid "Every"
 msgstr "每"
-
-msgid "Exact domain (e.g. www.google.com)"
-msgstr "精确域名（如 www.google.com）"
 
 msgid "example.com or 1.2.3.0/24"
 msgstr "example.com 或 1.2.3.0/24"
 
-msgid "Example: geosite:cn uses https://dns.alidns.com/dns-query; geosite:geolocation-!cn uses https://cloudflare-dns.com/dns-query."
-msgstr "示例：geosite:cn 使用 https://dns.alidns.com/dns-query；geosite:geolocation-!cn 使用 https://cloudflare-dns.com/dns-query。"
-
 msgid "Expand"
 msgstr "展开"
 
-msgid "Expires: "
+msgid "Expires:"
 msgstr "到期："
-
-msgid "Export a backup before changing cores or configuration, so it can be restored if needed. Includes configuration and settings only, not cores."
-msgstr "折腾内核或配置前先导出一份，改坏了能一键导入还原。仅含配置与设置，不含内核。"
 
 msgid "Export Backup"
 msgstr "导出备份"
 
-msgid "Export failed: "
+msgid "Export failed:"
 msgstr "导出失败："
 
 msgid "Exporting…"
@@ -648,34 +552,25 @@ msgstr "文件名（选填，留空自动生成）"
 msgid "Fix Deprecated Fields"
 msgstr "修复废弃字段"
 
-msgid "Fix failed: "
+msgid "Fix failed:"
 msgstr "修复失败: "
 
-msgid "Fixed deprecated fields: "
+msgid "Fixed deprecated fields:"
 msgstr "已修复废弃字段: "
-
-msgid "Force ASN lookup and prefer target ASN information when selecting nodes for a more stable experience"
-msgstr "选择节点时强制查找并优先使用目标的 ASN 信息，以获得更稳定的体验"
 
 msgid "Force DNS Forwarding"
 msgstr "强制转发 DNS"
 
-msgid "Force ECS Override"
-msgstr "强制覆盖 ECS"
-
-msgid "Full URL / no protocol prefix"
-msgstr "完整 URL / 不补协议"
-
 msgid "Generate Configuration"
 msgstr "生成配置"
 
-msgid "Generate error: "
+msgid "Generate error:"
 msgstr "生成异常: "
 
-msgid "Generate failed: "
+msgid "Generate failed:"
 msgstr "生成失败: "
 
-msgid "Generated: "
+msgid "Generated:"
 msgstr "生成成功: "
 
 msgid "Generating…"
@@ -696,17 +591,11 @@ msgstr "GeoIP 更新完成，重启 Clashoo 后生效"
 msgid "GeoIP update failed"
 msgstr "GeoIP 更新失败"
 
-msgid "GitHub acceleration prefix"
-msgstr "GitHub 加速前缀"
-
 msgid "Global"
 msgstr "全局"
 
 msgid "Health check failed"
 msgstr "健康检查失败"
-
-msgid "Health check in progress…"
-msgstr "健康检查中…"
 
 msgid "Health check passed"
 msgstr "健康检查通过"
@@ -717,7 +606,7 @@ msgstr "小时"
 msgid "HTTP Port"
 msgstr "HTTP 端口"
 
-msgid "Import failed: "
+msgid "Import failed:"
 msgstr "导入失败："
 
 msgid "Import Restore"
@@ -731,21 +620,6 @@ msgstr "信息录入"
 
 msgid "Initializing…"
 msgstr "初始化中…"
-
-msgid "Intercept IPv6 DNS traffic to prevent devices with hard-coded DNS from bypassing the traffic."
-msgstr "拦截 IPv6 DNS 流量，防止写死 DNS 的设备绕过分流。"
-
-msgid "IP / CIDR (e.g. 8.8.8.8/32)"
-msgstr "IP / CIDR（如 8.8.8.8/32）"
-
-msgid "IP Allowlist"
-msgstr "IP白名单"
-
-msgid "IP Blocklist"
-msgstr "IP黑名单"
-
-msgid "IP rules do not trigger DNS resolution"
-msgstr "IP 规则不触发 DNS 解析"
 
 msgid "IPv4 DNS Hijack"
 msgstr "IPv4 DNS 劫持"
@@ -765,9 +639,6 @@ msgstr "刚刚"
 msgid "Keep the default if unsure."
 msgstr "不确定时保持默认。"
 
-msgid "LAN Control"
-msgstr "局域网控制"
-
 msgid "%d updates available"
 msgstr "发现 %d 项可更新"
 
@@ -786,11 +657,8 @@ msgstr "上次检查：%d 分钟前"
 msgid "Last check: %d hours ago"
 msgstr "上次检查：%d 小时前"
 
-msgid "Last run: "
+msgid "Last run:"
 msgstr "上次执行："
-
-msgid "LightGBM model file download URL; leave blank to use the default official URL"
-msgstr "LightGBM 模型文件下载地址，留空使用默认官方地址"
 
 msgid "LightGBM model updated successfully"
 msgstr "LightGBM 模型更新成功"
@@ -825,12 +693,6 @@ msgstr "mihomo 稳定版"
 msgid "mihomo started successfully, please wait for servers to come online."
 msgstr "mihomo 启动成功，请等待服务器上线！"
 
-msgid "mihomo writes the ecs parameter to DNS URLs; sing-box writes dns.client_subnet. Leave empty to skip."
-msgstr "Mihomo 写入 DNS URL 的 ecs 参数；sing-box 写入 dns.client_subnet。清空则不写入。"
-
-msgid "Mixed Mode"
-msgstr "Mixed 模式"
-
 msgid "Mixed Port"
 msgstr "混合端口"
 
@@ -846,14 +708,8 @@ msgstr "模型安装失败：$1"
 msgid "Model is already up to date"
 msgstr "模型已是最新版本，无需更新"
 
-msgid "Model not installed"
-msgstr "模型未安装"
-
 msgid "Network Stack"
 msgstr "网络栈"
-
-msgid "Network Stack Type"
-msgstr "网络栈类型"
 
 msgid "No auto setup result yet"
 msgstr "暂无自动配置结果"
@@ -861,11 +717,14 @@ msgstr "暂无自动配置结果"
 msgid "No component update logs yet"
 msgstr "暂无组件更新日志"
 
+msgid "No sing-box profile available, the current core keeps running. Stop the service, switch to sing-box, then import one on the Configuration page."
+msgstr "没有可用的 sing-box 配置，当前内核继续运行。请先停止服务，切换到 sing-box 后在配置页导入"
+
 msgid "No configuration file found. Import a subscription or upload a configuration on the Configuration page first."
 msgstr "未找到配置文件，请先在「配置」页导入订阅或上传配置"
 
 msgid "No configuration file selected. Select or upload one on the Configuration page before starting."
-msgstr "未选择配置文件，请先到「配置」页选择或上传后选中再启动"
+msgstr "未选择配置文件，请先到「配置」页添加"
 
 msgid "No configuration files yet. Use Quick Wizard to generate one or upload a JSON file."
 msgstr "暂无配置文件，请使用快速向导生成或上传 JSON 文件"
@@ -884,9 +743,6 @@ msgstr "节点选择"
 
 msgid "Node Subscription"
 msgstr "节点订阅"
-
-msgid "Node weight bonus. <1 means lower priority, >1 means higher priority. Modify as needed; leave blank to skip policy-priority injection."
-msgstr "节点权重加成，<1 表示较低优先级，>1 表示较高优先级；可按需修改，留空则不注入 policy-priority"
 
 msgid "Not installed"
 msgstr "未安装"
@@ -909,23 +765,11 @@ msgstr "仅支持 .tar.gz 和旧版 .json 备份文件"
 msgid "Open Dashboard"
 msgstr "打开面板"
 
-msgid "TUN stack is used when either TCP or UDP mode is TUN."
-msgstr "TCP 或 UDP 任意一个选择 TUN 时，该栈设置才会生效。"
-
 msgid "OpenClash is enabled; disable it first to avoid rule conflicts"
 msgstr "OpenClash 已启用，请先停用以避免规则冲突"
 
-msgid "OpenClash/Nikki Loopback DNS Compatibility"
-msgstr "OpenClash/Nikki 回环 DNS 兼容"
-
-msgid "Optional compatibility for normal managed mode. At runtime, replace only proxy node resolvers that point back to the imported configuration's own DNS listener with the proxy-server-nameserver setting. Core Only mode stays verbatim; the source configuration and unrelated local DNS services remain unchanged."
-msgstr "用于普通接管模式的可选兼容功能。运行时仅把指回导入配置自身 DNS 监听的节点解析器替换为 proxy-server-nameserver（节点域名解析）的设置；仅内核模式保持原样，源配置和其他本地 DNS 服务不受影响。"
-
-msgid "Operation failed: "
+msgid "Operation failed:"
 msgstr "操作失败: "
-
-msgid "Other Configuration Files (upload / overwrite output)"
-msgstr "其他配置文件（上传 / 覆写输出）"
 
 msgid "Output file name (without extension, blank to auto-fill)"
 msgstr "输出文件名（不含扩展名，留空自动填写）"
@@ -935,9 +779,6 @@ msgstr "境外"
 
 msgid "Overseas Encrypted DNS"
 msgstr "国外加密 DNS"
-
-msgid "Overseas Encrypted DNS (no effect in fake-ip mode)"
-msgstr "国外加密 DNS（fake-ip 下不生效）"
 
 msgid "Overview"
 msgstr "概览"
@@ -951,7 +792,7 @@ msgstr "面板"
 msgid "Panel is downloading"
 msgstr "面板正在下载"
 
-msgid "Panel switch failed: "
+msgid "Panel switch failed:"
 msgstr "面板切换失败: "
 
 msgid "Panel UI"
@@ -968,9 +809,6 @@ msgstr "粘贴订阅链接（支持 vmess / vless / trojan 等）"
 
 msgid "Pause"
 msgstr "暂停"
-
-msgid "Period for automatically fetching a new model; also controls the cron trigger frequency, default 72 hours"
-msgstr "自动拉取新模型的周期，同时决定 cron 触发频率，默认 72 小时"
 
 msgid "Please enter a remote template URL"
 msgstr "请输入远程模板 URL"
@@ -1005,9 +843,6 @@ msgstr "防 DNS 泄漏"
 msgid "Processing…"
 msgstr "处理中…"
 
-msgid "Protocol"
-msgstr "协议"
-
 msgid "Proxy"
 msgstr "代理"
 
@@ -1022,9 +857,6 @@ msgstr "IPv6"
 
 msgid "MAC"
 msgstr "MAC"
-
-msgid "Rules are matched from top to bottom. Unmatched devices use DNS takeover and proxy by default. A rule with IPv4, IPv6 and MAC all empty matches every device."
-msgstr "规则按从上到下的顺序匹配；未命中的设备默认接管 DNS 并走代理。IPv4、IPv6、MAC 全部留空的规则匹配所有设备。"
 
 msgid "Proxy Authentication"
 msgstr "代理认证"
@@ -1050,14 +882,8 @@ msgstr "快速向导"
 msgid "Random"
 msgstr "随机"
 
-msgid "Ready · "
+msgid "Ready ·"
 msgstr "就绪 · "
-
-msgid "Ready ✓"
-msgstr "已就绪 ✓"
-
-msgid "Recommended "
-msgstr "推荐 "
 
 msgid "Recommended"
 msgstr "推荐"
@@ -1071,12 +897,6 @@ msgstr "Redirect 端口"
 msgid "Reload"
 msgstr "重新加载"
 
-msgid "Reload Service"
-msgstr "重新加载服务"
-
-msgid "Reloading…"
-msgstr "重新加载中…"
-
 msgid "Refresh"
 msgstr "刷新"
 
@@ -1086,17 +906,8 @@ msgstr "刷新访问检查"
 msgid "Restart"
 msgstr "重启"
 
-msgid "Restart Service"
-msgstr "重启服务"
-
-msgid "Regular domains use overseas DNS only and follow proxy rules; DoT/DoQ is blocked. Takes effect after restart.<br>"
-msgstr "普通域名只走境外 DNS 并遵守代理规则，阻断 DoT/DoQ。重启生效。<br>"
-
 msgid "Regularly update rule data"
 msgstr "定时更新规则数据"
-
-msgid "Reject proxied UDP 443 so some apps fall back to TCP. Try only when downloads or video stall."
-msgstr "拒绝代理链路中的 UDP 443，让部分 App 回落 TCP。仅在下载/视频卡住时尝试开启。"
 
 msgid "Relay"
 msgstr "链式代理"
@@ -1110,9 +921,6 @@ msgstr "远端：%s"
 msgid "Removing Cron scheduled tasks"
 msgstr "删除 Cron → 计划任务"
 
-msgid "Requires MMDB. If enabled while the local GeoIP database is missing, the core may fail to start. Usually not needed."
-msgstr "依赖 MMDB；若启用但本地 GeoIP 数据库缺失，可能导致内核启动失败。一般无需开启。"
-
 msgid "Restarting client..."
 msgstr "正在重启客户端..."
 
@@ -1125,7 +933,7 @@ msgstr "将把 clashoo 的设置恢复为出厂默认值（订阅与配置文件
 msgid "Restore Defaults"
 msgstr "还原默认配置"
 
-msgid "Restore failed: "
+msgid "Restore failed:"
 msgstr "还原失败："
 
 msgid "Restoring…"
@@ -1137,23 +945,14 @@ msgstr "角色"
 msgid "Rule"
 msgstr "规则"
 
-msgid "Rule data includes China allowlist (direct IP ranges) and GeoIP / GeoSite databases"
-msgstr "规则数据包含：大陆白名单（直连 IP 段）与 GeoIP / GeoSite 地理库"
-
-msgid "Rule mode (same syntax as rules)"
-msgstr "规则模式（与 rules 同语法）"
-
 msgid "Rules and Control"
 msgstr "规则与控制"
 
 msgid "Run Mode"
 msgstr "运行模式"
 
-msgid "Run mode setting failed: "
+msgid "Run mode setting failed:"
 msgstr "运行模式设置失败: "
-
-msgid "Run only the core with your imported configuration, without taking over firewall / DNS / routing. Compatible with nikki, OpenClash, momo and homeproxy configurations.<br>"
-msgstr "只用你导入的配置跑内核，不接管防火墙 / DNS / 路由，兼容 nikki、OpenClash、momo、homeproxy 配置。<br>"
 
 msgid "Running degraded"
 msgstr "已降级运行"
@@ -1167,16 +966,13 @@ msgstr "运行状态"
 msgid "Sample Rate"
 msgstr "采样率"
 
-msgid "sample-rate, 1 = sample every latency test; increase to reduce sampling frequency"
-msgstr "sample-rate，1 = 每次测速都采样，调大可降低采集频率"
-
 msgid "Save"
 msgstr "保存"
 
 msgid "Save Configuration"
 msgstr "保存配置"
 
-msgid "Save failed: "
+msgid "Save failed:"
 msgstr "保存失败: "
 
 msgid "Scheduled Log Cleanup"
@@ -1193,9 +989,6 @@ msgstr "选择上方配置后可在此处编辑"
 
 msgid "Select local template file"
 msgstr "选择本地模板文件"
-
-msgid "Select YAML file to upload"
-msgstr "选择 YAML 文件上传"
 
 msgid "Selector"
 msgstr "选择器"
@@ -1226,9 +1019,6 @@ msgstr "sing-box 配置文件"
 
 msgid "sing-box core not detected; download sing-box from the System page"
 msgstr "未检测到 sing-box 内核；请到系统页下载 sing-box"
-
-msgid "sing-box Independent DNS Cache"
-msgstr "sing-box 独立 DNS 缓存"
 
 msgid "sing-box restarted successfully, please wait for servers to come online."
 msgstr "sing-box 重启成功，请等待服务器上线！"
@@ -1263,9 +1053,6 @@ msgstr "Smart 策略自动切换"
 msgid "Smart Policy Settings"
 msgstr "Smart 策略设置"
 
-msgid "smart-collector-size, maximum retained training samples, default 100"
-msgstr "smart-collector-size，最多保留的训练样本数，默认 100"
-
 msgid "Sniffer (streaming compatibility)"
 msgstr "嗅探功能（流媒体兼容）"
 
@@ -1278,14 +1065,11 @@ msgstr "稳定版"
 msgid "Start downloading LightGBM model: $1"
 msgstr "开始下载 LightGBM 模型：$1"
 
-msgid "Start failed: "
+msgid "Start failed:"
 msgstr "启动失败: "
 
 msgid "Start Service"
 msgstr "启动服务"
-
-msgid "Started ("
-msgstr "已启动（"
 
 msgid "Starting client"
 msgstr "启动客户端"
@@ -1353,16 +1137,16 @@ msgstr "切换"
 msgid "Switch Profile"
 msgstr "切换"
 
-msgid "Switch configuration failed: "
+msgid "Switch configuration failed:"
 msgstr "切换配置失败: "
 
-msgid "Switch failed: "
+msgid "Switch failed:"
 msgstr "切换失败: "
 
-msgid "Switched to "
+msgid "Switched to"
 msgstr "已切换至 "
 
-msgid "Switching to "
+msgid "Switching to"
 msgstr "正在切换到 "
 
 msgid "Syncing"
@@ -1386,10 +1170,10 @@ msgstr "TCP 模式"
 msgid "Template Selection"
 msgstr "模板选择"
 
-msgid "Template upload failed: "
+msgid "Template upload failed:"
 msgstr "模板上传失败: "
 
-msgid "Template uploaded: "
+msgid "Template uploaded:"
 msgstr "模板上传成功: "
 
 msgid "Test and Apply"
@@ -1428,9 +1212,6 @@ msgstr "训练数据量"
 msgid "Transparent Proxy"
 msgstr "透明代理"
 
-msgid "TUN Mode"
-msgstr "TUN 模式"
-
 msgid "TUN Network Stack"
 msgstr "TUN 网络栈"
 
@@ -1455,13 +1236,10 @@ msgstr "立即更新全部"
 msgid "Update available"
 msgstr "可更新"
 
-msgid "Update components individually. Click Check Updates to refresh versions."
-msgstr "按组件单独更新，便于定位失败。点击「检查更新」刷新版本。"
-
 msgid "Update failed"
 msgstr "更新失败"
 
-msgid "Update failed: "
+msgid "Update failed:"
 msgstr "更新失败: "
 
 msgid "Update interval (hours)"
@@ -1478,9 +1256,6 @@ msgstr "更新模型"
 
 msgid "Update Subscription"
 msgstr "更新订阅"
-
-msgid "Update succeeded"
-msgstr "更新成功"
 
 msgid "Updating"
 msgstr "更新中"
@@ -1500,13 +1275,10 @@ msgstr "无法读取备份文件"
 msgid "Upload"
 msgstr "上传"
 
-msgid "Upload Configuration File"
-msgstr "上传配置文件"
-
 msgid "Upload failed"
 msgstr "上传失败"
 
-msgid "Upload failed: "
+msgid "Upload failed:"
 msgstr "上传失败: "
 
 msgid "Upload offset mismatch"
@@ -1515,7 +1287,7 @@ msgstr "上传偏移不匹配"
 msgid "Upload JSON Configuration"
 msgstr "上传 JSON 配置"
 
-msgid "Upload succeeded: "
+msgid "Upload succeeded:"
 msgstr "上传成功: "
 
 msgid "Upload YAML Template"
@@ -1530,35 +1302,17 @@ msgstr "自动测速"
 msgid "Use DNS"
 msgstr "使用 DNS"
 
-msgid "Use LightGBM model to predict weights"
-msgstr "使用 LightGBM 模型来预测权重"
-
-msgid "Used to resolve DoH/DoT/DoQ server domains; plain IP DNS is recommended."
-msgstr "用于解析 DoH/DoT/DoQ 服务器域名，建议填写纯 IP DNS。"
-
 msgid "User-Agent (UA)"
 msgstr "用户代理（UA）"
 
 msgid "Username"
 msgstr "用户名"
 
-msgid "Virtual IP Ping Hijacking"
-msgstr "Fake-IP Ping 劫持"
-
 msgid "Wait for the current task to complete"
 msgstr "等待当前任务完成"
 
 msgid "Waiting for data..."
 msgstr "等待数据..."
-
-msgid "When downloading core/data components, this prefix will be used first (a slash is required at the end). Leave blank to use the built-in gh-proxy.com and ghfast.top alternative sources."
-msgstr "内核 / 数据组件下载时优先走该前缀（末尾需带斜杠）。留空则使用内置 gh-proxy.com 与 ghfast.top 备选源。"
-
-msgid "When enabled, direct / proxy / fallback roles each use an independent DNS cache. Useful when the same domain needs different resolver chains by routing. Usually not needed."
-msgstr "开启后，direct / proxy / fallback 等角色各自独立 DNS 缓存；适用于同一域名按分流走不同解析链的场景。一般无需开启。"
-
-msgid "When enabled, sniffer configuration is injected automatically to improve streaming domain detection and routing stability."
-msgstr "启用后自动注入 sniffer 配置，提升流媒体域名识别与分流稳定性。"
 
 msgid "YAML Subscription Conversion"
 msgstr "YAML 订阅转换"
@@ -1572,16 +1326,13 @@ msgstr "⏳ 拉取超时，正在刷新查看结果..."
 msgid "⏳ Fetching configuration..."
 msgstr "⏳ 正在拉取配置..."
 
-msgid "⏳ Starting update task..."
-msgstr "⏳ 正在启动更新任务..."
-
 msgid "⏳ Submitting download task..."
 msgstr "⏳ 正在提交下载任务..."
 
-msgid "✗ Fetch error: "
+msgid "✗ Fetch error:"
 msgstr "✗ 拉取异常: "
 
-msgid "✗ Fetch failed: "
+msgid "✗ Fetch failed:"
 msgstr "✗ 拉取失败: "
 
 msgid "✗ Panel update timeout"
@@ -1596,7 +1347,7 @@ msgstr "✗ 请先填写订阅链接"
 msgid "✗ Start failed"
 msgstr "✗ 启动失败"
 
-msgid "✗ Start failed: "
+msgid "✗ Start failed:"
 msgstr "✗ 启动失败: "
 
 msgid "✗ Submission failed"
@@ -1611,7 +1362,7 @@ msgstr "订阅源名称"
 msgid "Update failed: this config has no proxy-providers"
 msgstr "更新失败：该配置没有 proxy-providers"
 
-msgid "Viewing: "
+msgid "Viewing:"
 msgstr "查看："
 
 msgid "Read-only preview; edit the template and click Update to regenerate"
@@ -1623,12 +1374,6 @@ msgstr "活跃配置无法更新；请先切换到其他配置"
 msgid "Local conversion only"
 msgstr "仅在本机转换"
 
-msgid "If local conversion fails, the selected external service receives the complete subscription URL, including its access token. Leave Local conversion only selected to keep the URL on this router."
-msgstr "如果本机转换失败，所选第三方服务会收到完整订阅链接，包括访问令牌。保持选择「仅在本机转换」可避免向第三方发送链接。"
-
-msgid "TUN stack is used when either TCP or UDP mode is TUN. System: kernel stack. gVisor / Mixed: userspace stack, needs a core built with <code>with_gvisor</code>. Mips: mihomo's own userspace stack (metacubex/mipstack), always available — pick it when gVisor is not in the core."
-msgstr "TCP 或 UDP 模式为 TUN 时生效。System：系统协议栈。gVisor / Mixed：用户态栈，内核需要带 <code>with_gvisor</code> 编译。Mips：mihomo 自带用户态栈（metacubex/mipstack），始终可用，内核没有 gVisor 时选它。"
-
 msgid "core-managed"
 msgstr "内核接管"
 
@@ -1637,3 +1382,117 @@ msgstr "内核接管"
 
 msgid "eBPF core captures traffic itself; turn off Clashoo forwarding rules"
 msgstr "eBPF 内核自行接管流量，请关闭 Clashoo 的转发规则"
+
+msgid "Direct Core DNS Hijack"
+msgstr "直连核心 DNS 接管"
+
+msgid "Import Configuration"
+msgstr "导入配置"
+
+msgid "Upload YAML"
+msgstr "上传 YAML"
+
+msgid "Effective in TUN mode; Mixed is recommended."
+msgstr "TUN 模式下生效，推荐使用 Mixed。"
+
+msgid "Force QUIC traffic to fall back to TCP when video or downloads stall."
+msgstr "仅在视频或下载卡顿时开启，强制 QUIC 回落到 TCP。"
+
+msgid "Force overseas DNS and UDP fallback through proxy rules and block DoT/DoQ 853."
+msgstr "境外 DNS 与无 UDP 节点回落走代理拦截并阻断 DoT/DoQ 853，防止 DNS 与 WebRTC 泄露。"
+
+msgid "Run core with imported config verbatim without Clashoo firewall/DNS takeover."
+msgstr "仅按导入配置运行内核，不接管防火墙与 DNS。"
+
+msgid "Switch Url-test and Load-balance groups to Smart automatically."
+msgstr "自动将测速与负载均衡组切换为 Smart 策略组。"
+
+msgid "<1 lowers priority, >1 raises priority; leave blank to disable."
+msgstr "<1 降低优先级，>1 提高优先级；留空则不注入。"
+
+msgid "Force a domain or IP to Direct or Proxy (takes priority over subscription rules)."
+msgstr "强制指定域名或 IP 直连/代理，优先级高于订阅规则。"
+
+msgid "Domain suffix"
+msgstr "域名后缀"
+
+msgid "Exact domain"
+msgstr "完整域名"
+
+msgid "Domain keyword"
+msgstr "域名关键词"
+
+msgid "Send LAN port 53 straight to core DNS; .lan queries still resolve via dnsmasq."
+msgstr "局域网 53 端口直连核心 DNS，本地 .lan 查询自动回指 dnsmasq。"
+
+msgid "Blocklist (default)"
+msgstr "黑名单（默认）"
+
+msgid "Rule mode"
+msgstr "规则模式"
+
+msgid "Domains matching the filter return real IPs instead of Fake-IP."
+msgstr "命中过滤列表的域名直接返回真实 IP。"
+
+msgid "Plain IP DNS used to resolve DoH/DoT/DoQ hostnames."
+msgstr "用于解析 DoH/DoT/DoQ 域名的纯 IP DNS。"
+
+msgid "Resolve overseas domains through proxy rules to avoid DNS pollution."
+msgstr "境外域名按分流规则走代理解析，避免 DNS 污染。"
+
+msgid "Loopback DNS Compatibility"
+msgstr "回环 DNS 兼容"
+
+msgid "Rewrite loopback proxy-server resolvers in imported configs to avoid DNS loops."
+msgstr "自动替换导入配置中指向本机监听端口的节点解析器，避免死循环。"
+
+msgid "In Fake-IP mode without Prevent DNS Leaks, Overseas Encrypted DNS (fallback) only takes effect in Redir-Host mode."
+msgstr "Fake-IP 模式下关闭防 DNS 泄漏时，国外加密 DNS（fallback）仅在 Redir-Host 模式下生效。"
+
+msgid "Enter full DNS URLs such as https://dns.alidns.com/dns-query, tls://1.1.1.1:853, or udp://223.5.5.5. Overseas Encrypted DNS is also used for overseas lookups when Prevent DNS Leaks is enabled."
+msgstr "支持直接填写完整地址，如 https://dns.alidns.com/dns-query、tls://1.1.1.1:853 或 udp://223.5.5.5；开启防 DNS 泄漏时，国外加密 DNS 同时用于海外解析。"
+
+msgid "Overseas Encrypted DNS (Redir-Host only)"
+msgstr "国外加密 DNS（仅 Redir-Host）"
+
+msgid "Direct sing-box JSON subscription URL."
+msgstr "适用于直接返回 sing-box JSON 的订阅链接。"
+
+msgid "Convert YAML subscriptions to sing-box JSON locally (or via fallback converter)."
+msgstr "优先在路由器本机将 YAML 订阅转换为 sing-box JSON。"
+
+msgid "Offline"
+msgstr "离线"
+
+msgid "Timeout"
+msgstr "超时"
+
+msgid "Check and update Clashoo packages, cores, and Geo data."
+msgstr "检查并更新 Clashoo 插件、内核与地理规则库。"
+
+msgid "Export or restore configuration and subscriptions (excludes cores; keep backup files private)."
+msgstr "导出或还原配置与订阅（不含内核；备份含节点凭据请妥善保管）。"
+
+msgid "Core & Dashboard"
+msgstr "核心与面板"
+
+msgid "Core Channel"
+msgstr "内核通道"
+
+msgid "GitHub Mirror Prefix"
+msgstr "GitHub 加速前缀"
+
+msgid "Optional acceleration prefix ending with /, blank uses built-in mirrors."
+msgstr "选填以 / 结尾的加速前缀，留空使用内置镜像源。"
+
+msgid "Improve streaming domain detection and routing stability."
+msgstr "提升流媒体域名识别与分流稳定性。"
+
+msgid "Matched top to bottom; unmatched devices use DNS takeover and proxy."
+msgstr "按从上到下顺序匹配，未命中的设备默认接管 DNS 并走代理。"
+
+msgid "Update China IP list and GeoIP / GeoSite databases."
+msgstr "自动更新大陆直连 IP 段与 GeoIP / GeoSite 数据库。"
+
+msgid "New panel is downloading and will switch when ready"
+msgstr "新面板正在下载，完成后自动切换"

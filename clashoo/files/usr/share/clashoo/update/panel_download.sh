@@ -1,6 +1,5 @@
 #!/bin/sh
 
-REAL_LOG="/usr/share/clashoo/clashoo_real.txt"
 panel="$1"
 lang="$(uci -q get luci.main.lang 2>/dev/null)"
 STATE_FILE="/tmp/clash_panel_download_state"
@@ -14,18 +13,6 @@ case "$panel" in
 	metacubexd)
 		URLS="https://github.com/MetaCubeX/metacubexd/archive/refs/heads/gh-pages.zip"
 		TARGET_DIR="/etc/clashoo/dashboard-metacubexd"
-		;;
-	yacd)
-		URLS="https://github.com/MetaCubeX/Yacd-meta/archive/refs/heads/gh-pages.zip https://github.com/haishanh/yacd/archive/refs/heads/gh-pages.zip"
-		TARGET_DIR="/etc/clashoo/dashboard-yacd"
-		;;
-	zashboard)
-		URLS="https://github.com/Zephyruso/zashboard/releases/latest/download/dist.zip https://github.com/Zephyruso/zashboard/releases/latest/download/dist-cdn-fonts.zip"
-		TARGET_DIR="/etc/clashoo/dashboard-zashboard"
-		;;
-	razord)
-		URLS="https://github.com/MetaCubeX/Razord-meta/archive/refs/heads/gh-pages.zip https://github.com/ayanamist/clash-dashboard/archive/refs/heads/gh-pages.zip"
-		TARGET_DIR="/etc/clashoo/dashboard-razord"
 		;;
 	*)
 		URLS="https://github.com/Zephyruso/zashboard/releases/latest/download/dist.zip https://github.com/Zephyruso/zashboard/releases/latest/download/dist-cdn-fonts.zip"
@@ -47,11 +34,9 @@ update_log() {
 
 log_msg() {
 	if [ "$lang" = "en" ]; then
-		echo "$1" >"$REAL_LOG"
-		[ "$3" = "1" ] || update_log "$1"
+		update_log "$1"
 	else
-		echo "$2" >"$REAL_LOG"
-		[ "$3" = "1" ] || update_log "$2"
+		update_log "$2"
 	fi
 }
 
@@ -139,10 +124,6 @@ find_web_root() {
 activate_panel() {
 	rm -rf "$DASHBOARD_LINK" >/dev/null 2>&1
 	ln -s "$TARGET_DIR" "$DASHBOARD_LINK" >/dev/null 2>&1 || cp -a "$TARGET_DIR" "$DASHBOARD_LINK" >/dev/null 2>&1
-	rm -rf /www/luci-static/yacd >/dev/null 2>&1
-	if [ "$panel" = "yacd" ]; then
-		ln -s "$TARGET_DIR" /www/luci-static/yacd >/dev/null 2>&1
-	fi
 }
 
 trap cleanup EXIT INT TERM
@@ -199,6 +180,4 @@ uci commit clashoo >/dev/null 2>&1
 
 set_state "success" "安装成功"
 log_msg "Dashboard panel installed" "面板安装完成"
-sleep 1
-log_msg "Clashoo" "Clashoo" 1
 exit 0

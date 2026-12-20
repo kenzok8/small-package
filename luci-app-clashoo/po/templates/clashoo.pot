@@ -2,46 +2,46 @@ msgid ""
 msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 
-msgid " (auto-detected by device)"
+msgid "(auto-detected by device)"
 msgstr ""
 
-msgid " (expired)"
+msgid "(expired)"
 msgstr ""
 
-msgid " (refreshing)"
+msgid "(refreshing)"
 msgstr ""
 
-msgid " candidates"
+msgid "candidates"
 msgstr ""
 
-msgid " days)"
+msgid "days)"
 msgstr ""
 
-msgid " files)"
+msgid "files)"
 msgstr ""
 
-msgid " groups"
+msgid "groups"
 msgstr ""
 
-msgid " latency test failed: "
+msgid "latency test failed:"
 msgstr ""
 
-msgid " saved"
+msgid "saved"
 msgstr ""
 
-msgid " seconds"
+msgid "seconds"
 msgstr ""
 
-msgid " switch error"
+msgid "switch error"
 msgstr ""
 
-msgid " switch failed: "
+msgid "switch failed:"
 msgstr ""
 
-msgid " update succeeded"
+msgid "update succeeded"
 msgstr ""
 
-msgid " updated"
+msgid "updated"
 msgstr ""
 
 msgid "$1 updated"
@@ -53,10 +53,10 @@ msgstr ""
 msgid ", click Start to take effect"
 msgstr ""
 
-msgid ", failed "
+msgid ", failed"
 msgstr ""
 
-msgid ", skipped "
+msgid ", skipped"
 msgstr ""
 
 msgid ", switched to active configuration"
@@ -65,10 +65,10 @@ msgstr ""
 msgid ", switching to active configuration..."
 msgstr ""
 
-msgid ", unchanged "
+msgid ", unchanged"
 msgstr ""
 
-msgid "; updated "
+msgid "; updated"
 msgstr ""
 
 msgid "<em>(empty)</em>"
@@ -78,15 +78,6 @@ msgid "China traffic bypasses the core at firewall level; DNS behavior is slight
 msgstr ""
 
 msgid "Fast resolution and accurate routing; China routing is handled by the core."
-msgstr ""
-
-msgid "<strong>Note:</strong> Proxy node domains still use direct DNS for startup resolution, not for normal client domain queries.<br>"
-msgstr ""
-
-msgid "<strong>Prerequisite:</strong> The configuration must include transparent proxying (TUN auto-route or TProxy inbound). Restart after switching."
-msgstr ""
-
-msgid "<strong>Warning:</strong> After enabling, IPv6 sites can only be accessed over IPv4; pure IPv6 networks may lose connectivity."
 msgstr ""
 
 msgid "Access Check"
@@ -110,16 +101,10 @@ msgstr ""
 msgid "Advanced Settings (core / data components)"
 msgstr ""
 
-msgid "For providers that directly offer sing-box JSON subscriptions, or links already converted by external tools. After fetching, click Update on the corresponding item in the Configuration Files tab to fetch the latest configuration again."
-msgstr ""
-
 msgid "All"
 msgstr ""
 
 msgid "All components are up to date"
-msgstr ""
-
-msgid "All Devices"
 msgstr ""
 
 msgid "All Ports"
@@ -129,9 +114,6 @@ msgid "Allow LAN Access"
 msgstr ""
 
 msgid "Allowlist"
-msgstr ""
-
-msgid "Allowlist (only listed items use fake-IP)"
 msgstr ""
 
 msgid "Alpha"
@@ -164,13 +146,7 @@ msgstr ""
 msgid "Automatically choose available DNS and update only upstream servers; split policies and advanced settings remain unchanged."
 msgstr ""
 
-msgid "Automatically switch Url-test and Load-balance policy groups to Smart policy groups"
-msgstr ""
-
 msgid "Automation Tasks"
-msgstr ""
-
-msgid "Backend Core"
 msgstr ""
 
 msgid "Backup and Restore"
@@ -180,12 +156,6 @@ msgid "Backup file is too large"
 msgstr ""
 
 msgid "Backup exported"
-msgstr ""
-
-msgid "Backup exported ("
-msgstr ""
-
-msgid "Backup files contain subscription and node credentials. Store them securely."
 msgstr ""
 
 msgid "Backup restored, restarting service"
@@ -198,12 +168,6 @@ msgid "Block QUIC"
 msgstr ""
 
 msgid "Blocklist"
-msgstr ""
-
-msgid "Blocklist (listed items use real IP, default)"
-msgstr ""
-
-msgid "Blocklist mode: enter domains or shorthand like <code>geosite:cn</code>. Rule mode: entries are converted to rule syntax automatically, such as <code>RULE-SET,xxx,real-ip</code> / <code>DOMAIN-SUFFIX,xxx,real-ip</code>; usually add <code>MATCH,fake-ip</code> at the end as fallback. <code>geosite:cn</code> becomes <code>RULE-SET,cn_domain,real-ip</code> via built-in cn.mrs acceleration (other <code>geosite:xxx</code> becomes <code>GEOSITE,xxx,real-ip</code>). Allowlist mode drops the shipped defaults (they mean the opposite there), so enter your own domains."
 msgstr ""
 
 msgid "Bypass China IPv4"
@@ -224,16 +188,10 @@ msgstr ""
 msgid "Cannot connect to core API. Check runtime status."
 msgstr ""
 
-msgid "Check and Update"
-msgstr ""
-
 msgid "Check Updates"
 msgstr ""
 
 msgid "Checking configuration file"
-msgstr ""
-
-msgid "Checking environment…"
 msgstr ""
 
 msgid "Checking…"
@@ -270,9 +228,6 @@ msgid "Click Save after editing; switching configuration automatically restarts 
 msgstr ""
 
 msgid "Collapse"
-msgstr ""
-
-msgid "Collect node latency data for LightGBM model training"
 msgstr ""
 
 msgid "Collect Training Data"
@@ -326,16 +281,13 @@ msgstr ""
 msgid "Connections"
 msgstr ""
 
-msgid "Convert YAML subscriptions to sing-box JSON, automatically injecting TUN transparent proxy and China direct rules. Files with the same name are overwritten; use the same name when updating."
-msgstr ""
-
 msgid "Core and Data"
 msgstr ""
 
-msgid "Core did not start within 15 seconds (procd is recovering)"
+msgid "Core did not start. Check System → Log."
 msgstr ""
 
-msgid "Core Download"
+msgid "Core did not start within 15 seconds (procd is recovering)"
 msgstr ""
 
 msgid "Core is not running. Start it before switching nodes."
@@ -353,22 +305,16 @@ msgstr ""
 msgid "Core switch failed"
 msgstr ""
 
-msgid "Core Type"
-msgstr ""
-
 msgid "Core type saved, takes effect on next start or restart"
 msgstr ""
 
 msgid "Core verification failed. Check System → Core."
 msgstr ""
 
-msgid "Correct routing by forcing a domain or IP to Direct or Proxy. These rules take priority over subscription rules and apply to both mihomo and sing-box."
-msgstr ""
-
 msgid "CPU Architecture"
 msgstr ""
 
-msgid "CPU architecture set to "
+msgid "CPU architecture set to"
 msgstr ""
 
 msgid "curl or wget not found"
@@ -381,9 +327,6 @@ msgid "Current configuration has no recorded subscription URL"
 msgstr ""
 
 msgid "Current configuration is a custom file; no subscription update needed"
-msgstr ""
-
-msgid "Current version: "
 msgstr ""
 
 msgid "Current: %s"
@@ -410,9 +353,6 @@ msgstr ""
 msgid "Dashboard Port"
 msgstr ""
 
-msgid "Dashboard Settings"
-msgstr ""
-
 msgid "Default"
 msgstr ""
 
@@ -420,9 +360,6 @@ msgid "Degraded"
 msgstr ""
 
 msgid "Delete"
-msgstr ""
-
-msgid "Delete "
 msgstr ""
 
 msgid "Direct"
@@ -449,7 +386,7 @@ msgstr ""
 msgid "DNS auto setup failed"
 msgstr ""
 
-msgid "DNS auto setup failed: "
+msgid "DNS auto setup failed:"
 msgstr ""
 
 msgid "DNS auto setup saved, service is not running"
@@ -467,22 +404,13 @@ msgstr ""
 msgid "DNS Policy"
 msgstr ""
 
-msgid "DNS queries follow the routing rules, so overseas domains resolve through the proxy instead of a polluted result. Requires proxy-server-nameserver."
-msgstr ""
-
 msgid "DNS Respect Rules"
 msgstr ""
 
 msgid "Domain / IP"
 msgstr ""
 
-msgid "Domain keyword (e.g. youtube)"
-msgstr ""
-
 msgid "Domain Split DNS"
-msgstr ""
-
-msgid "Domain suffix (e.g. google.com)"
 msgstr ""
 
 msgid "Domestic"
@@ -503,16 +431,7 @@ msgstr ""
 msgid "Download succeeded"
 msgstr ""
 
-msgid "Downloaded Subscriptions"
-msgstr ""
-
-msgid "Downloading LightGBM model..."
-msgstr ""
-
 msgid "Downloading subscription..."
-msgstr ""
-
-msgid "Downloading..."
 msgstr ""
 
 msgid "Downloading…"
@@ -524,7 +443,7 @@ msgstr ""
 msgid "Edit"
 msgstr ""
 
-msgid "Editing: "
+msgid "Editing:"
 msgstr ""
 
 msgid "Enable"
@@ -545,34 +464,22 @@ msgstr ""
 msgid "Enter remote template URL, e.g. https://raw.githubusercontent.com/…/Clash.yaml"
 msgstr ""
 
-msgid "Enter subscription URL (injected into template proxy-providers)"
-msgstr ""
-
 msgid "Every"
-msgstr ""
-
-msgid "Exact domain (e.g. www.google.com)"
 msgstr ""
 
 msgid "example.com or 1.2.3.0/24"
 msgstr ""
 
-msgid "Example: geosite:cn uses https://dns.alidns.com/dns-query; geosite:geolocation-!cn uses https://cloudflare-dns.com/dns-query."
-msgstr ""
-
 msgid "Expand"
 msgstr ""
 
-msgid "Expires: "
-msgstr ""
-
-msgid "Export a backup before changing cores or configuration, so it can be restored if needed. Includes configuration and settings only, not cores."
+msgid "Expires:"
 msgstr ""
 
 msgid "Export Backup"
 msgstr ""
 
-msgid "Export failed: "
+msgid "Export failed:"
 msgstr ""
 
 msgid "Exporting…"
@@ -632,34 +539,25 @@ msgstr ""
 msgid "Fix Deprecated Fields"
 msgstr ""
 
-msgid "Fix failed: "
+msgid "Fix failed:"
 msgstr ""
 
-msgid "Fixed deprecated fields: "
-msgstr ""
-
-msgid "Force ASN lookup and prefer target ASN information when selecting nodes for a more stable experience"
+msgid "Fixed deprecated fields:"
 msgstr ""
 
 msgid "Force DNS Forwarding"
 msgstr ""
 
-msgid "Force ECS Override"
-msgstr ""
-
-msgid "Full URL / no protocol prefix"
-msgstr ""
-
 msgid "Generate Configuration"
 msgstr ""
 
-msgid "Generate error: "
+msgid "Generate error:"
 msgstr ""
 
-msgid "Generate failed: "
+msgid "Generate failed:"
 msgstr ""
 
-msgid "Generated: "
+msgid "Generated:"
 msgstr ""
 
 msgid "Generating…"
@@ -680,16 +578,10 @@ msgstr ""
 msgid "GeoIP update failed"
 msgstr ""
 
-msgid "GitHub acceleration prefix"
-msgstr ""
-
 msgid "Global"
 msgstr ""
 
 msgid "Health check failed"
-msgstr ""
-
-msgid "Health check in progress…"
 msgstr ""
 
 msgid "Health check passed"
@@ -701,7 +593,7 @@ msgstr ""
 msgid "HTTP Port"
 msgstr ""
 
-msgid "Import failed: "
+msgid "Import failed:"
 msgstr ""
 
 msgid "Import Restore"
@@ -714,21 +606,6 @@ msgid "Information Input"
 msgstr ""
 
 msgid "Initializing…"
-msgstr ""
-
-msgid "Intercept IPv6 DNS traffic to prevent devices with hard-coded DNS from bypassing the traffic."
-msgstr ""
-
-msgid "IP / CIDR (e.g. 8.8.8.8/32)"
-msgstr ""
-
-msgid "IP Allowlist"
-msgstr ""
-
-msgid "IP Blocklist"
-msgstr ""
-
-msgid "IP rules do not trigger DNS resolution"
 msgstr ""
 
 msgid "IPv4 DNS Hijack"
@@ -749,9 +626,6 @@ msgstr ""
 msgid "Keep the default if unsure."
 msgstr ""
 
-msgid "LAN Control"
-msgstr ""
-
 msgid "%d updates available"
 msgstr ""
 
@@ -770,10 +644,7 @@ msgstr ""
 msgid "Last check: %d hours ago"
 msgstr ""
 
-msgid "Last run: "
-msgstr ""
-
-msgid "LightGBM model file download URL; leave blank to use the default official URL"
+msgid "Last run:"
 msgstr ""
 
 msgid "LightGBM model updated successfully"
@@ -803,19 +674,10 @@ msgstr ""
 msgid "mihomo restarted successfully, please wait for servers to come online."
 msgstr ""
 
-msgid "mihomo runs as-is for nikki/OpenClash compatibility; sing-box automatically upgrades old formats for momo/homeproxy compatibility.<br>"
-msgstr ""
-
 msgid "mihomo Stable"
 msgstr ""
 
 msgid "mihomo started successfully, please wait for servers to come online."
-msgstr ""
-
-msgid "mihomo writes the ecs parameter to DNS URLs; sing-box writes dns.client_subnet. Leave empty to skip."
-msgstr ""
-
-msgid "Mixed Mode"
 msgstr ""
 
 msgid "Mixed Port"
@@ -833,19 +695,16 @@ msgstr ""
 msgid "Model is already up to date"
 msgstr ""
 
-msgid "Model not installed"
-msgstr ""
-
 msgid "Network Stack"
-msgstr ""
-
-msgid "Network Stack Type"
 msgstr ""
 
 msgid "No auto setup result yet"
 msgstr ""
 
 msgid "No component update logs yet"
+msgstr ""
+
+msgid "No sing-box profile available, the current core keeps running. Stop the service, switch to sing-box, then import one on the Configuration page."
 msgstr ""
 
 msgid "No configuration file found. Import a subscription or upload a configuration on the Configuration page first."
@@ -872,9 +731,6 @@ msgstr ""
 msgid "Node Subscription"
 msgstr ""
 
-msgid "Node weight bonus. <1 means lower priority, >1 means higher priority. Modify as needed; leave blank to skip policy-priority injection."
-msgstr ""
-
 msgid "Not installed"
 msgstr ""
 
@@ -896,31 +752,16 @@ msgstr ""
 msgid "Open Dashboard"
 msgstr ""
 
-msgid "TUN stack is used when either TCP or UDP mode is TUN."
-msgstr ""
-
 msgid "OpenClash is enabled; disable it first to avoid rule conflicts"
 msgstr ""
 
-msgid "OpenClash/Nikki Loopback DNS Compatibility"
-msgstr ""
-
-msgid "Operation failed: "
-msgstr ""
-
-msgid "Optional compatibility for normal managed mode. At runtime, replace only proxy node resolvers that point back to the imported configuration's own DNS listener with the proxy-server-nameserver setting. Core Only mode stays verbatim; the source configuration and unrelated local DNS services remain unchanged."
-msgstr ""
-
-msgid "Other Configuration Files (upload / overwrite output)"
+msgid "Operation failed:"
 msgstr ""
 
 msgid "Output file name (without extension, blank to auto-fill)"
 msgstr ""
 
 msgid "Overseas"
-msgstr ""
-
-msgid "Overseas Encrypted DNS (anti-pollution)"
 msgstr ""
 
 msgid "Overview"
@@ -935,7 +776,7 @@ msgstr ""
 msgid "Panel is downloading"
 msgstr ""
 
-msgid "Panel switch failed: "
+msgid "Panel switch failed:"
 msgstr ""
 
 msgid "Panel UI"
@@ -951,9 +792,6 @@ msgid "Paste subscription URL (supports vmess / vless / trojan, etc.)"
 msgstr ""
 
 msgid "Pause"
-msgstr ""
-
-msgid "Period for automatically fetching a new model; also controls the cron trigger frequency, default 72 hours"
 msgstr ""
 
 msgid "Please enter a remote template URL"
@@ -989,9 +827,6 @@ msgstr ""
 msgid "Processing…"
 msgstr ""
 
-msgid "Protocol"
-msgstr ""
-
 msgid "Proxy"
 msgstr ""
 
@@ -1005,9 +840,6 @@ msgid "IPv6"
 msgstr ""
 
 msgid "MAC"
-msgstr ""
-
-msgid "Rules are matched from top to bottom. Unmatched devices use DNS takeover and proxy by default."
 msgstr ""
 
 msgid "Proxy Authentication"
@@ -1034,13 +866,7 @@ msgstr ""
 msgid "Random"
 msgstr ""
 
-msgid "Ready · "
-msgstr ""
-
-msgid "Ready ✓"
-msgstr ""
-
-msgid "Recommended "
+msgid "Ready ·"
 msgstr ""
 
 msgid "Recommended"
@@ -1058,13 +884,7 @@ msgstr ""
 msgid "Refresh Access Check"
 msgstr ""
 
-msgid "Regular domains only use overseas DNS and DNS connections follow proxy rules; DoT/DoQ (port 853) is blocked and IPv6 resolution is disabled. Takes effect after restart.<br>"
-msgstr ""
-
 msgid "Regularly update rule data"
-msgstr ""
-
-msgid "Reject proxied UDP 443 so some apps fall back to TCP. Try only when downloads or video stall."
 msgstr ""
 
 msgid "Relay"
@@ -1079,9 +899,6 @@ msgstr ""
 msgid "Removing Cron scheduled tasks"
 msgstr ""
 
-msgid "Requires MMDB. If enabled while the local GeoIP database is missing, the core may fail to start. Usually not needed."
-msgstr ""
-
 msgid "Restarting client..."
 msgstr ""
 
@@ -1094,7 +911,7 @@ msgstr ""
 msgid "Restore Defaults"
 msgstr ""
 
-msgid "Restore failed: "
+msgid "Restore failed:"
 msgstr ""
 
 msgid "Restoring…"
@@ -1106,22 +923,13 @@ msgstr ""
 msgid "Rule"
 msgstr ""
 
-msgid "Rule data includes China allowlist (direct IP ranges) and GeoIP / GeoSite databases"
-msgstr ""
-
-msgid "Rule mode (same syntax as rules)"
-msgstr ""
-
 msgid "Rules and Control"
 msgstr ""
 
 msgid "Run Mode"
 msgstr ""
 
-msgid "Run mode setting failed: "
-msgstr ""
-
-msgid "Run only the core with your imported configuration, without taking over firewall / DNS / routing.<br>"
+msgid "Run mode setting failed:"
 msgstr ""
 
 msgid "Running degraded"
@@ -1136,16 +944,13 @@ msgstr ""
 msgid "Sample Rate"
 msgstr ""
 
-msgid "sample-rate, 1 = sample every latency test; increase to reduce sampling frequency"
-msgstr ""
-
 msgid "Save"
 msgstr ""
 
 msgid "Save Configuration"
 msgstr ""
 
-msgid "Save failed: "
+msgid "Save failed:"
 msgstr ""
 
 msgid "Scheduled Log Cleanup"
@@ -1161,9 +966,6 @@ msgid "Select a configuration above to edit it here"
 msgstr ""
 
 msgid "Select local template file"
-msgstr ""
-
-msgid "Select YAML file to upload"
 msgstr ""
 
 msgid "Selector"
@@ -1194,9 +996,6 @@ msgid "sing-box Configuration Files"
 msgstr ""
 
 msgid "sing-box core not detected; download sing-box from the System page"
-msgstr ""
-
-msgid "sing-box Independent DNS Cache"
 msgstr ""
 
 msgid "sing-box restarted successfully, please wait for servers to come online."
@@ -1232,9 +1031,6 @@ msgstr ""
 msgid "Smart Policy Settings"
 msgstr ""
 
-msgid "smart-collector-size, maximum retained training samples, default 100"
-msgstr ""
-
 msgid "Sniffer (streaming compatibility)"
 msgstr ""
 
@@ -1247,13 +1043,10 @@ msgstr ""
 msgid "Start downloading LightGBM model: $1"
 msgstr ""
 
-msgid "Start failed: "
+msgid "Start failed:"
 msgstr ""
 
 msgid "Start Service"
-msgstr ""
-
-msgid "Started ("
 msgstr ""
 
 msgid "Starting client"
@@ -1322,16 +1115,16 @@ msgstr ""
 msgid "Switch Profile"
 msgstr ""
 
-msgid "Switch configuration failed: "
+msgid "Switch configuration failed:"
 msgstr ""
 
-msgid "Switch failed: "
+msgid "Switch failed:"
 msgstr ""
 
-msgid "Switched to "
+msgid "Switched to"
 msgstr ""
 
-msgid "Switching to "
+msgid "Switching to"
 msgstr ""
 
 msgid "Syncing"
@@ -1355,10 +1148,10 @@ msgstr ""
 msgid "Template Selection"
 msgstr ""
 
-msgid "Template upload failed: "
+msgid "Template upload failed:"
 msgstr ""
 
-msgid "Template uploaded: "
+msgid "Template uploaded:"
 msgstr ""
 
 msgid "Test and Apply"
@@ -1397,9 +1190,6 @@ msgstr ""
 msgid "Transparent Proxy"
 msgstr ""
 
-msgid "TUN Mode"
-msgstr ""
-
 msgid "TUN Network Stack"
 msgstr ""
 
@@ -1424,13 +1214,10 @@ msgstr ""
 msgid "Update available"
 msgstr ""
 
-msgid "Update components individually. Click Check Updates to refresh versions."
-msgstr ""
-
 msgid "Update failed"
 msgstr ""
 
-msgid "Update failed: "
+msgid "Update failed:"
 msgstr ""
 
 msgid "Update interval (hours)"
@@ -1446,9 +1233,6 @@ msgid "Update Model"
 msgstr ""
 
 msgid "Update Subscription"
-msgstr ""
-
-msgid "Update succeeded"
 msgstr ""
 
 msgid "Updating"
@@ -1469,13 +1253,10 @@ msgstr ""
 msgid "Upload"
 msgstr ""
 
-msgid "Upload Configuration File"
-msgstr ""
-
 msgid "Upload failed"
 msgstr ""
 
-msgid "Upload failed: "
+msgid "Upload failed:"
 msgstr ""
 
 msgid "Upload offset mismatch"
@@ -1484,7 +1265,7 @@ msgstr ""
 msgid "Upload JSON Configuration"
 msgstr ""
 
-msgid "Upload succeeded: "
+msgid "Upload succeeded:"
 msgstr ""
 
 msgid "Upload YAML Template"
@@ -1499,34 +1280,16 @@ msgstr ""
 msgid "Use DNS"
 msgstr ""
 
-msgid "Use LightGBM model to predict weights"
-msgstr ""
-
-msgid "Used to resolve DoH/DoT/DoQ server domains; plain IP DNS is recommended."
-msgstr ""
-
 msgid "User-Agent (UA)"
 msgstr ""
 
 msgid "Username"
 msgstr ""
 
-msgid "Virtual IP Ping Hijacking"
-msgstr ""
-
 msgid "Wait for the current task to complete"
 msgstr ""
 
 msgid "Waiting for data..."
-msgstr ""
-
-msgid "When downloading core/data components, this prefix will be used first (a slash is required at the end). Leave blank to use the built-in gh-proxy.com and ghfast.top alternative sources."
-msgstr ""
-
-msgid "When enabled, direct / proxy / fallback roles each use an independent DNS cache. Useful when the same domain needs different resolver chains by routing. Usually not needed."
-msgstr ""
-
-msgid "When enabled, sniffer configuration is injected automatically to improve streaming domain detection and routing stability."
 msgstr ""
 
 msgid "YAML Subscription Conversion"
@@ -1541,16 +1304,13 @@ msgstr ""
 msgid "⏳ Fetching configuration..."
 msgstr ""
 
-msgid "⏳ Starting update task..."
-msgstr ""
-
 msgid "⏳ Submitting download task..."
 msgstr ""
 
-msgid "✗ Fetch error: "
+msgid "✗ Fetch error:"
 msgstr ""
 
-msgid "✗ Fetch failed: "
+msgid "✗ Fetch failed:"
 msgstr ""
 
 msgid "✗ Panel update timeout"
@@ -1565,8 +1325,11 @@ msgstr ""
 msgid "✗ Start failed"
 msgstr ""
 
-msgid "✗ Start failed: "
+msgid "✗ Start failed:"
 msgstr ""
 
 msgid "✗ Submission failed"
+msgstr ""
+
+msgid "New panel is downloading and will switch when ready"
 msgstr ""

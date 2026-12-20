@@ -5,7 +5,7 @@ PKG_UPSTREAM_VERSION:=1.19.35
 PKG_UPSTREAM_TAG:=v$(PKG_UPSTREAM_VERSION)
 PKG_SHORT_SHA:=af0c8cd
 
-PKG_VERSION:=2026.12.14.$(PKG_UPSTREAM_VERSION)
+PKG_VERSION:=2026.12.20.$(PKG_UPSTREAM_VERSION)
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-stable-$(PKG_UPSTREAM_TAG)-$(PKG_SHORT_SHA).tar.gz
@@ -36,7 +36,7 @@ define Package/clashoo
   SECTION:=net
   CATEGORY:=Network
   TITLE:=Clashoo (Mihomo)
-  DEPENDS:=$(GO_ARCH_DEPENDS) +ca-bundle +curl +yq +firewall4 +ip-full +coreutils-nohup +coreutils-timeout +kmod-inet-diag +kmod-nft-socket +kmod-nft-tproxy +kmod-tun +kmod-dummy +unzip
+  DEPENDS:=$(GO_ARCH_DEPENDS) +ca-bundle +curl +yq +firewall4 +ucode +ucode-mod-fs +ucode-mod-uci +ip-full +coreutils-nohup +coreutils-timeout +kmod-inet-diag +kmod-nft-socket +kmod-nft-tproxy +kmod-tun +kmod-dummy +unzip
   PROVIDES:=mihomo clash-meta
 endef
 
@@ -59,6 +59,8 @@ define Package/clashoo/install
 
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_DIR) $(1)/etc/config
+	$(INSTALL_DIR) $(1)/usr/share/nftables.d/chain-pre/input
+	$(INSTALL_DIR) $(1)/usr/share/nftables.d/chain-pre/forward
 	$(INSTALL_DIR) $(1)/etc/clashoo
 	$(INSTALL_DIR) $(1)/etc/clashoo/provider
 	$(INSTALL_DIR) $(1)/etc/clashoo/proxyprovider
@@ -72,6 +74,8 @@ define Package/clashoo/install
 
 	$(INSTALL_BIN) $(CURDIR)/files/etc/init.d/clashoo $(1)/etc/init.d/clashoo
 	$(INSTALL_CONF) $(CURDIR)/files/etc/config/clashoo $(1)/etc/config/clashoo
+	ln -sf /var/run/clash/fw4_tun_input.nft $(1)/usr/share/nftables.d/chain-pre/input/99-clashoo-tun.nft
+	ln -sf /var/run/clash/fw4_tun_forward.nft $(1)/usr/share/nftables.d/chain-pre/forward/99-clashoo-tun.nft
 	$(INSTALL_DATA) $(CURDIR)/files/etc/config/clashoo $(1)/usr/share/clashoo/clashoo.default
 	$(CP) $(CURDIR)/files/usr/share/clashoo/* $(1)/usr/share/clashoo/
 	$(INSTALL_BIN) $(CURDIR)/files/usr/share/clashoo/migrate_lan_acl.sh $(1)/usr/share/clashoo/migrate_lan_acl.sh
@@ -79,8 +83,6 @@ define Package/clashoo/install
 	$(INSTALL_BIN) $(CURDIR)/files/usr/share/clashoo/detect_core_arch.sh $(1)/usr/share/clashoo/detect_core_arch.sh
 	$(INSTALL_BIN) $(CURDIR)/files/usr/share/clashoo/diagnose_bypass.sh $(1)/usr/share/clashoo/diagnose_bypass.sh
 
-	$(RM) $(1)/usr/share/clashoo/dashboard
-	$(RM) $(1)/usr/share/clashoo/yacd
 	$(RM) $(1)/usr/share/clashoo/update.log
 	$(RM) $(1)/usr/share/clashoo/geoip.log
 	$(RM) $(1)/usr/share/clashoo/core_down_complete
@@ -127,7 +129,8 @@ if [ -z "$${IPKG_INSTROOT}" ]; then
 	rm -f /usr/share/clashoo/check_luci_version.sh /usr/share/clashoo/check_clash_meta_version.sh /usr/share/clashoo/check_mihomo_core_version.sh
 	rm -f /usr/share/clashoo/cuslist.sh /usr/share/clashoo/groups.sh /usr/share/clashoo/load_groups.sh /usr/share/clashoo/panel_diag.sh
 	rm -f /usr/share/clashoo/rmlist.sh /usr/share/clashoo/uplist.sh /usr/share/clashoo/rpc_restart_async.sh /usr/share/clashoo/rpc_update_china_ip_async.sh
-	rm -rf /usr/share/clashoo/create
+	rm -f /usr/share/clashoo/clashoo_real.txt
+	rm -rf /usr/share/clashoo/create /www/luci-static/yacd
 	# 旧方案把 stable 内核放在 /usr/bin/mihomo-stable，现方案改用
 	# /usr/libexec/clashoo/mihomo-stable（随包）+ /usr/share/clashoo/bin/（自定义下载）。
 	# preinst 已把它抄到 /usr/share/clashoo/bin/mihomo-stable，确认内容相同后才删

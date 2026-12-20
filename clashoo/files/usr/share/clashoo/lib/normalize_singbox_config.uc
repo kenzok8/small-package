@@ -305,10 +305,6 @@ function local_rule_set_path(tag) {
 	return '';
 }
 
-function keep_remote_rule_set(rs) {
-	return false;
-}
-
 function normalize_rule_set_url(url) {
 	url = url || '';
 	url = replace(url, /^https:\/\/gh-proxy\.com\//, '');
@@ -319,6 +315,14 @@ function normalize_rule_set_url(url) {
 	if (m)
 		return 'https://cdn.jsdelivr.net/gh/' + m[1] + '/' + m[2] + '@' + m[3] + '/' + m[4];
 	return url;
+}
+
+function keep_remote_rule_set(rs) {
+	// sing-box aborts start when an uncached remote rule-set fails its first download, so keep
+	// only URLs we can rewrite to the CN-reachable jsDelivr mirror; drop the rest as before.
+	if (!rs || !s_len(rs.url || ''))
+		return false;
+	return match(normalize_rule_set_url(rs.url), /^https:\/\/cdn\.jsdelivr\.net\//) != null;
 }
 
 function has_route_rule_set(tag) {
@@ -411,6 +415,25 @@ function matcher_rule(matcher, server_tag) {
 	return r;
 }
 
+function is_domestic_dns_uri(uri) {
+	let u = lc(uri || '');
+	return match(u, /alidns|doh\.pub|dnspod|dns\.pub|223\.5\.5\.5|223\.6\.6\.6|119\.29\.29\.29|119\.28\.28\.28|114\.114\.|180\.184\.|1\.2\.4\.8|onedns/) != null;
+}
+
+function first_non_domestic(arr, fallback) {
+	for (let item in (arr || []))
+		if (s_len(item) && !is_domestic_dns_uri(item))
+			return item;
+	return fallback;
+}
+
+function first_domestic(arr, fallback) {
+	for (let item in (arr || []))
+		if (s_len(item) && is_domestic_dns_uri(item))
+			return item;
+	return first_or(arr, fallback);
+}
+
 function apply_dns_from_uci() {
 	cfg.dns = cfg.dns || {};
 	/* strip mihomo-style DNS fields (enable/ipv6/listen/fake-ip-filter/nameserver...)
@@ -444,33 +467,98 @@ function apply_dns_from_uci() {
 	if (!length(bootstrap))
 		bootstrap = uci_list('defaul_nameserver');
 	let resolver_uri = first_or(bootstrap, '223.5.5.5');
-	let direct_uri = first_or(dns_servers_by_role('direct-nameserver'), first_or(dns_servers_by_role('proxy-server-nameserver'), 'https://doh.pub/dns-query'));
-	let proxy_uri = first_or(dns_servers_by_role('nameserver'), first_or(dns_servers_by_role('fallback'), 'https://1.1.1.1/dns-query'));
+	// Domestic direct DNS prefers direct-nameserver, then domestic nameserver.
+	let direct_uri = first_domestic(dns_servers_by_role('direct-nameserver'),
+		first_domestic(dns_servers_by_role('nameserver'), 'https://dns.alidns.com/dns-query'));
+	// Remote proxy DNS must never accidentally pick domestic nameserver (e.g. alidns);
+	// prefer overseas fallback / proxy-server-nameserver, else Cloudflare DoH.
+	let proxy_uri = first_non_domestic(dns_servers_by_role('fallback'),
+		first_non_domestic(dns_servers_by_role('proxy-server-nameserver'),
+			first_non_domestic(dns_servers_by_role('nameserver'), 'https://1.1.1.1/dns-query')));
 
 	let servers = [];
 	push(servers, dns_server_obj(resolver_uri, 'dns_resolver', 'udp'));
 	push(servers, dns_server_obj(direct_uri, 'dns_direct', 'udp'));
-	push(servers, dns_server_obj(proxy_uri, 'dns_proxy', 'tls'));
+	push(servers, dns_server_obj(proxy_uri, 'dns_proxy', 'https'));
+	push(servers, { type: 'udp', tag: 'dns_lan', server: '127.0.0.1', server_port: 53, detour: direct_outbound_tag() });
 
 	let enhanced = uci_opt('enhanced_mode', 'fake-ip');
+	let leak_protect = opt_bool(uci_opt('dns_leak_protect', '1'), true);
+	let enable_ipv6 = opt_bool(uci_opt('enable_ipv6', '0'), false);
+	let ipv6_proxy = opt_bool(uci_opt('ipv6_proxy', '0'), false);
 	if (enhanced == 'fake-ip') {
-		let fake_range = uci_opt('fake_ip_range', '198.18.0.1/16');
-		push(servers, {
+		let fake_range = uci_opt('fake_ip_range', '198.18.0.1/16') || '198.18.0.1/16';
+		let fake_range6 = uci_opt('fake_ip_range6', 'fc00::/18') || 'fc00::/18';
+		let fake_srv = {
 			type: 'fakeip',
 			tag: 'dns_fakeip',
-			inet4_range: fake_range || '198.18.0.1/16',
-			inet6_range: 'fc00::/18'
-		});
+			inet4_range: fake_range
+		};
+		if (enable_ipv6)
+			fake_srv.inet6_range = fake_range6;
+		push(servers, fake_srv);
+	}
+
+	// Ensure local geosite-cn rule-set is available for CN-whitelist real-IP resolution.
+	let cn_rs_tag = '';
+	if (has_route_rule_set('geosite-cn'))
+		cn_rs_tag = 'geosite-cn';
+	else if (has_route_rule_set('cn'))
+		cn_rs_tag = 'cn';
+	else if (has_route_rule_set('geolocation-cn'))
+		cn_rs_tag = 'geolocation-cn';
+	else {
+		add_remote_rule_set('geosite-cn',
+			'https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/sing/geo/geosite/cn.srs');
+		cn_rs_tag = 'geosite-cn';
 	}
 
 	let rules = [];
-	push(servers, { type: 'udp', tag: 'dns_foreign', server: '1.1.1.1' });
-		if (enhanced == 'fake-ip') {
-			push(rules, {
-				rule_set: 'geolocation-!cn',
-				server: 'dns_fakeip'
-			});
-		}
+	// Disable browser/OS DoH canary & DDR auto-discovery so clients cannot bypass router DNS.
+	if (leak_protect) {
+		push(rules, {
+			domain: ['use-application-dns.net', 'mask.icloud.com', 'mask-h2.icloud.com', '_dns.resolver.arpa'],
+			action: 'reject'
+		});
+	}
+
+	// Forward local LAN/DHCP/PTR domains to local dnsmasq, only when LAN :53 bypasses dnsmasq;
+	// in forwarder mode dnsmasq already forwards to the core, so this would loop.
+	if (opt_bool(uci_opt('dns_direct_hijack', '0'), false)) {
+		push(rules, {
+			domain_suffix: ['.lan', '.local', '.arpa', 'localhost'],
+			server: 'dns_lan'
+		});
+	}
+
+	// Closed-loop fail-closed DNS model:
+	// 1) Domestic CN domains resolve to real IPs via dns_direct (so firewall bypasses core).
+	// 2) Suppress overseas AAAA via instant NOERROR when IPv6 proxy is disabled (no 2-5s drop timeout).
+	// 3) Everything else defaults to Fake-IP (or dns_proxy when redir-host), preventing leaks.
+	push(rules, {
+		rule_set: cn_rs_tag,
+		server: 'dns_direct'
+	});
+
+	if (leak_protect && !ipv6_proxy) {
+		push(rules, { query_type: ['AAAA'], action: 'predefined', rcode: 'NOERROR' });
+	}
+
+	// Carrier VoWiFi ePDG requires real IP resolution so IPsec bypasses TUN/TProxy cleanly.
+	push(rules, {
+		domain_suffix: ['3gppnetwork.org'],
+		server: 'dns_direct'
+	});
+
+	if (enhanced == 'fake-ip') {
+		// fakeip has no inet6_range without enable_ipv6 and would SERVFAIL AAAA; answer empty instead.
+		if (!enable_ipv6 && !(leak_protect && !ipv6_proxy))
+			push(rules, { query_type: ['AAAA'], action: 'predefined', rcode: 'NOERROR' });
+		push(rules, {
+			query_type: enable_ipv6 ? ['A', 'AAAA'] : ['A'],
+			server: 'dns_fakeip'
+		});
+	}
 
 	let clean_servers = [];
 	for (let s in servers)
@@ -479,13 +567,8 @@ function apply_dns_from_uci() {
 	cfg.dns.servers = clean_servers;
 	cfg.dns.rules = rules;
 
-	/* Keep bootstrap direct; proxy unmatched queries in strict mode. */
-	if (opt_bool(uci_opt('dns_leak_protect', '0'), false)) {
-		cfg.dns.final = 'dns_proxy';
-		if (!opt_bool(uci_opt('ipv6_proxy', '0'), false))
-			unshift(cfg.dns.rules, { query_type: ['AAAA'], action: 'reject', method: 'drop' });
-	} else
-		cfg.dns.final = 'dns_direct';
+	// Non-A/AAAA records (TXT/SRV/HTTPS/SVCB) and redir-host fallback stay fail-closed via dns_proxy.
+	cfg.dns.final = leak_protect ? 'dns_proxy' : 'dns_direct';
 
 	let ecs = trim_s(uci_opt('dns_ecs', ''));
 	if (s_len(ecs))
@@ -498,9 +581,9 @@ function apply_dns_from_uci() {
 	else
 		delete cfg.dns.independent_cache;
 
-		/* sing-box 1.14 requires this (else Fatal); dns_resolver is DIRECT so first-start node lookups use direct DNS */
-		cfg.route.default_domain_resolver = 'dns_resolver';
-	}
+	/* sing-box 1.14 requires this (else Fatal); dns_resolver is DIRECT so first-start node lookups use direct DNS */
+	cfg.route.default_domain_resolver = 'dns_resolver';
+}
 
 let inbounds = cfg.inbounds || [];
 let normalized = [];
@@ -547,7 +630,7 @@ for (let ib in inbounds) {
 			continue;
 		ib.type = 'redirect';
 		ib.tag = 'redirect-in';
-		ib.listen = '0.0.0.0';
+		ib.listen = '::';
 		ib.listen_port = redir_port;
 		has_redirect = true;
 		push(normalized, ib);
@@ -559,9 +642,12 @@ for (let ib in inbounds) {
 			continue;
 		ib.type = 'tproxy';
 		ib.tag = 'tproxy-in';
-		ib.listen = '0.0.0.0';
+		ib.listen = '::';
 		ib.listen_port = tproxy_port;
-		ib.network = 'udp';
+		if (uci_opt('tcp_mode', '') == 'tproxy')
+			delete ib.network;
+		else
+			ib.network = 'udp';
 		has_tproxy = true;
 		push(normalized, ib);
 		continue;
@@ -572,7 +658,7 @@ for (let ib in inbounds) {
 			continue;
 		ib.type = 'mixed';
 		ib.tag = 'mixed-in';
-		ib.listen = '0.0.0.0';
+		ib.listen = '::';
 		ib.listen_port = mixed_port;
 		has_mixed = true;
 		push(normalized, ib);
@@ -584,7 +670,7 @@ for (let ib in inbounds) {
 			continue;
 		ib.type = 'direct';
 		ib.tag = 'dns-in';
-		ib.listen = '0.0.0.0';
+		ib.listen = '::';
 		ib.listen_port = dns_port;
 		has_dns_in = true;
 		push(normalized, ib);
@@ -598,7 +684,7 @@ if (!has_redirect) {
 	push(normalized, {
 		type: 'redirect',
 		tag: 'redirect-in',
-		listen: '0.0.0.0',
+		listen: '::',
 		listen_port: redir_port
 	});
 }
@@ -607,7 +693,7 @@ if (!has_mixed) {
 	push(normalized, {
 		type: 'mixed',
 		tag: 'mixed-in',
-		listen: '0.0.0.0',
+		listen: '::',
 		listen_port: mixed_port
 	});
 }
@@ -630,20 +716,22 @@ if (wants_tun && !has_tun) {
 }
 
 if (!has_tproxy) {
-	push(normalized, {
+	let tp_ib = {
 		type: 'tproxy',
 		tag: 'tproxy-in',
-		listen: '0.0.0.0',
-		listen_port: tproxy_port,
-		network: 'udp'
-	});
+		listen: '::',
+		listen_port: tproxy_port
+	};
+	if (uci_opt('tcp_mode', '') != 'tproxy')
+		tp_ib.network = 'udp';
+	push(normalized, tp_ib);
 }
 
 if (!has_dns_in) {
 	push(normalized, {
 		type: 'direct',
 		tag: 'dns-in',
-		listen: '0.0.0.0',
+		listen: '::',
 		listen_port: dns_port
 	});
 }
@@ -733,7 +821,7 @@ cfg.route.auto_detect_interface = true;
 apply_dns_from_uci();
 
 /* DNS leak protection: reject DoT/DoQ (853) to force DNS through the core; after hijack-dns so the dns inbound survives */
-if (opt_bool(uci_opt('dns_leak_protect', '0'), false)) {
+if (opt_bool(uci_opt('dns_leak_protect', '1'), true)) {
 	let _has_853 = false;
 	for (let _r in cfg.route.rules) {
 		if (_r && type(_r) == 'object' && _r.action == 'reject' && _r.port) {
@@ -760,7 +848,7 @@ if (opt_bool(uci_opt('dns_leak_protect', '0'), false)) {
 	}
 }
 
-/* ===== Custom routing rules (UCI: config addtype) -> route.rules, mirrors mihomo iprules.sh =====
+/* ===== Custom routing rules (UCI: config addtype) -> route.rules, mirrors compile_mihomo.uc =====
  * User "domain/IP -> direct/proxy" rules from LuCI, inserted after the DNS funnel
  * (hijack-dns / 853-reject) and before other rules, so overrides win without bypassing it. */
 let _proxy_outbound_tag = function() {

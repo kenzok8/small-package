@@ -9,6 +9,10 @@ packages are listed at
 
 ## Unreleased
 
+- **Pick the provider tiles** (#308). With tiles from more than three
+  packages, Customize now lists them all and lets you choose which three
+  show. Only those are polled. Until you choose, the first three by ID
+  show as before. A chosen one that is missing keeps its place.
 - **Firewall Overview** (#321). When a side router shares its only
   active LAN with a private upstream gateway, masquerading alone no
   longer marks that LAN as exposed to the internet. Check the upstream

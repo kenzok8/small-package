@@ -8,7 +8,7 @@ config clashoo 'config'
 	option enable '0'
 	option dash_port '9090'
 	option dashboard_panel 'zashboard'
-	option level 'info'
+	option level 'warning'
 	option core '2'
 	option allow_lan '1'
 	option dnsforwader '1'
@@ -32,7 +32,7 @@ config clashoo 'config'
 	option same_tag '1'
 	option geoip_source '3'
 	option geoip_format 'mmdb'
-	option geodata_loader 'standard'
+	option geodata_loader 'memconservative'
 	option tproxy_port '7982'
 	option access_control '0'
 	option acl_migrated '1'
@@ -57,15 +57,17 @@ config clashoo 'config'
 	option ipv4_proxy '1'
 	option ipv6_proxy '1'
 	option fake_ip_ping_hijack '1'
-	option dns_leak_protect '0'
+	option dns_leak_protect '1'
+	option dns_direct_hijack '1'
+	option tun_dns_hijack '1'
 	option geoip_mmdb_url 'https://raw.githubusercontent.com/Loyalsoldier/geoip/release/Country.mmdb'
 	option geosite_url 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat'
 	option geoip_dat_url 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.dat'
 	option enable_udp '1'
-	option stack 'gvisor'
+	option stack 'mixed'
 	option bypass_china '1'
 	option bypass_china_ipv6 '1'
-	option bypass_port_mode 'common'
+	option bypass_port_mode 'all'
 	option sniffer_streaming '1'
 	option selection_cache '1'
 	option fake_ip_cache '1'
@@ -117,27 +119,26 @@ config dnsservers
 config dnsservers
 	option enabled '1'
 	option ser_type 'proxy-server-nameserver'
-	option ser_address '1.1.1.1'
-	option protocol 'tls://'
-	option ser_port '853'
-
-config dnsservers
-	option enabled '1'
-	option ser_type 'fallback'
-	option ser_address 'https://cloudflare-dns.com/dns-query'
+	option ser_address 'tls://1.1.1.1:853'
 	option protocol 'none'
 
 config dnsservers
 	option enabled '1'
 	option ser_type 'fallback'
-	option ser_address 'https://dns.google/dns-query'
+	option ser_address 'https://1.1.1.1/dns-query'
+	option protocol 'none'
+
+config dnsservers
+	option enabled '1'
+	option ser_type 'fallback'
+	option ser_address 'https://8.8.8.8/dns-query'
 	option protocol 'none'
 
 config dnsservers
 	option enabled '1'
 	option ser_type 'direct-nameserver'
-	option ser_address '223.5.5.5'
-	option protocol 'udp://'
+	option ser_address 'udp://223.5.5.5'
+	option protocol 'none'
 
 config dns_policy
 	option enabled '1'
@@ -145,12 +146,3 @@ config dns_policy
 	option matcher 'geosite:cn'
 	list nameserver 'https://dns.alidns.com/dns-query'
 	list nameserver 'https://doh.pub/dns-query'
-
-config authentication
-
-# default empty custom-rule row so the section shows the input form, not just an add
-# button; injectors skip rules with an empty ipaaddr, so it generates nothing until filled
-config addtype
-	option type 'DOMAIN-SUFFIX'
-	option pgroup 'DIRECT'
-	option ipaaddr ''

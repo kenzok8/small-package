@@ -44,6 +44,10 @@ config_needs_geosite() {
 	fi
 	_cfg="/etc/clashoo/config.yaml"
 	[ -f "$_cfg" ] || return 1
+	if [ "$(head -c 1 "$_cfg" 2>/dev/null)" = "{" ]; then
+		grep -Eqi '"GEOSITE,|"geosite:' "$_cfg"
+		return $?
+	fi
 	grep -Eq "^[[:space:]]*-[[:space:]]*[\"']?GEOSITE,|^[[:space:]]*geosite:[[:space:]]*|^[[:space:]]*'geosite:|^[[:space:]]*-[[:space:]]*[\"']?geosite:" "$_cfg"
 }
 
@@ -154,8 +158,8 @@ download_geosite() {
 		return 1
 	fi
 	mv -f "$tmp_target" /etc/clashoo/GeoSite.dat >/dev/null 2>&1 || return 1
-	cp -f /etc/clashoo/GeoSite.dat /etc/clashoo/geosite.dat >/dev/null 2>&1 || true
-	chmod 644 /etc/clashoo/GeoSite.dat /etc/clashoo/geosite.dat >/dev/null 2>&1
+	ln -sf /etc/clashoo/GeoSite.dat /etc/clashoo/geosite.dat >/dev/null 2>&1 || true
+	chmod 644 /etc/clashoo/GeoSite.dat >/dev/null 2>&1
 	log "GeoSite.dat updated"
 	return 0
 }

@@ -91,6 +91,7 @@ render_nft_set() {
 		print "set " set_name " {"
 		print "\ttype " set_type ";"
 		print "\tflags interval;"
+		print "\tpolicy performance;"
 		print "\tauto-merge;"
 		print "\telements = {"
 		first = 1

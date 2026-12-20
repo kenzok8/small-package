@@ -69,8 +69,13 @@ clashoo_detect_proxy() {
 		# prefer mixed-port (HTTP+SOCKS) over plain port; a single two-pattern
 		# sed would return whichever appears first by line order, so loop by key
 		for _cdp_key in mixed-port port socks-port; do
-			_cdp_port="$(sed -n "s/^[[:space:]]*${_cdp_key}:[[:space:]]*\([0-9][0-9]*\).*/\1/p" \
-				/etc/clashoo/config.yaml 2>/dev/null | head -n 1)"
+			# config.yaml may link to the compiled single-line JSON runtime config
+			if [ "$(head -c 1 /etc/clashoo/config.yaml 2>/dev/null)" = "{" ]; then
+				_cdp_port="$(jsonfilter -i /etc/clashoo/config.yaml -e "@[\"${_cdp_key}\"]" 2>/dev/null | head -n 1)"
+			else
+				_cdp_port="$(sed -n "s/^[[:space:]]*${_cdp_key}:[[:space:]]*\([0-9][0-9]*\).*/\1/p" \
+					/etc/clashoo/config.yaml 2>/dev/null | head -n 1)"
+			fi
 			[ -n "$_cdp_port" ] && break
 		done
 	fi

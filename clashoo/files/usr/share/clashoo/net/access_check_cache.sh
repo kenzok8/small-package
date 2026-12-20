@@ -131,13 +131,13 @@ proxy_listening() {
 	fi
 }
 
-# 并行探测，把 CPU 抢占窗口从串行 2s+ 压缩到最慢一路的耗时
+# 并行探测；直连侧仅测国内站点，绝不向国内 DNS 发起被墙域名查询（防止自制造 DNS 泄漏）
 f_db="${TMP_FILE}.db"
 f_dy="${TMP_FILE}.dy"
 f_pb="${TMP_FILE}.pb"
 f_py="${TMP_FILE}.py"
 probe_run "https://www.douyin.com/generate_204" "direct" >"$f_db" &
-probe_run "https://www.youtube.com/generate_204" "direct" >"$f_dy" &
+echo "ok=0 attempts=1 loss=1 avg_ms=0 code=skip" >"$f_dy"
 if proxy_listening; then
 	proxy_skipped=0
 	probe_run "https://www.douyin.com/generate_204" "proxy"  >"$f_pb" &

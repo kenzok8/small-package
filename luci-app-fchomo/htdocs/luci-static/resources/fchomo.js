@@ -752,7 +752,7 @@ const CBICopyValue = form.Value.extend({
 
 	renderCopyButton(getValue) {
 		return E('button', {
-			class: 'cbi-button cbi-button-positive',
+			class: 'cbi-button cbi-button-add',
 			click: ui.createHandlerFn(this, async () => {
 				try {
 					await navigator.clipboard.writeText(String(getValue() ?? ''));

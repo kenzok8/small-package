@@ -4,13 +4,10 @@
 
 import { readfile, writefile } from 'fs';
 
-// Standalone sing-box config version-migration, used by the init.d core-only
-// path to upgrade an imported config (momo/homeproxy/etc.) to the format the
-// current sing-box core accepts, WITHOUT clashoo normalize/takeover.
-//
-// IMPORTANT: migrate_singbox() below is kept byte-for-byte in sync with the
-// copy in luci-app-clashoo/.../luci.clashoo (the UI "migrate" button). If you
-// change one, change the other.
+// Standalone sing-box config version-migration: upgrades an imported config
+// (momo/homeproxy/etc.) in place to the format the current sing-box core
+// accepts, WITHOUT clashoo normalize/takeover. Called by init.d on every start
+// and by luci.clashoo (import, "migrate" button).
 
 function migrate_singbox(cfg) {
   // --- Fix DNS servers: address-based → type-based, remove detour ---

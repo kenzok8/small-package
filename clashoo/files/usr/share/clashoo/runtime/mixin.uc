@@ -32,10 +32,14 @@ v = a('p_mode');
 if (v == 'script') v = 'rule';
 if (v) cfg['mode'] = v;
 
-cfg['log-level']   = s(a('level'), 'info');
+cfg['log-level']   = s(a('level'), 'warning');
 cfg['allow-lan']   = ab('allow_lan');
 cfg['ipv6']        = ab('enable_ipv6');
 cfg['routing-mark'] = 6666;
+cfg['find-process-mode'] = 'off';
+cfg['tcp-concurrent'] = true;
+cfg['unified-delay'] = true;
+cfg['geodata-loader'] = s(a('geodata_loader'), 'memconservative');
 cfg['external-controller'] = '0.0.0.0:' + i(a('dash_port'), 9090);
 cfg['external-ui'] = './dashboard';
 cfg['secret']      = s(a('dash_pass'), '');
@@ -82,7 +86,7 @@ if (!tun_enabled) {
 let dns_port = i(a('listen_port'), 1053);
 cfg['dns'] = {
 	enable:         b(a('enable_dns')) != false,
-	listen:         '0.0.0.0:' + dns_port,
+	listen:         ':' + dns_port,
 	'enhanced-mode': s(a('enhanced_mode'), 'fake-ip'),
 	'fake-ip-range': s(a('fake_ip_range'), '198.18.0.1/16'),
 	'fake-ip-filter': [],
@@ -249,15 +253,14 @@ if (need_cn_rs) {
 
 
 /* ── authentication ────────────────────────────────── */
-if (ab('authentication')) {
-	cfg['authentication'] = [];
-	uci.foreach('clashoo', 'authentication', function(sec) {
-		if (sec.enabled != null && b(sec.enabled) == false) return;
-		let user = trim(sec.username || '');
-		let pass = trim(sec.password || '');
-		if (user) push(cfg['authentication'], user + ':' + pass);
-	});
-}
+let auth_entries = [];
+uci.foreach('clashoo', 'authentication', function(sec) {
+	if (sec.enabled != null && b(sec.enabled) == false) return;
+	let user = trim(sec.username || '');
+	let pass = trim(sec.password || '');
+	if (user) push(auth_entries, user + ':' + pass);
+});
+if (length(auth_entries)) cfg['authentication'] = auth_entries;
 
 /* ── hosts ────────────────────────────────────────── */
 cfg['hosts'] = {};

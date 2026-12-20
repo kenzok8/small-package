@@ -42,7 +42,16 @@ run_with_timeout() {
 resolve_real_ip() {
 	_host="$1"
 	[ -n "$_host" ] || return 0
-	for _dns in 223.5.5.5 119.29.29.29 1.1.1.1; do
+	# Never query domestic DNS for overseas domains (would cause DNS leak).
+	case "$_host" in
+		*.cn|*.douyin.com|*.bytedance.com|*.baidu.com|*.qq.com|*.taobao.com|*.bilibili.com|*.aliyun.com|*.163.com)
+			_dns_list="223.5.5.5 119.29.29.29"
+			;;
+		*)
+			return 0
+			;;
+	esac
+	for _dns in $_dns_list; do
 		_ip="$(run_with_timeout 1 nslookup "$_host" "$_dns" | awk '/^Address: /{print $2} /^Address [0-9]+: /{print $3}' | grep -E '^[0-9]+(\.[0-9]+){3}$' | tail -n1)"
 		[ -n "$_ip" ] && { printf '%s' "$_ip"; return; }
 	done

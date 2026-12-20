@@ -21,13 +21,13 @@ define Download/geoip
   HASH:=abfb82e23d03573848fd58c2504813a95ad409abec6e2b234f287a69bae54579
 endef
 
-GEOSITE_VER:=20261219053929
+GEOSITE_VER:=20261220034142
 GEOSITE_FILE:=dlc.dat.$(GEOSITE_VER)
 define Download/geosite
   URL:=https://github.com/v2fly/domain-list-community/releases/download/$(GEOSITE_VER)/
   URL_FILE:=dlc.dat
   FILE:=$(GEOSITE_FILE)
-  HASH:=422712ea16b3ea2229601edfa58d3f00a2866960e5a9e5132477a22442be03fa
+  HASH:=382e92c1865398994803e98fb2e9f8b085343c8cc77c7e1121f4606a198c67ed
 endef
 
 GEOSITE_IRAN_VER:=202610230802

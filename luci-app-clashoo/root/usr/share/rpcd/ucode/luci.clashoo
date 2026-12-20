@@ -2,8 +2,74 @@
 
 'use strict';
 
-import { access, popen, glob, readfile, writefile, stat, lstat, unlink, open, rename, rmdir, lsdir } from 'fs';
+import { access, popen, glob, readfile, writefile, stat, lstat, unlink, open, rename, rmdir, lsdir, readlink } from 'fs';
 import { cursor } from 'uci';
+import * as ubus from 'ubus';
+
+const BIN_META_CACHE_FILE = '/tmp/clashoo/bin_meta.json';
+const SVC_CACHE_TTL_MS = 300;
+let _ubus_conn = null;
+let _ubus_svc_cache = {};
+let _bin_meta_cache = null;
+
+function mono_ms() {
+	let c = clock(true);
+	return c ? (c[0] * 1000 + int(c[1] / 1000000)) : (time() * 1000);
+}
+
+function invalidate_svc_cache() {
+	_ubus_svc_cache = {};
+}
+
+function ubus_conn(force_reconnect) {
+	if (force_reconnect && _ubus_conn) {
+		try { _ubus_conn.disconnect(); } catch (e) {}
+		_ubus_conn = null;
+	}
+	if (_ubus_conn === null) {
+		try { _ubus_conn = ubus.connect() || false; } catch (e) { _ubus_conn = false; }
+	}
+	return _ubus_conn || null;
+}
+
+function load_bin_meta_cache() {
+	if (_bin_meta_cache !== null) return _bin_meta_cache;
+	_bin_meta_cache = {};
+	let raw = access(BIN_META_CACHE_FILE, 'r') ? readfile(BIN_META_CACHE_FILE) : '';
+	if (raw) {
+		try {
+			let parsed = json(raw);
+			if (type(parsed) == 'object') _bin_meta_cache = parsed;
+		} catch (e) {}
+	}
+	return _bin_meta_cache;
+}
+
+function save_bin_meta_cache() {
+	if (_bin_meta_cache === null) return;
+	system('mkdir -p /tmp/clashoo >/dev/null 2>&1');
+	let tmp = BIN_META_CACHE_FILE + '.tmp.' + time();
+	if (writefile(tmp, sprintf('%J', _bin_meta_cache)) !== null)
+		rename(tmp, BIN_META_CACHE_FILE);
+	else
+		unlink(tmp);
+}
+
+function cached_file_meta(key, path, compute_fn) {
+	let st = stat(path);
+	if (!st) return '';
+	let sig = st.mtime + ':' + st.size;
+	let cache = load_bin_meta_cache();
+	let entry = cache[key];
+	if (type(entry) == 'object' && entry.sig == sig && entry.val != null)
+		return entry.val;
+	let val = compute_fn() || '';
+	if (length(val) > 0) {
+		cache[key] = { sig: sig, val: val };
+		save_bin_meta_cache();
+	}
+	return val;
+}
 
 // 兼容 ucode < 2026-10-10：原生缺少 mkdtemp，改用 mktemp -d
 function mkdtemp(tpl) {
@@ -63,7 +129,6 @@ const TEMPLATE_BIND_FILE = '/usr/share/clashbackup/template_bindings.conf';
 const SINGBOX_DIR = '/usr/share/clashoo/config/singbox';
 const ACCESS_CACHE_FILE = '/tmp/clashoo_check_cache';
 const ACCESS_UPDATING_FLAG = '/tmp/clashoo/access_check_updating';
-const ACCESS_DAEMON_PID_FILE = '/tmp/clashoo/access_check_daemon.pid';
 const ACCESS_CACHE_TTL = 30;
 const ACCESS_UPDATING_TTL = 60;
 const OVERVIEW_STATS_CACHE_FILE = '/tmp/clashoo_overview_stats_cache.json';
@@ -166,9 +231,6 @@ return out;
 
 function dashboard_panel_dir(name) {
 if (name == 'metacubexd') return '/etc/clashoo/dashboard-metacubexd';
-if (name == 'yacd') return '/etc/clashoo/dashboard-yacd';
-if (name == 'zashboard') return '/etc/clashoo/dashboard-zashboard';
-if (name == 'razord') return '/etc/clashoo/dashboard-razord';
 return '/etc/clashoo/dashboard-zashboard';
 }
 
@@ -176,11 +238,18 @@ function activate_dashboard_panel(name) {
 let dir = dashboard_panel_dir(name);
 if (!access(dir + '/index.html', 'r'))
 return false;
-system('rm -rf /etc/clashoo/dashboard /www/luci-static/yacd >/dev/null 2>&1');
-system('ln -s ' + shell_quote(dir) + ' /etc/clashoo/dashboard >/dev/null 2>&1 || cp -a ' + shell_quote(dir) + ' /etc/clashoo/dashboard >/dev/null 2>&1');
-if (name == 'yacd')
-system('ln -s ' + shell_quote(dir) + ' /www/luci-static/yacd >/dev/null 2>&1');
+if (readlink('/etc/clashoo/dashboard') == dir)
 return true;
+system('rm -rf /etc/clashoo/dashboard >/dev/null 2>&1');
+system('ln -s ' + shell_quote(dir) + ' /etc/clashoo/dashboard >/dev/null 2>&1 || cp -a ' + shell_quote(dir) + ' /etc/clashoo/dashboard >/dev/null 2>&1');
+return true;
+}
+
+// 两款面板共用 /ui/，内核又不发缓存头；标识随面板和版本变化，拼进地址才不会打开缓存里的旧面板
+function dashboard_panel_key() {
+let st = stat('/etc/clashoo/dashboard/index.html');
+if (!st) return '';
+return replace(readlink('/etc/clashoo/dashboard') || '', /^.*dashboard-/, '') + '-' + st.mtime;
 }
 
 function get_core_type() {
@@ -206,13 +275,6 @@ return 'alpha';
 return 'stable';
 }
 
-function get_core_label(family, channel) {
-family = family || get_core_type();
-channel = channel || get_core_channel(family);
-let name = family == 'singbox' ? 'sing-box' : 'mihomo';
-return name + ' ' + (channel == 'smart' ? 'smart' : channel == 'alpha' ? 'alpha' : 'stable');
-}
-
 function get_mihomo_service_name() {
 for (let name in ['clashoo', 'clash']) {
   if (access('/etc/init.d/' + name, 'x')) return name;
@@ -224,18 +286,41 @@ function get_service_name() {
 return get_core_type() === 'singbox' ? 'clashoo' : get_mihomo_service_name();
 }
 
-// 只看 procd 自家实例 PID。pidof 会撞 openclash / nikki / passwall 的同名进程，
-// 用 ubus 走 procd 真相来源；instance 为空时保留旧的 wildcard 行为。
+// 只看 procd 自家实例 PID。通过原生 ubus IPC + 300ms 短窗缓存，避免 rpcd 常驻进程锁死旧状态。
 function procd_instance_pid(service, instance) {
-let filter = instance ? '@.' + service + '.instances.' + instance + '.pid' :
-  '@["' + service + '"].instances.*.pid';
-let query = '{"name":"' + service + '","verbose":true}';
-let p = popen('ubus call service list ' + shell_quote(query) +
-  ' 2>/dev/null | jsonfilter -e ' + shell_quote(filter) + ' 2>/dev/null | head -n1');
-if (!p) return 0;
-let s = trim(p.read('all'));
-p.close();
-let pid = int(s) || 0;
+let now = mono_ms();
+let entry = _ubus_svc_cache[service];
+let svc_data;
+if (type(entry) == 'object' && (now - entry.ts) >= 0 && (now - entry.ts) < SVC_CACHE_TTL_MS) {
+	svc_data = entry.data;
+} else {
+	svc_data = null;
+	let conn = ubus_conn(false);
+	if (conn) {
+		try { svc_data = conn.call('service', 'list', { name: service, verbose: true }); }
+		catch (e) { svc_data = null; }
+	}
+	if (svc_data == null) {
+		conn = ubus_conn(true);
+		if (conn) {
+			try { svc_data = conn.call('service', 'list', { name: service, verbose: true }); }
+			catch (e) { svc_data = null; }
+		}
+	}
+	svc_data = svc_data || {};
+	_ubus_svc_cache[service] = { ts: now, data: svc_data };
+}
+let insts = (svc_data[service] && svc_data[service].instances) ? svc_data[service].instances : null;
+if (type(insts) != 'object') return 0;
+let pid = 0;
+if (instance) {
+	pid = int((insts[instance] && insts[instance].pid) || 0) || 0;
+} else {
+	for (let k in keys(insts)) {
+		let p = int((insts[k] && insts[k].pid) || 0) || 0;
+		if (p > 0) { pid = p; break; }
+	}
+}
 if (pid > 0 && !access('/proc/' + pid, 'r')) pid = 0;
 return pid;
 }
@@ -351,14 +436,16 @@ return ip;
 
 function get_core_version(binary) {
 if (!binary) return '';
-let cmd = match(binary, /sing-box(-[a-z]+)?$/)
-? (shell_quote(binary) + ' version 2>&1 | head -1')
-: (shell_quote(binary) + ' -v 2>&1 | head -1');
-let p = popen(cmd);
-if (!p) return '';
-let v = trim(p.read('all'));
-p.close();
-return v;
+return cached_file_meta('ver:' + binary, binary, function() {
+	let cmd = match(binary, /sing-box(-[a-z]+)?$/)
+		? (shell_quote(binary) + ' version 2>&1 | head -1')
+		: (shell_quote(binary) + ' -v 2>&1 | head -1');
+	let p = popen(cmd);
+	if (!p) return '';
+	let v = trim(p.read('all'));
+	p.close();
+	return v;
+});
 }
 
 /* eBPF 入站只存在于第三方 mihomo 分支（如 alpha-smart-xxx-ebpf），
@@ -412,13 +499,25 @@ if (core == 'singbox' && dcore == '5') {
 return { error: 'invalid_core_target', message: '无效的内核类型与版本组合' };
 }
 
-let migrate_singbox;
+// 升级旧版 sing-box 字段；逻辑只在 clashoo 包里维护一份，失败返回 null
+function migrate_singbox(cfg) {
+	let p = popen('mktemp /tmp/clashoo_sb_migrate.XXXXXX 2>/dev/null');
+	let tmp = p ? trim(p.read('all') || '') : '';
+	if (p) p.close();
+	if (!tmp) return null;
+	let out = null;
+	if (writefile(tmp, sprintf('%J', cfg)) !== null &&
+	    system('ucode /usr/share/clashoo/lib/migrate_singbox.uc ' + shell_quote(tmp) + ' >/dev/null 2>&1') == 0) {
+		try { out = json(readfile(tmp)); } catch (e) {}
+	}
+	unlink(tmp);
+	return out;
+}
 
 function prepare_singbox_runtime(candidate, staged) {
 let active = candidate || uci_get('clashoo', 'config', 'singbox_active') || '';
-let src = active ? (SINGBOX_DIR + '/' + active) : SINGBOX_RUNTIME_CONFIG;
-if (!candidate && !access(src, 'r')) src = SINGBOX_RUNTIME_CONFIG;
-if (!access(src, 'r'))
+let src = SINGBOX_DIR + '/' + active;
+if (!active || !access(src, 'r'))
 	return { success: false, message: '请先生成或选择 sing-box 配置文件' };
 
 system('mkdir -p ' + shell_quote(SINGBOX_RUNTIME_DIR) + ' ' + shell_quote(SINGBOX_WORKDIR) + ' >/dev/null 2>&1');
@@ -436,6 +535,10 @@ if (!cfg || type(cfg) != 'object') {
 	return { success: false, message: 'sing-box 配置 JSON 无法解析' };
 }
 cfg = migrate_singbox(cfg);
+if (!cfg) {
+	unlink(tmp);
+	return { success: false, message: 'sing-box 配置格式升级失败' };
+}
 if (writefile(tmp, sprintf('%J\n', cfg)) === null) {
 	unlink(tmp);
 	return { success: false, message: '无法写入 sing-box 临时运行配置' };
@@ -480,42 +583,6 @@ if (system('mv -f ' + shell_quote(tmp) + ' ' + shell_quote(SINGBOX_RUNTIME_CONFI
 return { success: true };
 }
 
-function detect_firewall_backend() {
-if (system('command -v fw4 >/dev/null 2>&1') == 0) return 'fw4';
-if (system('command -v firewall >/dev/null 2>&1') == 0) return 'fw3';
-return '';
-}
-
-function detect_missing_fw4_tools() {
-let missing = [];
-if (system('command -v fw4 >/dev/null 2>&1') != 0) push(missing, 'fw4');
-if (system('command -v nft >/dev/null 2>&1') != 0) push(missing, 'nft');
-if (system('command -v ip >/dev/null 2>&1') != 0) push(missing, 'ip');
-return missing;
-}
-
-function get_profiles() {
-let profiles = [];
-let dirs = ['/etc/clashoo/profiles'];
-
-function has_profile_name(arr, name) {
-for (let i = 0; i < length(arr); i++)
-if (arr[i] == name) return true;
-return false;
-}
-
-for (let dir in dirs) {
-if (!access(dir, 'r')) continue;
-for (let f in (glob(dir + '/*.yaml') || [])) {
-let name = replace(f, dir + '/', '');
-if (name && name != 'config.yaml' && !has_profile_name(profiles, name))
-push(profiles, name);
-}
-if (length(profiles) > 0) break;
-}
-return profiles;
-}
-
 function format_log_dates(text) {
 return replace(text || '', /\d{4}-(\d{2}-\d{2}) /g, '$1 ');
 }
@@ -534,6 +601,19 @@ push(out, line);
 return join('\n', out);
 }
 
+// 核心多以 UTC 记时，按时间戳自带偏移换算成路由器本地时间，日期随之进位
+function core_local_time(date, time, offset) {
+let d = split(date, '-'), t = split(time, ':');
+let ts = timegm({
+    year: int(d[0], 10), mon: int(d[1], 10), mday: int(d[2], 10),
+    hour: int(t[0], 10), min: int(t[1], 10), sec: int(t[2], 10)
+});
+let o = match(offset || '', /([+-])(\d{2}):?(\d{2})$/);
+if (o) ts -= (o[1] === '-' ? -1 : 1) * (int(o[2], 10) * 3600 + int(o[3], 10) * 60);
+let lt = localtime(ts);
+return sprintf('%02d-%02d %02d:%02d:%02d', lt.mon, lt.mday, lt.hour, lt.min, lt.sec);
+}
+
 function reformat_core_line(line) {
 if (match(line, /^(===|---)/)) return line;
 // Extract local time+date "May 26 23:16:18 2026" → "05-26 23:16:18"
@@ -549,30 +629,27 @@ if (syslog_tm) {
 let msg = replace(line, /^.*?\[\d+\]:\s*/, '');
 if (msg === line) msg = line;
 // mihomo: time="YYYY-MM-DDTHH:MM:SS..." level=LEVEL msg="TEXT"
-let mm = match(msg, /^time="\d{4}-(\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})[^"]*"\s+level=(\w+)\s+msg="(.*)"\s*$/);
+let mm = match(msg, /^time="(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})([^"]*)"\s+level=(\w+)\s+msg="(.*)"\s*$/);
 if (mm) {
-    let t = local_t ? local_t : mm[1] + ' ';
-    let h = +substr(mm[2], 0, 2); t += sprintf('%02d', (h + 8) % 24) + substr(mm[2], 2);
-    if (mm[3] === 'info') return t + ' ' + mm[4];
-    return t + ' [' + mm[3] + '] ' + mm[4];
+    let t = local_t || core_local_time(mm[1], mm[2], mm[3]);
+    if (mm[4] === 'info') return t + ' ' + mm[5];
+    return t + ' [' + mm[4] + '] ' + mm[5];
 }
 // sing-box ISO "T" format: "YYYY-MM-DDTHH:MM:SS... LEVEL message"
-let sm = match(msg, /^\d{4}-(\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})[^ ]* +(\w+) +(.*)/);
+let sm = match(msg, /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})([^ ]*) +(\w+) +(.*)/);
 if (sm) {
-    let t = local_t ? local_t : sm[1] + ' ';
-    let h = +substr(sm[2], 0, 2); t += sprintf('%02d', (h + 8) % 24) + substr(sm[2], 2);
-    let lvl = lc(sm[3]);
-    if (lvl === 'info') return t + ' ' + sm[4];
-    return t + ' [' + lvl + '] ' + sm[4];
+    let t = local_t || core_local_time(sm[1], sm[2], sm[3]);
+    let lvl = lc(sm[4]);
+    if (lvl === 'info') return t + ' ' + sm[5];
+    return t + ' [' + lvl + '] ' + sm[5];
 }
 // sing-box space format: "[+0000] YYYY-MM-DD HH:MM:SS LEVEL message"
-let ss = match(msg, /^[+-]\d{4} \d{4}-\d{2}-\d{2} (\d{2}:\d{2}:\d{2}) +(\w+) +(.*)/);
+let ss = match(msg, /^([+-]\d{4}) (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) +(\w+) +(.*)/);
 if (ss) {
-    let t = local_t;
-    if (!t) { let h = +substr(ss[1], 0, 2); t = sprintf('%02d', (h + 8) % 24) + substr(ss[1], 2); }
-    let lvl = lc(ss[2]);
-    if (lvl === 'info') return t + ' ' + ss[3];
-    return t + ' [' + lvl + '] ' + ss[3];
+    let t = local_t || core_local_time(ss[2], ss[3], ss[1]);
+    let lvl = lc(ss[4]);
+    if (lvl === 'info') return t + ' ' + ss[5];
+    return t + ' [' + lvl + '] ' + ss[5];
 }
 // fallback: strip ISO timestamp, keep syslog time
 msg = replace(msg, /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[^ ]*\s*/, '');
@@ -621,50 +698,6 @@ if (length(out) > max_lines + 1) shift(out);
 	return join('\n', out);
 }
 
-function list_config_files() {
-let configs = [];
-let subs = read_subscriptions();
-
-function has_name(arr, n) {
-for (let i = 0; i < length(arr); i++)
-if (arr[i] == n) return true;
-return false;
-}
-
-function sub_has_name(n) {
-for (let i = 0; i < length(subs); i++) {
-if (subs[i].name == n) return true;
-}
-return false;
-}
-
-for (let dir in CONFIG_DIRS) {
-for (let f in (glob(dir.path + '/*.yaml') || [])) {
-let name = replace(f, dir.path + '/', '');
-if (dir.type == '1') {
-if (!sub_has_name(name))
-continue;
-}
-if (!has_name(configs, name)) push(configs, name);
-}
-
-for (let f in (glob(dir.path + '/*.yml') || [])) {
-let name = replace(f, dir.path + '/', '');
-if (dir.type == '1') {
-if (!sub_has_name(name))
-continue;
-}
-if (!has_name(configs, name)) push(configs, name);
-}
-}
-
-let cur = get_current_config();
-if (cur && !has_name(configs, cur))
-push(configs, cur);
-
-return configs;
-}
-
 function first_available_config(exclude_path) {
 for (let dir in CONFIG_DIRS) {
 for (let f in (glob(dir.path + '/*.yaml') || [])) {
@@ -687,7 +720,6 @@ if (core_family == 'singbox') {
 	let active_name = replace(active, /^.*\//, '');
 	/* 文件已被删除时不返回 stale 名 */
 	if (active_name && access(SINGBOX_DIR + '/' + active_name, 'r')) return active_name;
-	if (access(SINGBOX_RUNTIME_CONFIG, 'r')) return 'config.json';
 	return '';
 }
 
@@ -701,27 +733,14 @@ function get_display_config_name(core_family) {
 core_family = core_family || get_core_type();
 
 if (core_family == 'singbox') {
-	let active = uci_get('clashoo', 'config', 'singbox_active') || '';
-	let active_name = replace(active, /^.*\//, '');
-	if (active_name) {
-		if (match(active_name, /\.singbox\.json$/))
-			return replace(active_name, /\.singbox\.json$/, '.json');
-		return active_name;
-	}
-	if (access(SINGBOX_RUNTIME_CONFIG, 'r'))
-		return 'config.json';
-	return 'config.json';
+	return replace(get_current_config('singbox'), /\.singbox\.json$/, '.json');
 }
 
 return get_current_config('mihomo');
 }
 
 function now_epoch_sec() {
-let p = popen('date +%s 2>/dev/null');
-if (!p) return 0;
-let raw = trim(p.read('all'));
-p.close();
-return raw ? int(raw) : 0;
+return time();
 }
 
 function default_probe_result() {
@@ -785,21 +804,6 @@ return false;
 return true;
 }
 
-function access_check_daemon_running() {
-if (!access(ACCESS_DAEMON_PID_FILE, 'r')) return false;
-let pid = trim(readfile(ACCESS_DAEMON_PID_FILE) || '');
-if (!pid) return false;
-if (!access('/proc/' + pid, 'r')) return false;
-let cmd = readfile('/proc/' + pid + '/cmdline') || '';
-return index(cmd, 'access_check_daemon.sh') >= 0;
-}
-
-function ensure_access_check_daemon() {
-if (access_check_daemon_running()) return true;
-system('nohup nice -n 19 sh /usr/share/clashoo/net/access_check_daemon.sh >/dev/null 2>&1 </dev/null &');
-return true;
-}
-
 function ensure_access_payload_shape(data, proxy_port, tcp_mode, udp_mode, stale, updating) {
 let payload = data || {};
 payload.proxy_port = payload.proxy_port || proxy_port || '7890';
@@ -852,10 +856,11 @@ let q = shell_quote(pkg);
 return shell_read("if command -v opkg >/dev/null 2>&1; then opkg status " + q + " 2>/dev/null | awk -F': ' '/^Version:/{print $2; exit}'; elif command -v apk >/dev/null 2>&1; then apk list -I " + q + " 2>/dev/null | awk '{print $1; exit}' | sed -n 's/^" + pkg + "-//p'; fi");
 }
 
-// lgbm has no version; use a short sha256 of the model as its identifier (like Smart's hash)
+// lgbm has no version; cache short sha256 by (mtime, size) so 2s polling never re-hashes 9MB.
 function lgbm_local_ver() {
-if (!stat('/etc/clashoo/Model.bin')) return '';
-return trim(shell_read("sha256sum /etc/clashoo/Model.bin 2>/dev/null | cut -c1-12") || '');
+return cached_file_meta('sha:Model.bin', '/etc/clashoo/Model.bin', function() {
+	return trim(shell_read("sha256sum /etc/clashoo/Model.bin 2>/dev/null | cut -c1-12") || '');
+});
 }
 
 function file_mtime_label(path) {
@@ -1237,14 +1242,6 @@ rmdir(stage_dir);
 return !!ok;
 }
 
-function file_name_from_url(url) {
-url = trim(url || '');
-if (!url) return '';
-url = replace(url, /[?#].*$/, '');
-let name = replace(url, /^.*\//, '');
-return ensure_yaml_name(name);
-}
-
 function template_output_name(sub_name, tpl_name) {
 let s = replace((sub_name || ''), /\.(yaml|yml)$/, '');
 let t = replace((tpl_name || ''), /\.(yaml|yml)$/, '');
@@ -1296,6 +1293,22 @@ let info = { has_port: false, port: '', has_secret: false, secret: '' };
 if (!access(path, 'r')) return info;
 let raw = readfile(path) || '';
 if (!raw) return info;
+
+// config.yaml may be a symlink to the compiled single-line JSON runtime config.
+if (substr(ltrim(raw), 0, 1) == '{') {
+	let cfg = null;
+	try { cfg = json(raw); } catch (e) { return info; }
+	if (type(cfg) != 'object') return info;
+	if (cfg['external-controller'] != null) {
+		info.has_port = true;
+		info.port = parse_controller_port('' + cfg['external-controller'], '9090');
+	}
+	if (cfg.secret != null) {
+		info.has_secret = true;
+		info.secret = '' + cfg.secret;
+	}
+	return info;
+}
 
 for (let line in split(raw, '\n')) {
 	line = trim(line || '');
@@ -1575,7 +1588,6 @@ function get_access_payload() {
 let proxy_port = uci_get('clashoo', 'config', 'mixed_port') || uci_get('clashoo', 'config', 'http_port') || '7890';
 let tcp_mode = uci_get('clashoo', 'config', 'tcp_mode') || 'redirect';
 let udp_mode = uci_get('clashoo', 'config', 'udp_mode') || tcp_mode;
-ensure_access_check_daemon();
 let now = now_epoch_sec();
 let cache = read_access_check_cache();
 let stale = access_cache_is_stale(cache, now);
@@ -1630,364 +1642,6 @@ if (row.sub_name == sub_name) return row;
 }
 return null;
 }
-
-// Migrate sing-box config from pre-1.12 deprecated formats to 1.12+ format
-migrate_singbox = function(cfg) {
-  // --- Fix DNS servers: address-based → type-based, remove detour ---
-  if (cfg.dns && cfg.dns.servers) {
-    cfg.dns.servers = map(cfg.dns.servers || [], function(srv) {
-      let addr = srv.address || '';
-      let new_srv = {};
-      let skip = { address: 1, detour: 1, address_resolver: 1, address_strategy: 1 };
-      for (let k in srv) if (!skip[k]) new_srv[k] = srv[k];
-
-      if (addr === 'fakeip') {
-        new_srv.type = 'fakeip';
-      } else if (addr === 'local' || addr === '') {
-        new_srv.type = new_srv.type || 'local';
-      } else if (match(addr, /^rcode:\/\//) || addr === 'rcode') {
-        new_srv._rcode = true;  // mark for removal, handled via dns rule action
-      } else if (match(addr, /^h3:\/\//)) {
-        let host = replace(replace(addr, /^h3:\/\//, ''), /\/.*$/, '');
-        new_srv.type = 'h3'; new_srv.server = host;
-      } else if (match(addr, /^https:\/\//)) {
-        let host = replace(replace(addr, /^https:\/\//, ''), /\/.*$/, '');
-        new_srv.type = 'https'; new_srv.server = host;
-      } else if (match(addr, /^tls:\/\//)) {
-        new_srv.type = 'tls'; new_srv.server = replace(addr, /^tls:\/\//, '');
-      } else if (match(addr, /^tcp:\/\//)) {
-        new_srv.type = 'tcp'; new_srv.server = replace(addr, /^tcp:\/\//, '');
-      } else if (addr && !new_srv.type) {
-        new_srv.type = 'udp'; new_srv.server = addr;  // plain IP → UDP
-      } else if (addr) {
-        new_srv.address = addr;  // unknown format, keep as-is
-      }
-      return new_srv;
-    });
-  }
-
-  // --- Remove rcode servers (unsupported in 1.12+ new format), convert referencing rules to reject ---
-  let rcode_tags = {};
-  if (cfg.dns && cfg.dns.servers) {
-    let good = [];
-    for (let srv in cfg.dns.servers) {
-      if (srv._rcode) rcode_tags[srv.tag] = true;
-      else push(good, srv);
-    }
-    cfg.dns.servers = good;
-  }
-  if (cfg.dns && cfg.dns.rules && length(keys(rcode_tags)) > 0) {
-    cfg.dns.rules = map(cfg.dns.rules || [], function(rule) {
-      if (rule.server && rcode_tags[rule.server]) {
-        let r = {};
-        for (let k in rule) if (k !== 'server' && k !== 'action') r[k] = rule[k];
-        r.action = 'reject';
-        return r;
-      }
-      return rule;
-    });
-  }
-
-  // --- Remove legacy dns.fakeip.enabled (1.12+ fakeip is configured via type:"fakeip" server) ---
-  if (cfg.dns && cfg.dns.fakeip) {
-    let fp = cfg.dns.fakeip;
-    let new_fp = {};
-    for (let k in fp) if (k !== 'enabled') new_fp[k] = fp[k];
-    if (length(keys(new_fp)) > 0) cfg.dns.fakeip = new_fp;
-    else delete cfg.dns['fakeip'];
-  }
-
-  // --- Fix DNS rules: add action:"route" when server is set ---
-  if (cfg.dns && cfg.dns.rules) {
-    cfg.dns.rules = map(cfg.dns.rules || [], function(rule) {
-      if (rule.server && !rule.action) {
-        let r = {};
-        for (let k in rule) r[k] = rule[k];
-        r.action = 'route';
-        return r;
-      }
-      return rule;
-    });
-  }
-
-  // --- Fix legacy special outbounds (block / dns types) ---
-  let special = {};
-  if (cfg.outbounds) {
-    let kept = [];
-    for (let ob in cfg.outbounds) {
-      if (ob.type === 'block' || ob.type === 'dns') {
-        special[ob.tag] = ob.type;
-      } else {
-        push(kept, ob);
-      }
-    }
-    cfg.outbounds = kept;
-  }
-
-  // Patch route rules that pointed to removed special outbounds
-  if (cfg.route && cfg.route.rules && length(keys(special)) > 0) {
-    cfg.route.rules = map(cfg.route.rules || [], function(rule) {
-      let sp = rule.outbound && special[rule.outbound];
-      if (!sp) return rule;
-      let r = {};
-      for (let k in rule) if (k !== 'outbound') r[k] = rule[k];
-      r.action = (sp === 'dns') ? 'hijack-dns' : 'reject';
-      return r;
-    });
-  }
-
-  // --- Migrate geoip/geosite database refs to rule_set (removed in sing-box 1.12) ---
-  let needed_rule_sets = {};
-
-  let migrate_geo_rule = function(rule) {
-    let has_geo = rule.geoip || rule.geosite;
-    if (!has_geo) return rule;
-    let r = {};
-    let new_rs = [];
-    for (let k in rule) {
-      if (k === 'geoip') {
-        for (let n in rule[k]) {
-          let tag = 'geoip-' + n;
-          needed_rule_sets[tag] = 'https://cdn.jsdelivr.net/gh/SagerNet/sing-geoip@rule-set/geoip-' + n + '.srs';
-          push(new_rs, tag);
-        }
-      } else if (k === 'geosite') {
-        for (let n in rule[k]) {
-          let tag = 'geosite-' + n;
-          needed_rule_sets[tag] = 'https://cdn.jsdelivr.net/gh/SagerNet/sing-geosite@rule-set/geosite-' + n + '.srs';
-          push(new_rs, tag);
-        }
-      } else {
-        r[k] = rule[k];
-      }
-    }
-    // Merge new rule_set tags with any existing ones
-    let existing_rs = type(r.rule_set) === 'array' ? r.rule_set :
-                      (r.rule_set ? [r.rule_set] : []);
-    for (let t in new_rs) push(existing_rs, t);
-    r.rule_set = existing_rs;
-    return r;
-  };
-
-  if (cfg.route && cfg.route.rules)
-    cfg.route.rules = map(cfg.route.rules, migrate_geo_rule);
-  if (cfg.dns && cfg.dns.rules)
-    cfg.dns.rules = map(cfg.dns.rules, migrate_geo_rule);
-
-  // download_detour must be DIRECT: at first start rule-sets aren't loaded, so
-  // routing it via a proxy deadlocks (DNS recursion -> sing-box FATAL).
-  let pick_dl_detour = function() {
-    if (cfg.outbounds) {
-      for (let ob in cfg.outbounds) {
-        if (ob && ob.type === 'direct' && ob.tag) return ob.tag;
-      }
-    }
-    return 'DIRECT';
-  };
-
-  // Add rule_set download entries for each referenced geo tag
-  if (length(keys(needed_rule_sets)) > 0) {
-    if (!cfg.route) cfg.route = {};
-    if (!cfg.route.rule_set) cfg.route.rule_set = [];
-    let existing_tags = {};
-    for (let rs in cfg.route.rule_set) existing_tags[rs.tag] = true;
-    let dl_detour = pick_dl_detour();
-    for (let tag in keys(needed_rule_sets)) {
-      if (!existing_tags[tag]) {
-        push(cfg.route.rule_set, {
-          tag: tag,
-          type: 'remote',
-          format: 'binary',
-          url: needed_rule_sets[tag],
-          download_detour: dl_detour
-        });
-      }
-    }
-  }
-
-  // --- Remove deprecated 'outbound' DNS rule items (fatal in sing-box 1.13) ---
-  // Replacement: set route.default_domain_resolver to the plain IP-based resolver
-  let dns_resolver_tag = '';
-  if (cfg.dns && cfg.dns.servers) {
-    for (let srv in cfg.dns.servers) {
-      if ((srv.type === 'udp' || srv.type === 'local') && srv.server &&
-          match(srv.server, /^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/)) {
-        dns_resolver_tag = srv.tag;
-        break;
-      }
-    }
-  }
-  if (cfg.dns && cfg.dns.rules) {
-    let filtered = [];
-    for (let rule in cfg.dns.rules) {
-      if (!rule.outbound) push(filtered, rule);
-    }
-    cfg.dns.rules = filtered;
-  }
-  // Set route.default_domain_resolver (replaces outbound:any DNS routing)
-  if (dns_resolver_tag) {
-    if (!cfg.route) cfg.route = {};
-    if (!cfg.route.default_domain_resolver)
-      cfg.route.default_domain_resolver = dns_resolver_tag;
-  }
-
-  // --- Fix DNS servers with domain-name server field: add domain_resolver ---
-  // sing-box 1.12+ requires domain_resolver when server= is a hostname (not IP)
-  if (cfg.dns && cfg.dns.servers && dns_resolver_tag) {
-    let domain_types = { https: 1, h3: 1, tls: 1, tcp: 1 };
-    cfg.dns.servers = map(cfg.dns.servers, function(srv) {
-      if (!domain_types[srv.type]) return srv;
-      if (!srv.server || match(srv.server, /^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/)) return srv;
-      if (srv.domain_resolver) return srv;
-      let r = {};
-      for (let k in srv) r[k] = srv[k];
-      r.domain_resolver = dns_resolver_tag;
-      return r;
-    });
-  }
-
-  // --- Fix DNS rules referencing non-existent server tags → action: reject ---
-  if (cfg.dns && cfg.dns.servers && cfg.dns.rules) {
-    let valid_servers = {};
-    for (let srv in cfg.dns.servers) valid_servers[srv.tag] = true;
-    cfg.dns.rules = map(cfg.dns.rules, function(rule) {
-      if (!rule.server || valid_servers[rule.server]) return rule;
-      let r = {};
-      for (let k in rule) if (k !== 'server' && k !== 'action') r[k] = rule[k];
-      r.action = 'reject';
-      return r;
-    });
-  }
-
-  // --- Fix reject method: sing-box 1.14 rejects "dropped", only "default"/"drop" ---
-  if (cfg.dns && cfg.dns.rules) {
-    cfg.dns.rules = map(cfg.dns.rules, function(rule) {
-      if (rule.action !== 'reject' || !rule.method) return rule;
-      let m = rule.method;
-      if (m === 'dropped') m = 'drop';
-      if (m !== 'default' && m !== 'drop') {
-        // unknown value: drop it, sing-box defaults to NXDOMAIN
-        let r = {};
-        for (let k in rule) if (k !== 'method') r[k] = rule[k];
-        return r;
-      }
-      if (m === rule.method) return rule;
-      let r = {};
-      for (let k in rule) r[k] = rule[k];
-      r.method = m;
-      return r;
-    });
-  }
-
-  // --- Migrate TUN inet4_address/inet6_address -> address array (1.12+), and
-  // strip legacy inbound fields removed in 1.13 (sniff / sniff_override_destination /
-  // sniff_timeout / domain_strategy). If any inbound had sniff on, prepend a
-  // { "action": "sniff" } route rule as the equivalent. ---
-  let had_sniff = false;
-  if (cfg.inbounds) {
-    cfg.inbounds = map(cfg.inbounds, function(ib) {
-      let r = {};
-      let addrs = [];
-      for (let k in ib) {
-        if (k === 'inet4_address') {
-          if (type(ib[k]) === 'array') { for (let a in ib[k]) push(addrs, a); }
-          else push(addrs, ib[k]);
-        } else if (k === 'inet6_address') {
-          if (type(ib[k]) === 'array') { for (let a in ib[k]) push(addrs, a); }
-          else push(addrs, ib[k]);
-        } else if (k === 'sniff') {
-          if (ib[k]) had_sniff = true;
-        } else if (k === 'sniff_override_destination' || k === 'sniff_timeout' ||
-                   k === 'domain_strategy') {
-          // drop — moved to route.rules actions in 1.13
-        } else {
-          r[k] = ib[k];
-        }
-      }
-      if (length(addrs) > 0) r.address = addrs;
-      return r;
-    });
-  }
-  if (had_sniff) {
-    if (!cfg.route) cfg.route = {};
-    if (!cfg.route.rules) cfg.route.rules = [];
-    let has_sniff_rule = false;
-    for (let rl in cfg.route.rules)
-      if (rl.action === 'sniff') { has_sniff_rule = true; break; }
-    if (!has_sniff_rule) {
-      let new_rules = [ { action: 'sniff' } ];
-      for (let rl in cfg.route.rules) push(new_rules, rl);
-      cfg.route.rules = new_rules;
-    }
-  }
-
-  // --- sing-box 1.14 requires route.default_domain_resolver; add one if missing,
-  //     preferring dns.final, else the first dns.servers entry with a tag. ---
-  if (cfg.route && !cfg.route.default_domain_resolver) {
-    let resolver_tag = '';
-    if (cfg.dns && cfg.dns.final) resolver_tag = cfg.dns.final;
-    else if (cfg.dns && cfg.dns.servers) {
-      for (let srv in cfg.dns.servers)
-        if (srv.tag) { resolver_tag = srv.tag; break; }
-    }
-    if (resolver_tag)
-      cfg.route.default_domain_resolver = { server: resolver_tag };
-  }
-
-  // --- Remove dangling outbound refs from selectors/urltest, and drop airline
-  // pseudo-nodes. Two cases: (1) subconverter may reference a missing tag (e.g.
-  // REJECT); (2) "Traffic:.../Expire:.../quota" pseudo-nodes are real SS/Vmess
-  // outbounds (kept so the UI can read traffic/expiry) but don't forward — in a
-  // selector/urltest they win (0ms) and swallow all foreign traffic. ---
-  let is_pseudo_tag = function(t) {
-    if (!t) return false;
-    return match(t, /^Traffic[：:]/) ||
-           match(t, /^Expire[：:]/) ||
-           match(t, /剩余流量|剩余[：:]/) ||
-           match(t, /距离下次重置/) ||
-           match(t, /到期(时间|日期)?[：:]/) ||
-           match(t, /官网[：:]|网站[：:]|套餐[：:]?|客服[：:]/) ||
-           match(t, /QQ[群]?[：:]/) ||
-           match(t, /Telegram|TG群|官方群/) ||
-           match(t, /续费|订阅地址|流量重置/);
-  };
-  if (cfg.outbounds) {
-    let defined_tags = {};
-    for (let ob in cfg.outbounds) defined_tags[ob.tag] = true;
-    cfg.outbounds = map(cfg.outbounds, function(ob) {
-      if ((ob.type !== 'selector' && ob.type !== 'urltest' && ob.type !== 'loadbalance') ||
-          !ob.outbounds) return ob;
-      let valid = [];
-      for (let t in ob.outbounds) {
-        if (!defined_tags[t]) continue;
-        if (is_pseudo_tag(t)) continue;
-        push(valid, t);
-      }
-      if (length(valid) === length(ob.outbounds)) return ob;
-      let r = {};
-      for (let k in ob) r[k] = ob[k];
-      r.outbounds = valid;
-      return r;
-    });
-  }
-
-  // --- Force download_detour=DIRECT on every remote rule_set ---
-  // subconverter often emits download_detour="auto", but the proxy isn't ready at
-  // first start -> urltest deadlock ("fetch rule-set: deadline exceeded") -> FATAL.
-  // The srs URLs already use a CN-reachable mirror, so DIRECT is always correct.
-  if (cfg.route && cfg.route.rule_set) {
-    let dl_detour = pick_dl_detour();
-    cfg.route.rule_set = map(cfg.route.rule_set, function(rs) {
-      if (!rs || rs.type !== 'remote') return rs;
-      let r = {};
-      for (let k in rs) r[k] = rs[k];
-      r.download_detour = dl_detour;
-      return r;
-    });
-  }
-
-  return cfg;
-};
 
 function restore_backup_json_locked(raw) {
 let rollback_ready = false;
@@ -2136,6 +1790,7 @@ return { success: false, error: 'version_failed', message: '' + e };
 status: {
 call: function() {
 try {
+invalidate_svc_cache();
 let c = cursor();
 c.load('clashoo');
 let configured_core = get_core_type();
@@ -2157,6 +1812,8 @@ let runtime_degraded = runtime_state_get('degraded') == '1';
 let runtime_degrade_reason = runtime_state_get('degrade_reason') || '';
 let health_status = runtime_state_get('health_status') || (running ? 'unknown' : 'stopped');
 let health_detail = runtime_state_get('health_detail') || '';
+// 未运行时 health 统一报 stopped，启动失败的原因单独给出
+let start_error = (!running && health_status == 'fail' && match(health_detail, /^(preflight|start):/)) ? health_detail : '';
 if (!running) {
 	health_status = 'stopped';
 	if (health_detail != 'boot_disabled' && health_detail != 'service_disabled')
@@ -2167,14 +1824,14 @@ let local_ip = get_local_ip();
 let config = get_display_config_name(configured_core);
 let slash = rindex(conf_path, '/');
 let conf_name = slash >= 0 ? substr(conf_path, slash + 1) : conf_path;
-if (configured_core == 'singbox' && config)
+if (configured_core == 'singbox')
 	conf_name = config;
 let dcore = c.get('clashoo', 'config', 'dcore') || '2';
 return { running, pid, dash_port, dash_pass, proxy_mode, conf_path: conf_name, config,
-         panel_type, tcp_mode, udp_mode, stack, enhanced_mode,
+         panel_type, panel_key: dashboard_panel_key(), tcp_mode, udp_mode, stack, enhanced_mode,
          effective_tcp_mode, effective_udp_mode,
          runtime_degraded, runtime_degrade_reason,
-         health_status, health_detail, has_tun_device,
+         health_status, health_detail, start_error, has_tun_device,
          core_type: configured_core, dcore, local_ip,
          core_is_ebpf: core_is_ebpf_build(find_binary()),
          has_smart: !!find_smart_binary() };
@@ -2186,24 +1843,31 @@ return { success: false, error: 'status_failed', message: '' + e };
 
 reload: {
 call: function() {
+invalidate_svc_cache();
 let svc = get_service_name();
-return { success: system('service ' + svc + ' reload >/dev/null 2>&1') == 0 };
+let ok = system('service ' + svc + ' reload >/dev/null 2>&1') == 0;
+invalidate_svc_cache();
+return { success: ok };
 }
 },
 
 restart: {
 call: function() {
+invalidate_svc_cache();
 return { success: system('sh /usr/share/clashoo/rpc/rpc_async.sh restart >/dev/null 2>&1') == 0 };
 }
 },
 
 start: {
 call: function() {
+invalidate_svc_cache();
 let c = cursor();
 c.load('clashoo');
 c.set('clashoo', 'config', 'enable', '1');
 c.commit('clashoo');
 system('/etc/init.d/clashoo enable >/dev/null 2>&1');
+// 启动是异步的，先清掉上次的失败记录，免得页面误报
+unlink('/tmp/clashoo/runtime_state');
 system('sh /usr/share/clashoo/rpc/rpc_async.sh start >/dev/null 2>&1');
 return { success: true };
 }
@@ -2211,6 +1875,7 @@ return { success: true };
 
 stop: {
 call: function() {
+invalidate_svc_cache();
 let c = cursor();
 c.load('clashoo');
 c.set('clashoo', 'config', 'enable', '0');
@@ -2231,18 +1896,23 @@ let conf_path = core_type == 'singbox' ? c.get('clashoo', 'config', 'singbox_act
                 c.get('clashoo', 'config', 'use_config') || '';
 c.commit('clashoo');
 let rc = system('uci commit clashoo >/dev/null 2>&1');
+activate_dashboard_panel(c.get('clashoo', 'config', 'dashboard_panel') || 'zashboard');
 // Issue #67: auto-start on first configuration. If the service is enabled
 // but not running (fresh install where the user configured settings but the
 // service never started), start it now so no reboot or manual Startup-page
 // restart is needed. Fire-and-forget like the other service operations.
-if (rc == 0 && enabled && conf_path != '' && !is_running())
+if (rc == 0 && enabled && conf_path != '' && !is_running()) {
+	invalidate_svc_cache();
 	system('sh /usr/share/clashoo/rpc/rpc_async.sh start >/dev/null 2>&1');
+	invalidate_svc_cache();
+}
 return { success: rc === 0 };
 }
 },
 
 dns_auto_setup: {
 call: function() {
+invalidate_svc_cache();
 let running = is_running();
 let p = popen('sh /usr/share/clashoo/net/dns_auto_setup.sh --apply 2>/dev/null');
 if (!p) return { success: false, message: 'DNS 自动配置启动失败' };
@@ -2256,7 +1926,9 @@ if (!res || !res.success)
 return res || { success: false, message: 'DNS 自动配置失败' };
 res.restarted = false;
 if (running) {
+	invalidate_svc_cache();
 	system('sh /usr/share/clashoo/rpc/rpc_async.sh restart >/dev/null 2>&1');
+	invalidate_svc_cache();
 	res.restarted = true;
 }
 return res;
@@ -2266,27 +1938,38 @@ return res;
 set_mode: {
 args: { mode: 'mode' },
 call: function(req) {
-	let mode = req.args?.mode || 'fake-ip';
-	if (mode != 'fake-ip' && mode != 'redir-host' && mode != 'tun-system' && mode != 'tun-gvisor' && mode != 'tun-mixed' && mode != 'tun-mips')
-	return { error: 'invalid mode' };
+	let mode = req.args?.mode || 'redirect-tproxy';
+	if (mode != 'redirect-tproxy' && mode != 'tproxy' && mode != 'fake-ip' && mode != 'redir-host' && mode != 'tun-system' && mode != 'tun-gvisor' && mode != 'tun-mixed' && mode != 'tun-mips')
+		return { error: 'invalid mode' };
 	let c = cursor(); c.load('clashoo');
 	if (mode == 'tun-system' || mode == 'tun-gvisor' || mode == 'tun-mixed' || mode == 'tun-mips') {
-	c.set('clashoo', 'config', 'tun_mode', '1');
-	c.set('clashoo', 'config', 'tcp_mode', 'tun');
-	c.set('clashoo', 'config', 'udp_mode', 'tun');
-	c.set('clashoo', 'config', 'stack', mode == 'tun-mixed' ? 'mixed' : (mode == 'tun-gvisor' ? 'gvisor' : (mode == 'tun-mips' ? 'mips' : 'system')));
-	c.set('clashoo', 'config', 'enable_udp', '1');
-	c.set('clashoo', 'config', 'enhanced_mode', 'fake-ip');
-} else {
-	c.set('clashoo', 'config', 'tun_mode', '0');
-	c.set('clashoo', 'config', 'tcp_mode', 'redirect');
-	c.set('clashoo', 'config', 'udp_mode', 'tproxy');
-	c.set('clashoo', 'config', 'enhanced_mode', mode == 'redir-host' ? 'redir-host' : 'fake-ip');
-}
-c.commit('clashoo');
-system('uci commit clashoo >/dev/null 2>&1');
-if (is_running()) system('sh /usr/share/clashoo/rpc/rpc_async.sh restart >/dev/null 2>&1');
-return { success: true };
+		c.set('clashoo', 'config', 'tun_mode', '1');
+		c.set('clashoo', 'config', 'tcp_mode', 'tun');
+		c.set('clashoo', 'config', 'udp_mode', 'tun');
+		c.set('clashoo', 'config', 'stack', mode == 'tun-mixed' ? 'mixed' : (mode == 'tun-gvisor' ? 'gvisor' : (mode == 'tun-mips' ? 'mips' : 'system')));
+		c.set('clashoo', 'config', 'enable_udp', '1');
+	} else if (mode == 'tproxy') {
+		c.set('clashoo', 'config', 'tun_mode', '0');
+		c.set('clashoo', 'config', 'tcp_mode', 'tproxy');
+		c.set('clashoo', 'config', 'udp_mode', 'tproxy');
+	} else if (mode == 'redirect-tproxy') {
+		c.set('clashoo', 'config', 'tun_mode', '0');
+		c.set('clashoo', 'config', 'tcp_mode', 'redirect');
+		c.set('clashoo', 'config', 'udp_mode', 'tproxy');
+	} else {
+		c.set('clashoo', 'config', 'tun_mode', '0');
+		c.set('clashoo', 'config', 'tcp_mode', 'redirect');
+		c.set('clashoo', 'config', 'udp_mode', 'tproxy');
+		c.set('clashoo', 'config', 'enhanced_mode', mode == 'redir-host' ? 'redir-host' : 'fake-ip');
+	}
+	c.commit('clashoo');
+	system('uci commit clashoo >/dev/null 2>&1');
+	invalidate_svc_cache();
+	if (is_running()) {
+		system('sh /usr/share/clashoo/rpc/rpc_async.sh restart >/dev/null 2>&1');
+		invalidate_svc_cache();
+	}
+	return { success: true };
 }
 },
 
@@ -2299,7 +1982,11 @@ return { error: 'invalid mode' };
 let c = cursor(); c.load('clashoo');
 c.set('clashoo', 'config', 'p_mode', mode);
 c.commit('clashoo');
-if (is_running()) system('service ' + get_service_name() + ' restart >/dev/null 2>&1');
+invalidate_svc_cache();
+if (is_running()) {
+	system('service ' + get_service_name() + ' restart >/dev/null 2>&1');
+	invalidate_svc_cache();
+}
 return { success: true };
 }
 },
@@ -2317,7 +2004,16 @@ let target_error = core_target_error(core, dcore);
 if (target_error)
 return { success: false, error: target_error.error, message: target_error.message };
 
+invalidate_svc_cache();
 let running_before = is_running();
+let pid_before = procd_instance_pid('clashoo');
+
+// 运行中切换会先停掉当前内核，没有配置就直接拒绝，避免断网
+if (core == 'singbox' && running_before && action == 'apply') {
+	let active = uci_get('clashoo', 'config', 'singbox_active') || '';
+	if (!active || !access(SINGBOX_DIR + '/' + active, 'r'))
+		return { success: false, error: 'singbox_profile_missing', message: '没有可用的 sing-box 配置，当前内核继续运行。请先停止服务，切换到 sing-box 后在配置页导入' };
+}
 
 let c = cursor(); c.load('clashoo');
 c.set('clashoo', 'config', 'core_type', core);
@@ -2336,15 +2032,18 @@ let restarting = false;
 if (action == 'save') {
 	// Persist only. The selected core takes effect on the next start/restart.
 }
-else if (running_before && action == 'stop')
+else if (running_before && action == 'stop') {
 	system('sh /usr/share/clashoo/rpc/rpc_async.sh stop >/dev/null 2>&1');
+	invalidate_svc_cache();
+}
 else if (running_before && action == 'apply') {
 	system('sh /usr/share/clashoo/rpc/rpc_async.sh restart >/dev/null 2>&1');
+	invalidate_svc_cache();
 	restarting = true;
 }
 
 return { success: true, core_type: core, dcore,
-	running_before, restarting, stopped: running_before && action == 'stop' };
+	running_before, pid_before, restarting, stopped: running_before && action == 'stop' };
 }
 },
 
@@ -2352,7 +2051,7 @@ set_panel: {
 args: { name: 'name' },
 call: function(req) {
 let name = req.args?.name || 'zashboard';
-if (name != 'metacubexd' && name != 'yacd' && name != 'zashboard' && name != 'razord')
+if (name != 'metacubexd' && name != 'zashboard')
 name = 'zashboard';
 let c = cursor(); c.load('clashoo');
 c.set('clashoo', 'config', 'dashboard_panel', name);
@@ -2369,17 +2068,13 @@ call: function(req) {
 if (access('/var/run/panel_downloading', 'r'))
 return { success: false, busy: true, message: '面板正在下载' };
 let name = req.args?.name || 'zashboard';
-if (name != 'metacubexd' && name != 'yacd' && name != 'zashboard' && name != 'razord')
+if (name != 'metacubexd' && name != 'zashboard')
 name = 'zashboard';
 let c = cursor(); c.load('clashoo');
 c.set('clashoo', 'config', 'dashboard_panel', name);
 c.commit('clashoo');
 system('uci commit clashoo >/dev/null 2>&1');
-let pretty = name;
-if (name == 'metacubexd') pretty = 'MetaCubeXD';
-else if (name == 'yacd') pretty = 'YACD';
-else if (name == 'zashboard') pretty = 'Zashboard';
-else if (name == 'razord') pretty = 'Razord';
+let pretty = (name == 'metacubexd') ? 'MetaCubeXD' : 'Zashboard';
 system("printf '%s - 面板更新任务已提交: " + shell_quote(pretty) + "\\n' \"$(date '+%Y-%m-%d %H:%M:%S')\" >>/tmp/clash_update.txt");
 // seed an immediate state so the UI poller never reads a stale prior result
 system("touch /var/run/panel_downloading; printf 'downloading:" + shell_quote(name) + ":开始下载' >/tmp/clash_panel_download_state");
@@ -2406,12 +2101,6 @@ return { downloading: downloading, state: state, panel: panel, msg: msg };
 }
 },
 
-list_configs: {
-call: function() {
-return build_configs_payload();
-}
-},
-
 set_config: {
 args: { name: 'name' },
 call: function(req) {
@@ -2427,8 +2116,11 @@ c.load('clashoo');
 c.set('clashoo', 'config', 'singbox_active', name);
 c.commit('clashoo');
 
-if (is_running() && (running_core_family() == 'singbox' || get_core_type() == 'singbox'))
-system('service ' + get_service_name() + ' restart >/dev/null 2>&1');
+invalidate_svc_cache();
+if (is_running() && (running_core_family() == 'singbox' || get_core_type() == 'singbox')) {
+	system('service ' + get_service_name() + ' restart >/dev/null 2>&1');
+	invalidate_svc_cache();
+}
 
 return { success: true, family: 'singbox', current: name };
 }
@@ -2444,7 +2136,11 @@ let c = cursor(); c.load('clashoo');
 c.set('clashoo', 'config', 'use_config', found_path);
 c.set('clashoo', 'config', 'config_type', found_type);
 c.commit('clashoo');
-if (is_running()) system('service ' + get_service_name() + ' restart >/dev/null 2>&1');
+invalidate_svc_cache();
+if (is_running()) {
+	system('service ' + get_service_name() + ' restart >/dev/null 2>&1');
+	invalidate_svc_cache();
+}
 return { success: true, family: 'mihomo', current: name };
 }
 },
@@ -2452,43 +2148,6 @@ return { success: true, family: 'mihomo', current: name };
 get_cpu_arch: {
 call: function() {
 return { arch: get_cpu_arch() };
-}
-},
-
-download_core: {
-call: function(req) {
-if (access('/var/run/core_update', 'r'))
-return { success: true, started: false, running: true };
-let dc = req.args?.dcore || '';
-let arch = req.args?.arch || '';
-if (dc && dc != '0' && match(dc, /^[1-5]$/)) {
-	let c = cursor(); c.load('clashoo');
-	c.set('clashoo', 'config', 'dcore', dc);
-	if (arch) c.set('clashoo', 'config', 'download_core', arch);
-	c.commit('clashoo');
-	system('uci commit clashoo >/dev/null 2>&1');
-}
-system("printf '%s - 内核下载任务已触发\\n' \"\$(date '+%Y-%m-%d %H:%M:%S')\" >>/tmp/clash_update.txt");
-system("nohup sh -c 'touch /var/run/core_update; sh /usr/share/clashoo/update/core_download.sh; rc=$?; rm -f /var/run/core_update; exit $rc' >/dev/null 2>&1 </dev/null &");
-return { success: true, started: true };
-}
-},
-
-update_geoip: {
-call: function() {
-return { success: system('sh /usr/share/clashoo/rpc/rpc_async.sh update_geoip >/dev/null 2>&1') == 0 };
-}
-},
-
-get_geoip_version: {
-call: function() {
-let f = '/etc/clashoo/Country.mmdb';
-let s = stat(f);
-if (!s) return { version: '' };
-let p = popen('date -d @' + s.mtime + ' "+%Y-%m-%d %H:%M:%S" 2>/dev/null || date -r ' + shell_quote(f) + ' "+%Y-%m-%d %H:%M:%S" 2>/dev/null');
-let ts = '';
-if (p) { ts = trim(p.read('all')); p.close(); }
-return { version: ts || ('' + s.mtime) };
 }
 },
 
@@ -2588,31 +2247,9 @@ return { ok: true, latest: component_latest_versions() };
 }
 },
 
-component_update_log: {
-call: function() {
-return {
-running: !!access(COMPONENT_UPDATE_RUN_FILE, 'r'),
-content: component_log_tail(120),
-last_log: component_last_log()
-};
-}
-},
-
-list_profiles: {
-call: function() {
-return { profiles: get_profiles() };
-}
-},
-
 read_log: {
 call: function() {
 return { content: get_log_content() };
-}
-},
-
-read_real_log: {
-call: function() {
-return { content: trim(readfile('/usr/share/clashoo/clashoo_real.txt') || '') };
 }
 },
 
@@ -2624,36 +2261,6 @@ if (!access(path, 'r')) continue;
 if (writefile(path, '') !== null) cleared = true;
 }
 return { success: cleared };
-}
-},
-
-read_update_log: {
-call: function() {
-let p = popen("tail -300 /tmp/clash_update.txt 2>/dev/null");
-let content = '';
-if (p) { content = p.read('all'); p.close(); }
-return { content };
-}
-},
-
-clear_update_log: {
-call: function() {
-return { success: writefile('/tmp/clash_update.txt', '') !== null };
-}
-},
-
-read_geoip_log: {
-call: function() {
-let p = popen("tail -300 /tmp/geoip_update.txt 2>/dev/null");
-let content = '';
-if (p) { content = p.read('all'); p.close(); }
-return { content };
-}
-},
-
-clear_geoip_log: {
-call: function() {
-return { success: writefile('/tmp/geoip_update.txt', '') !== null };
 }
 },
 
@@ -2707,92 +2314,12 @@ return { success: true };
 }
 },
 
-access_check: {
-call: function() {
-return get_access_payload();
-}
-},
-
 access_check_refresh: {
 call: function() {
-ensure_access_check_daemon();
 let updating = access_check_is_updating(now_epoch_sec());
 if (!updating)
 trigger_access_cache_refresh();
 return { success: true, started: !updating };
-}
-},
-
-overview_stats: {
-call: function() {
-try {
-	let running = is_running();
-	if (!running)
-		return { ok: false, running: false };
-
-		/* Fast path: /connections already contains totals + memory on current kernels */
-		let conns0 = clash_api_json('/connections', 2);
-		if (api_unauthorized_payload(conns0)) conns0 = null;
-
-		let conns = conns0 || {};
-		let up_total = int(conns.uploadTotal || conns.upload_total || 0);
-		let down_total = int(conns.downloadTotal || conns.download_total || 0);
-		let up = int(conns.up || conns.upload || conns.upSpeed || conns.uploadSpeed || 0);
-		let down = int(conns.down || conns.download || conns.downSpeed || conns.downloadSpeed || 0);
-		let mem_inuse = int(conns.memory || conns.memory_inuse || conns.inuse || 0);
-
-	let conn_count = 0;
-	if (conns && conns.connections) {
-		let n = int(conns.connections || 0);
-		if (n > 0)
-			conn_count = n;
-		else
-			for (let _ in conns.connections)
-				conn_count++;
-	}
-	if (conn_count <= 0)
-		conn_count = int(conns.connection || conns.connections_count || 0);
-
-	/* Fallback: derive instantaneous rates from total deltas */
-	if ((up <= 0 && down <= 0) && (up_total > 0 || down_total > 0)) {
-		let now = now_epoch_sec();
-		let prev = read_overview_stats_cache();
-		let prev_ts = int(prev.ts || 0);
-		let dt = now - prev_ts;
-		if (dt > 0 && dt < 120) {
-			let prev_up_total = int(prev.up_total || 0);
-			let prev_down_total = int(prev.down_total || 0);
-			if (up_total >= prev_up_total)
-				up = int((up_total - prev_up_total) / dt);
-			if (down_total >= prev_down_total)
-				down = int((down_total - prev_down_total) / dt);
-		}
-		write_overview_stats_cache({
-			ts: now,
-			up_total: up_total,
-			down_total: down_total
-		});
-	}
-
-		let ok = !!(conns0 || up_total > 0 || down_total > 0 || conn_count > 0 || mem_inuse > 0);
-	return {
-		ok,
-		running: true,
-		up,
-		down,
-		up_total,
-		down_total,
-		connections: conn_count,
-		memory_inuse: mem_inuse
-	};
-} catch (e) {
-	return {
-		ok: false,
-		running: is_running(),
-		error: 'overview_stats_failed',
-		message: '' + e
-	};
-}
 }
 },
 
@@ -2802,6 +2329,7 @@ try {
 overview: {
 call: function() {
 try {
+	invalidate_svc_cache();
 	let c = cursor();
 	c.load('clashoo');
 	let configured_core = get_core_type();
@@ -2833,15 +2361,16 @@ let api = get_clash_api_auth();
 	let config = get_display_config_name(configured_core);
 	let slash = rindex(conf_path, '/');
 	let conf_name = slash >= 0 ? substr(conf_path, slash + 1) : conf_path;
-	if (configured_core == 'singbox' && config) conf_name = config;
+	if (configured_core == 'singbox') conf_name = config;
 	let dcore = c.get('clashoo', 'config', 'dcore') || '2';
 
 	let status_payload = { running, pid, dash_port, dash_pass, proxy_mode, conf_path: conf_name, config,
-	                       panel_type, tcp_mode, udp_mode, stack, enhanced_mode,
+	                       panel_type, panel_key: dashboard_panel_key(), tcp_mode, udp_mode, stack, enhanced_mode,
 	                       effective_tcp_mode, effective_udp_mode,
 	                       runtime_degraded, runtime_degrade_reason,
 	                       health_status, health_detail, has_tun_device,
 	                       core_type: configured_core, dcore, local_ip,
+	                       core_is_ebpf: core_is_ebpf_build(find_binary()),
 	                       has_mihomo_stable: has_mihomo_stable(),
 	                       has_mihomo_alpha: !!access('/usr/share/clashoo/bin/mihomo-alpha', 'x'),
 	                       has_singbox_stable: !!access(SINGBOX_BINARY_PATHS[0], 'x'),
@@ -2906,21 +2435,6 @@ let api = get_clash_api_auth();
 		message: '' + e
 	};
 }
-}
-},
-
-capabilities: {
-call: function() {
-return {
-backend:           detect_firewall_backend(),
-missing_fw4_tools: detect_missing_fw4_tools(),
-has_singbox:       !!find_binary_for_family('singbox'),
-has_mihomo:        !!access('/usr/bin/mihomo', 'x'),
-has_mihomo_stable: has_mihomo_stable(),
-has_smart:         !!find_smart_binary(),
-has_clash_meta:    !!access('/usr/bin/clash-meta', 'x'),
-has_builtin_core:  !!access('/etc/clashoo/clash', 'x')
-};
 }
 },
 
@@ -3281,13 +2795,6 @@ return { success: true };
 }
 },
 
-update_china_ip: {
-call: function() {
-/* Surface CN whitelist update progress in update log panel. */
-	return { success: system('sh /usr/share/clashoo/rpc/rpc_async.sh update_china_ip >/dev/null 2>&1') == 0 };
-}
-},
-
 download_subs: {
 call: function() {
 // 已有下载任务在跑则不重复触发
@@ -3368,7 +2875,7 @@ return { ok: true, groups: groups };
 
 /* ── 探测主代理组：供自定义分流规则的「代理」(__PROXY__) 解析用 ──
  * 取一个可切换的 Selector 组（优先名字像主代理组的，排除 GLOBAL），写入
- * clashoo.config.primary_proxy_group，iprules.sh 注入 mihomo 规则时引用。 */
+ * clashoo.config.primary_proxy_group，编译 mihomo 规则时引用。 */
 detect_primary_group: {
 call: function() {
 let data = clash_api_json('/proxies', 6);
@@ -3664,147 +3171,6 @@ system('service ' + get_service_name() + ' restart >/dev/null 2>&1');
 return { success: true, output_name, output_path: out_path, message: '模板已应用: ' + output_name };
 }
 },
-apply_rewrite: {
-args: {
-base_type: 'base_type',
-base_name: 'base_name',
-rewrite_type: 'rewrite_type',
-rewrite_name: 'rewrite_name',
-output_name: 'output_name',
-set_active: 'set_active'
-},
-call: function(req) {
-let base_type = req.args?.base_type || '';
-let base_name = safe_name(req.args?.base_name || '');
-let rewrite_type = req.args?.rewrite_type || '';
-let rewrite_name = safe_name(req.args?.rewrite_name || '');
-let output_name = ensure_yaml_name(req.args?.output_name || '');
-let set_active = (req.args?.set_active || '') == '1';
-
-let base_dir = config_dir_by_type(base_type);
-let rewrite_dir = config_dir_by_type(rewrite_type);
-
-if (!base_dir || !base_name)
-return { success: false, error: 'invalid_base', message: '主配置无效' };
-if (!rewrite_dir || !rewrite_name)
-return { success: false, error: 'invalid_rewrite', message: '复写配置无效' };
-
-let base_path = base_dir + '/' + base_name;
-let rewrite_path = rewrite_dir + '/' + rewrite_name;
-
-if (!access(base_path, 'r'))
-return { success: false, error: 'base_not_found', message: '主配置文件不存在' };
-if (!access(rewrite_path, 'r'))
-return { success: false, error: 'rewrite_not_found', message: '复写配置文件不存在' };
-
-if (!output_name) {
-let stem = replace(base_name, /\.(yaml|yml)$/, '');
-output_name = stem + '_rewrite.yaml';
-}
-
-let out_dir = '/usr/share/clashoo/config/custom';
-let out_path = out_dir + '/' + output_name;
-let tmp_path = '/tmp/clash_rewrite_merged.yaml';
-
-system('mkdir -p ' + shell_quote(out_dir));
-
-/* Template mode: when rewrite file comes from custom dir, always prefer template merge workflow. */
-if (rewrite_type == '3' || rewrite_type == 'custom' || rewrite_dir == '/usr/share/clashoo/config/custom') {
-let tcmd = 'sh /usr/share/clashoo/update/template_merge.sh '
-  + shell_quote(base_path) + ' '
-  + shell_quote(rewrite_path) + ' '
-  + shell_quote(out_path)
-  + ' >/dev/null 2>&1';
-if (system(tcmd) != 0)
-return { success: false, error: 'merge_failed', message: '模板复写失败，请检查模板内容与订阅格式' };
-}
-else {
-if (system('command -v yq >/dev/null 2>&1') != 0)
-return { success: false, error: 'missing_yq', message: '缺少 yq，无法执行复写' };
-
-let cmd = "yq eval-all '(select(fileIndex == 0) | explode(.)) * (select(fileIndex == 1) | explode(.))' "
-+ shell_quote(base_path) + ' ' + shell_quote(rewrite_path)
-+ ' > ' + shell_quote(tmp_path);
-
-if (system(cmd) != 0 || !access(tmp_path, 'r'))
-return { success: false, error: 'merge_failed', message: '复写合并失败，请检查 YAML 格式' };
-
-if (system('yq e \'.\' ' + shell_quote(tmp_path) + ' >/dev/null 2>&1') != 0) {
-system('rm -f ' + shell_quote(tmp_path));
-return { success: false, error: 'invalid_yaml', message: '复写结果 YAML 无效，请检查锚点/别名配置' };
-}
-
-let binary = find_binary();
-if (binary && system(shell_quote(binary) + ' -t -f ' + shell_quote(tmp_path) + ' >/dev/null 2>&1') != 0) {
-system('rm -f ' + shell_quote(tmp_path));
-return { success: false, error: 'invalid_runtime_yaml', message: '复写结果与内核不兼容，请检查复写内容' };
-}
-
-if (system('mv -f ' + shell_quote(tmp_path) + ' ' + shell_quote(out_path)) != 0)
-return { success: false, error: 'write_failed', message: '写入复写文件失败' };
-}
-
-if (set_active) {
-let c = cursor();
-c.load('clashoo');
-c.set('clashoo', 'config', 'use_config', out_path);
-c.set('clashoo', 'config', 'config_type', '3');
-c.commit('clashoo');
-if (is_running())
-system('service ' + get_service_name() + ' restart >/dev/null 2>&1');
-}
-
-return {
-success: true,
-output_name,
-output_path: out_path,
-message: '复写成功: ' + output_name
-};
-}
-},
-
-fetch_rewrite_url: {
-args: { url: 'url', name: 'name' },
-call: function(req) {
-let url = trim(req.args?.url || '');
-let name = ensure_yaml_name(req.args?.name || '');
-
-if (!url || !match(url, /^https?:\/\//))
-return { success: false, error: 'invalid_url', message: '无效的 URL' };
-
-if (!name)
-name = file_name_from_url(url);
-if (!name)
-name = 'rewrite-remote.yaml';
-
-let out_dir = '/usr/share/clashoo/config/custom';
-let out_path = out_dir + '/' + name;
-let tmp_path = '/tmp/rewrite_remote.yaml';
-
-system('mkdir -p ' + shell_quote(out_dir));
-
-let dl_cmd = '(curl -fL --connect-timeout 15 --max-time 90 ' + shell_quote(url) + ' -o ' + shell_quote(tmp_path)
-  + ' || wget --timeout=90 -O ' + shell_quote(tmp_path) + ' ' + shell_quote(url) + ') >/dev/null 2>&1';
-
-if (system(dl_cmd) != 0 || !access(tmp_path, 'r'))
-return { success: false, error: 'download_failed', message: '远程复写文件下载失败' };
-
-if (system('yq e \'.\' ' + shell_quote(tmp_path) + ' >/dev/null 2>&1') != 0) {
-system('rm -f ' + shell_quote(tmp_path));
-return { success: false, error: 'invalid_yaml', message: '远程复写文件 YAML 格式无效' };
-}
-
-if (system('mv -f ' + shell_quote(tmp_path) + ' ' + shell_quote(out_path)) != 0)
-return { success: false, error: 'write_failed', message: '保存远程复写文件失败' };
-
-return {
-success: true,
-name,
-path: out_path,
-message: '远程复写文件已保存: ' + name
-};
-}
-},
 
 read_other_config: {
 args: { name: 'name', type: 'type' },
@@ -3820,24 +3186,6 @@ if (!access(path, 'r')) return { error: 'not found' };
 let s = stat(path);
 if (s && s.size > 524288) return { error: 'too large' };
 return { content: readfile(path) || '', name };
-}
-},
-
-upload_config: {
-args: { name: 'name', content: 'content', type: 'type' },
-call: function(req) {
-let name    = safe_name(ensure_yaml_name(req.args?.name    || ''));
-let content = req.args?.content || '';
-let type    = req.args?.type    || '2';
-if (!name)    return { success: false, error: 'invalid_name',    message: '文件名无效' };
-if (!content) return { success: false, error: 'empty_content',   message: '文件内容为空' };
-let dir = config_dir_by_type(type);
-if (!dir) dir = '/usr/share/clashoo/config/upload';
-system('mkdir -p ' + shell_quote(dir));
-let path = dir + '/' + name;
-if (writefile(path, content) === null)
-return { success: false, error: 'write_failed', message: '写入文件失败' };
-return { success: true, name, path };
 }
 },
 
@@ -4089,40 +3437,6 @@ return { content_b64: b64enc(content), name, index: idx, total,
 }
 },
 
-save_singbox_profile: {
-args: { name: 'name', content: 'content' },
-call: function(req) {
-let name    = req.args?.name    || '';
-let content = req.args?.content || '';
-if (!name || index(name, '/') >= 0 || index(name, '..') >= 0)
-  return { success: false, error: 'invalid name' };
-if (!content) return { success: false, error: 'empty content' };
-if (length(content) > SINGBOX_PROFILE_MAX_SIZE)
-  return { success: false, error: 'too_large' };
-if (!match(name, /\.json$/)) name = name + '.json';
-system('mkdir -p ' + shell_quote(SINGBOX_DIR) + ' >/dev/null 2>&1');
-let tmp_dir = mkdtemp('/tmp/clashoo_sb_save.XXXXXX');
-if (!tmp_dir) return { success: false, error: 'write_failed' };
-let tmp = tmp_dir + '/profile.json';
-if (writefile(tmp, content) === null) {
-  cleanup_singbox_upload(tmp_dir);
-  return { success: false, error: 'write_failed', message: '写入文件失败' };
-}
-let binary = find_binary();
-if (binary && match(binary, /sing-box/)) {
-  if (system(shell_quote(binary) + ' check -c ' + shell_quote(tmp) + ' >/dev/null 2>&1') != 0) {
-    cleanup_singbox_upload(tmp_dir);
-    return { success: false, error: 'invalid_config', message: 'sing-box 配置验证失败，请检查 JSON 格式' };
-  }
-}
-let saved = commit_singbox_profile(tmp, name);
-cleanup_singbox_upload(tmp_dir);
-if (!saved)
-  return { success: false, error: 'write_failed', message: '写入文件失败' };
-return { success: true, name };
-}
-},
-
 save_singbox_profile_chunk: {
 args: { name: 'name', content: 'content', index: 'index', total: 'total', upload: 'upload' },
 call: function(req) {
@@ -4248,7 +3562,9 @@ if (system('mv -f ' + shell_quote(prepared.path) + ' ' + shell_quote(SINGBOX_RUN
   c.commit('clashoo');
   return { success: false, error: 'runtime_failed', message: '无法提交 sing-box 运行配置' };
 }
+invalidate_svc_cache();
 system('sh /usr/share/clashoo/rpc/rpc_async.sh ' + (running ? 'restart' : 'start') + ' >/dev/null 2>&1');
+invalidate_svc_cache();
 return { success: true };
 }
 },
@@ -4366,6 +3682,7 @@ if (!cfg) return { success: false, message: 'JSON 解析失败' };
 
 let before = sprintf('%J', cfg);
 cfg = migrate_singbox(cfg);
+if (!cfg) return { success: false, message: 'sing-box 配置格式升级失败' };
 let after = sprintf('%J', cfg);
 
 /* 无变化 */
@@ -4410,7 +3727,7 @@ let ext_port = uci_get('clashoo', 'config', 'dash_port') || '9090';
 
 if (!sub_url || !match(sub_url, /^https?:\/\//))
   return { success: false, error: 'invalid_url', message: '请输入有效的订阅链接' };
-if (converter != '' && converter != 'kidsqq' && converter != 'xeton' && converter != 'v1mk')
+if (converter != '' && converter != 'dllkids')
   return { success: false, error: 'invalid_converter' };
 
 if (!name) name = 'singbox';
@@ -4508,9 +3825,7 @@ if (!config_obj && system('command -v ucode >/dev/null 2>&1') == 0 &&
 // Step 3: 仅用户明确选择外部转换器时才把完整订阅链接交给该服务。
 if (!config_obj && converter) {
   let converters = {
-    kidsqq: ['https://sub.kidsqq.cn/singbox?selectedRules=%5B%22Location%3ACN%22%2C%22Private%22%2C%22Non-China%22%2C%22Github%22%2C%22Google%22%2C%22Youtube%22%2C%22AI%2BServices%22%2C%22Telegram%22%2C%22Ad%2BBlock%22%2C%22Streaming%22%2C%22Apple%22%2C%22Social%2BMedia%22%5D&customRules=%5B%5D&group_by_country=true', 'config'],
-    xeton: ['https://sub.xeton.dev/sub?target=singbox', 'url'],
-    v1mk: ['https://api.v1.mk/sub?target=singbox', 'url']
+    dllkids: ['https://sub.dllkids.xyz/singbox?selectedRules=%5B%22Location%3ACN%22%2C%22Private%22%2C%22Non-China%22%2C%22Github%22%2C%22Google%22%2C%22Youtube%22%2C%22AI%2BServices%22%2C%22Telegram%22%2C%22Ad%2BBlock%22%2C%22Streaming%22%2C%22Apple%22%2C%22Social%2BMedia%22%5D&customRules=%5B%5D&group_by_country=true', 'config']
   };
   let cv = converters[converter];
   if (writefile(tmp_url, sub_url) !== null) {
@@ -4539,7 +3854,7 @@ let from_converter = false;
 if (config_obj) {
   from_converter = true;
   // Migrate deprecated fields to sing-box 1.12+ format
-  config_obj = migrate_singbox(config_obj);
+  config_obj = migrate_singbox(config_obj) || config_obj;   // 启动时还会再升级一次
   // Patch experimental.clash_api into the converted config
   if (!config_obj.experimental) config_obj.experimental = {};
   config_obj.experimental.clash_api = {
@@ -4670,68 +3985,6 @@ return { success: true, name: final_name, path, message: msg };
 
 /* 备份导出：把 UCI 配置 + 各类配置文件打包成一个 JSON 对象返回。
    仅含纯文本，前端存成 clashoo-backup-*.json。内核/GeoIP 体积大且可重下，不备。 */
-backup_export: {
-call: function() {
-try {
-let BACKUP_DIR_MAP = {
-	'config/sub':     '/usr/share/clashoo/config/sub',
-	'config/upload':  '/usr/share/clashoo/config/upload',
-	'config/custom':  '/usr/share/clashoo/config/custom',
-	'config/singbox': SINGBOX_DIR,
-	'templates':      TEMPLATE_USER_DIR
-};
-let BACKUP_FIXED_MAP = {
-	'uci':                         '/etc/config/clashoo',
-	'meta/confit_list.conf':       LIST_FILE,
-	'meta/template_bindings.conf': TEMPLATE_BIND_FILE
-};
-let MAX_TOTAL = 480 * 1024;
-let files = {};
-let total = 0;
-let add_file = function(rel, path) {
-	if (!access(path, 'r')) return true;
-	let s = stat(path);
-	if (s && s.type != 'file') return true;
-	let content = readfile(path);
-	if (content === null) return true;
-	total += length(content);
-	if (total > MAX_TOTAL) return false;
-	files[rel] = content;
-	return true;
-};
-
-for (let rel in BACKUP_FIXED_MAP)
-	if (!add_file(rel, BACKUP_FIXED_MAP[rel]))
-		return { success: false, message: '备份内容过大（超过 480KB）' };
-
-for (let prefix in BACKUP_DIR_MAP) {
-	let d = BACKUP_DIR_MAP[prefix];
-	for (let f in (glob(d + '/*') || [])) {
-		let base = substr(f, length(d) + 1);
-		if (!add_file(prefix + '/' + base, f))
-			return { success: false, message: '备份内容过大（超过 480KB）' };
-	}
-}
-
-let host = '';
-let hp = popen('uname -n 2>/dev/null');
-if (hp) { host = trim(hp.read('all')); hp.close(); }
-
-return {
-	success: true,
-	manifest: {
-		marker:      'clashoo-backup-v1',
-		created_at:  now_epoch_sec(),
-		host:        host,
-		app_version: read_first_line('/usr/share/clashoo/luci_version')
-	},
-	files: files
-};
-} catch (e) {
-return { success: false, message: '导出失败: ' + e };
-}
-}
-},
 
 /* 大文件备份走 cgi-download：每次导出使用独立的随机路径。 */
 backup_export_prepare: {
@@ -4876,12 +4129,6 @@ call: function(req) {
 
 /* 备份导入：用备份快照覆盖当前配置。先全量校验路径白名单（拒绝目录遍历），
    通过后才清空目标目录并重写，最后异步重启服务。 */
-backup_import: {
-args: { data: 'data' },
-call: function(req) {
-	return restore_backup_json(req.args?.data || '');
-}
-},
 
 /* 上传内容落到后端生成的随机临时路径，前端不能指定其他位置。 */
 backup_import_file: {

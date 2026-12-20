@@ -106,8 +106,6 @@ const callStop          = rpc.declare({ object: 'luci.clashoo', method: 'stop', 
 const callReload        = rpc.declare({ object: 'luci.clashoo', method: 'reload',           expect: {} });
 const callRestart       = rpc.declare({ object: 'luci.clashoo', method: 'restart',          expect: {} });
 const callVersion       = rpc.declare({ object: 'luci.clashoo', method: 'version',          expect: {} });
-const callListProf      = rpc.declare({ object: 'luci.clashoo', method: 'list_profiles',    expect: {} });
-const callListConfigs   = rpc.declare({ object: 'luci.clashoo', method: 'list_configs',     expect: {} });
 const callSetConfig     = rpc.declare({ object: 'luci.clashoo', method: 'set_config',       params: ['name'], expect: {} });
 const callSetMode       = rpc.declare({ object: 'luci.clashoo', method: 'set_mode',         params: ['mode'], expect: {} });
 const callSetProxyMode  = rpc.declare({ object: 'luci.clashoo', method: 'set_proxy_mode',   params: ['mode'], expect: {} });
@@ -116,31 +114,18 @@ const callSetPanel      = rpc.declare({ object: 'luci.clashoo', method: 'set_pan
 const callUpdatePanel   = rpc.declare({ object: 'luci.clashoo', method: 'update_panel',     params: ['name'], expect: {} });
 const callPanelStatus   = rpc.declare({ object: 'luci.clashoo', method: 'panel_status',     expect: {} });
 const callReadLog       = rpc.declare({ object: 'luci.clashoo', method: 'read_log',         expect: {} });
-const callReadRealLog   = rpc.declare({ object: 'luci.clashoo', method: 'read_real_log',    expect: {} });
 const callClearLog      = rpc.declare({ object: 'luci.clashoo', method: 'clear_log',        expect: {} });
-const callReadUpdateLog = rpc.declare({ object: 'luci.clashoo', method: 'read_update_log',  expect: {} });
-const callClearUpdateLog= rpc.declare({ object: 'luci.clashoo', method: 'clear_update_log', expect: {} });
-const callReadGeoipLog         = rpc.declare({ object: 'luci.clashoo', method: 'read_geoip_log',          expect: {} });
-const callClearGeoipLog        = rpc.declare({ object: 'luci.clashoo', method: 'clear_geoip_log',         expect: {} });
 const callReadCoreLog          = rpc.declare({ object: 'luci.clashoo', method: 'read_core_log',           expect: {} });
 const callClearCoreLog         = rpc.declare({ object: 'luci.clashoo', method: 'clear_core_log',          expect: {} });
 const callReadUpdateMergedLog  = rpc.declare({ object: 'luci.clashoo', method: 'read_update_merged_log',  expect: {} });
 const callClearUpdateMergedLog = rpc.declare({ object: 'luci.clashoo', method: 'clear_update_merged_log', expect: {} });
 const callGetCpuArch    = rpc.declare({ object: 'luci.clashoo', method: 'get_cpu_arch',     expect: {} });
-const callDownloadCore  = rpc.declare({ object: 'luci.clashoo', method: 'download_core',    expect: {} });
-const callUpdateGeoip      = rpc.declare({ object: 'luci.clashoo', method: 'update_geoip',      expect: {} });
-const callGetGeoipVersion  = rpc.declare({ object: 'luci.clashoo', method: 'get_geoip_version', expect: {} });
 const callComponentStatus    = rpc.declare({ object: 'luci.clashoo', method: 'component_status',     expect: {} });
 const callComponentUpdate    = rpc.declare({ object: 'luci.clashoo', method: 'component_update',     params: ['component', 'variant'], expect: {} });
-const callComponentUpdateLog = rpc.declare({ object: 'luci.clashoo', method: 'component_update_log', expect: {} });
 const callComponentCheckUpdates = rpc.declare({ object: 'luci.clashoo', method: 'component_check_updates', expect: {} });
-const callUpdateChinaIp = rpc.declare({ object: 'luci.clashoo', method: 'update_china_ip',  expect: {} });
 const callGetLogStatus  = rpc.declare({ object: 'luci.clashoo', method: 'get_log_status',   expect: {} });
-const callAccessCheck       = rpc.declare({ object: 'luci.clashoo', method: 'access_check',       expect: {} });
 const callAccessCheckRefresh= rpc.declare({ object: 'luci.clashoo', method: 'access_check_refresh',expect: {} });
-const callOverviewStats     = rpc.declare({ object: 'luci.clashoo', method: 'overview_stats',     expect: {} });
 const callOverview          = rpc.declare({ object: 'luci.clashoo', method: 'overview',           expect: {} });
-const callSmartFlushCache       = rpc.declare({ object: 'luci.clashoo', method: 'smart_flush_cache',       expect: {} });
 const callListSingboxProfiles   = rpc.declare({ object: 'luci.clashoo', method: 'list_singbox_profiles',   expect: {} });
 const callGetSingboxProfile     = rpc.declare({ object: 'luci.clashoo', method: 'get_singbox_profile',     params: ['name'],                   expect: {} });
 const callGetSingboxProfileChunk = rpc.declare({ object: 'luci.clashoo', method: 'get_singbox_profile_chunk', params: ['name', 'index'], expect: {} });
@@ -189,8 +174,6 @@ return baseclass.extend({
     restart: function () { return L.resolveDefault(callRestart(), {}); },
     version: function () { return L.resolveDefault(callVersion(), {}); },
 
-    listProfiles: function () { return L.resolveDefault(callListProf(), { profiles: [] }).then(r => r.profiles || []); },
-    listConfigs: function () { return L.resolveDefault(callListConfigs(), { configs: [], current: '' }); },
     setConfig: function (name) { return L.resolveDefault(callSetConfig(name), {}); },
     setMode: function (mode) { return L.resolveDefault(callSetMode(mode), {}); },
     setProxyMode: function (mode) { return L.resolveDefault(callSetProxyMode(mode), {}); },
@@ -200,30 +183,18 @@ return baseclass.extend({
     panelStatus: function () { return L.resolveDefault(callPanelStatus(), {}); },
 
     readLog: function () { return L.resolveDefault(callReadLog(), { content: '' }).then(r => r.content || ''); },
-    readRealLog: function () { return L.resolveDefault(callReadRealLog(), { content: '' }).then(r => r.content || ''); },
     clearLog: function () { return L.resolveDefault(callClearLog(), {}); },
-    readUpdateLog: function () { return L.resolveDefault(callReadUpdateLog(), { content: '' }).then(r => r.content || ''); },
-    clearUpdateLog: function () { return L.resolveDefault(callClearUpdateLog(), {}); },
-	    readGeoipLog: function () { return L.resolveDefault(callReadGeoipLog(), { content: '' }).then(r => r.content || ''); },
-	    clearGeoipLog: function () { return L.resolveDefault(callClearGeoipLog(), {}); },
 	    readCoreLog: function () { return L.resolveDefault(callReadCoreLog(), { content: '' }).then(r => r.content || ''); },
 	    clearCoreLog: function () { return L.resolveDefault(callClearCoreLog(), {}); },
 	    readUpdateMergedLog: function () { return L.resolveDefault(callReadUpdateMergedLog(), { content: '' }).then(r => r.content || ''); },
     clearUpdateMergedLog: function () { return L.resolveDefault(callClearUpdateMergedLog(), {}); },
 
     getCpuArch: function () { return L.resolveDefault(callGetCpuArch(), { arch: '' }).then(r => r.arch || ''); },
-    downloadCore: function (dcore, arch) { return L.resolveDefault(callDownloadCore({ dcore: dcore, arch: arch }), {}); },
-    updateGeoip:      function () { return L.resolveDefault(callUpdateGeoip(),     {}); },
-    getGeoipVersion:  function () { return L.resolveDefault(callGetGeoipVersion(), { version: '' }); },
     componentStatus:    function () { return L.resolveDefault(callComponentStatus(),    { running: false, components: [] }); },
     componentUpdate:    function (component, variant) { return L.resolveDefault(callComponentUpdate(component, variant || ''), { success: false }); },
-    componentUpdateLog: function () { return L.resolveDefault(callComponentUpdateLog(), { running: false, content: '' }); },
     componentCheckUpdates: function () { return L.resolveDefault(callComponentCheckUpdates(), { ok: false, latest: {} }); },
-    updateChinaIp: function () { return L.resolveDefault(callUpdateChinaIp(), {}); },
     getLogStatus: function () { return L.resolveDefault(callGetLogStatus(), {}); },
-    accessCheck:        function () { return L.resolveDefault(callAccessCheck(),      {}); },
     accessCheckRefresh: function () { return L.resolveDefault(callAccessCheckRefresh(), { success: false }); },
-    overviewStats:      function () { return L.resolveDefault(callOverviewStats(),    {}); },
     overview:           function () {
         return L.resolveDefault(callOverview(), {
             status: {},
@@ -232,7 +203,6 @@ return baseclass.extend({
             access: {}
         });
     },
-    smartFlushCache:    function () { return L.resolveDefault(callSmartFlushCache(),  { success: false }); },
 
     listSingboxProfiles:  function ()           { return L.resolveDefault(callListSingboxProfiles(),          { profiles: [], active: '' }); },
     getSingboxProfile: function (name) {

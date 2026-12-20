@@ -6,12 +6,36 @@ START=99
 STOP=15
 
 CORE_LOG_PATH="/var/log/clashoo/core.log"
+SERVICE_LOCK_FILE="/tmp/lock/clashoo_service.lock"
+MIHOMO_RUNTIME_DIR="/var/run/clashoo"
+MIHOMO_RUNTIME_CONFIG="$MIHOMO_RUNTIME_DIR/config.json"
 SINGBOX_BIN_DIR="/usr/share/clashoo/bin"
 SINGBOX_RUNTIME_DIR="/var/run/clashoo/sing-box"
 SINGBOX_RUNTIME_CONFIG="$SINGBOX_RUNTIME_DIR/config.json"
 SINGBOX_WORKDIR="$SINGBOX_RUNTIME_DIR/work"
 
-. /usr/share/clashoo/runtime/dns_helpers.sh 2>/dev/null || true
+_clashoo_run_locked() {
+	local fn="$1" rc=0
+	shift
+	if [ "${CLASHOO_LOCK_HELD:-0}" = "1" ] || ! command -v flock >/dev/null 2>&1; then
+		"$fn" "$@"
+		return $?
+	fi
+	mkdir -p /tmp/lock >/dev/null 2>&1 || true
+	exec 9>"$SERVICE_LOCK_FILE"
+	if ! flock -w 60 9; then
+		exec 9>&-
+		return 1
+	fi
+	CLASHOO_LOCK_HELD=1
+	export CLASHOO_LOCK_HELD
+	"$fn" "$@"
+	rc=$?
+	CLASHOO_LOCK_HELD=0
+	flock -u 9 2>/dev/null || true
+	exec 9>&-
+	return $rc
+}
 
 command_exists() {
 	command -v "$1" >/dev/null 2>&1
@@ -25,14 +49,6 @@ shell_quote() {
 
 use_fw4_backend() {
 	command_exists fw4 && command_exists nft
-}
-
-backend_name() {
-	if use_fw4_backend; then
-		echo "fw4"
-	else
-		echo "unsupported"
-	fi
 }
 
 backend_apply_rules() {
@@ -158,7 +174,6 @@ _rollback_failed_start() {
 	revert_dns >/dev/null 2>&1
 	stop_singbox_service >/dev/null 2>&1
 	_kill_core >/dev/null 2>&1
-	rm -rf /www/luci-static/yacd 2>/dev/null
 	del_cron >/dev/null 2>&1
 }
 
@@ -242,17 +257,6 @@ _detect_selected_core() {
 	_detect_core
 }
 
-core_supports_advanced_features() {
-	case "$CLASH" in
-		*/mihomo|*/mihomo-stable|*/mihomo-alpha|*/clash-meta|*/smart)
-			return 0
-			;;
-		*)
-			return 1
-			;;
-	esac
-}
-
 # only trust procd instance PIDs (not binary name); openclash/nikki/passwall share
 # the same binary names. Use ubus service list as source of truth.
 _clashoo_instance_pid() {
@@ -327,13 +331,10 @@ prepare_singbox_runtime() {
 			rm -f "$tmp_config" >/dev/null 2>&1
 			return 1
 		}
-	elif [ -r "$SINGBOX_RUNTIME_CONFIG" ]; then
-		cp -f "$SINGBOX_RUNTIME_CONFIG" "$tmp_config" >/dev/null 2>&1 || {
-			rm -f "$tmp_config" >/dev/null 2>&1
-			return 1
-		}
 	else
-		_log_runtime_error "sing-box config.json is missing; please generate or select a sing-box profile first"
+		# 不回退到上次的运行配置：所选配置已删除时，静默沿用旧节点会误导用户
+		_log_runtime_error "sing-box profile is missing; please import or select a sing-box profile first"
+		runtime_state_record_health "fail" "preflight:config_missing"
 		rm -f "$tmp_config" >/dev/null 2>&1
 		return 1
 	fi
@@ -438,7 +439,6 @@ stop_singbox_service() {
 
 _log_runtime_error() {
 	local message="$1"
-	echo "$message" > "$REAL_LOG"
 	echo "  $(date "+%Y-%m-%d %H:%M:%S") - $message" >> /usr/share/clashoo/clashoo.txt
 }
 
@@ -483,7 +483,6 @@ log_msg() {
 	else
 		out_msg="$zh_msg"
 	fi
-	echo "$out_msg" > "$REAL_LOG"
 	[ -n "$out_msg" ] && echo "  ${now} - ${out_msg}" >> /usr/share/clashoo/clashoo.txt
 }
 
@@ -673,7 +672,7 @@ runtime_run_health_check_settle() {
 	local lock="/tmp/clashoo_health_recheck.lock"
 	( set -C; echo "$$" >"$lock" ) 2>/dev/null || return 1
 	(
-		exec 1000>&- 2>/dev/null
+		exec 9>&- 1000>&- 2>/dev/null
 		trap 'rm -f "$lock"' EXIT
 		_i=0
 		while [ "$_i" -lt 8 ]; do
@@ -701,12 +700,6 @@ _require_runtime_network_stack() {
 	return 0
 }
 
-_service_enabled() {
-	local svc="$1"
-	[ -x "/etc/init.d/${svc}" ] || return 1
-	"/etc/init.d/${svc}" enabled >/dev/null 2>&1
-}
-
 # auto-detect core binary by priority: mihomo > clash-meta > built-in clash
 _detect_core() {
 	for _bin in $(_core_candidates); do
@@ -723,13 +716,14 @@ CUSLIST="/tmp/dnsmasq.d/custom_list.conf"
 CUSLITT="/tmp/dnsmasq.clashoo"
 CUSLISTV="/var/dnsmasq.d/custom_list.conf" 
 CUSLITTV="/var/dnsmasq.clashoo" 
-REAL_LOG="/usr/share/clashoo/clashoo_real.txt"
 RUNTIME_STATE_FILE="/tmp/clashoo/runtime_state"
 DNS_STATE_DIR="/tmp/clashoo"
 DNS_STATE_SERVER_FILE="${DNS_STATE_DIR}/dnsmasq_server.before"
 DNS_STATE_NORESOLV_FILE="${DNS_STATE_DIR}/dnsmasq_noresolv.before"
 DNS_STATE_CACHE_FILE="${DNS_STATE_DIR}/dnsmasq_cachesize.before"
 DNS_STATE_RESOLV_FILE="${DNS_STATE_DIR}/dnsmasq_resolvfile.before"
+DNS_STATE_MIN_TTL_FILE="${DNS_STATE_DIR}/dnsmasq_min_cache_ttl.before"
+DNS_STATE_STALE_FILE="${DNS_STATE_DIR}/dnsmasq_use_stale_cache.before"
 
 cleanup_legacy_startup_backups() {
 #===========================================================================================================================
@@ -777,6 +771,8 @@ backup_dnsmasq_state() {
 	uci -q get dhcp.@dnsmasq[0].noresolv >"$DNS_STATE_NORESOLV_FILE" 2>/dev/null || : >"$DNS_STATE_NORESOLV_FILE"
 	uci -q get dhcp.@dnsmasq[0].cachesize >"$DNS_STATE_CACHE_FILE" 2>/dev/null || : >"$DNS_STATE_CACHE_FILE"
 	uci -q get dhcp.@dnsmasq[0].resolvfile >"$DNS_STATE_RESOLV_FILE" 2>/dev/null || : >"$DNS_STATE_RESOLV_FILE"
+	uci -q get dhcp.@dnsmasq[0].min_cache_ttl >"$DNS_STATE_MIN_TTL_FILE" 2>/dev/null || : >"$DNS_STATE_MIN_TTL_FILE"
+	uci -q get dhcp.@dnsmasq[0].use_stale_cache >"$DNS_STATE_STALE_FILE" 2>/dev/null || : >"$DNS_STATE_STALE_FILE"
 #===========================================================================================================================
 }
 
@@ -820,7 +816,20 @@ restore_dnsmasq_state() {
 		uci -q delete dhcp.@dnsmasq[0].resolvfile >/dev/null 2>&1
 	fi
 
-	rm -f "$DNS_STATE_SERVER_FILE" "$DNS_STATE_NORESOLV_FILE" "$DNS_STATE_CACHE_FILE" "$DNS_STATE_RESOLV_FILE" >/dev/null 2>&1
+	if [ -s "$DNS_STATE_MIN_TTL_FILE" ]; then
+		uci set dhcp.@dnsmasq[0].min_cache_ttl="$(cat "$DNS_STATE_MIN_TTL_FILE" 2>/dev/null)" >/dev/null 2>&1
+	elif [ -f "$DNS_STATE_MIN_TTL_FILE" ]; then
+		uci -q delete dhcp.@dnsmasq[0].min_cache_ttl >/dev/null 2>&1
+	fi
+
+	if [ -s "$DNS_STATE_STALE_FILE" ]; then
+		uci set dhcp.@dnsmasq[0].use_stale_cache="$(cat "$DNS_STATE_STALE_FILE" 2>/dev/null)" >/dev/null 2>&1
+	elif [ -f "$DNS_STATE_STALE_FILE" ]; then
+		uci -q delete dhcp.@dnsmasq[0].use_stale_cache >/dev/null 2>&1
+	fi
+
+	rm -f "$DNS_STATE_SERVER_FILE" "$DNS_STATE_NORESOLV_FILE" "$DNS_STATE_CACHE_FILE" "$DNS_STATE_RESOLV_FILE" \
+		"$DNS_STATE_MIN_TTL_FILE" "$DNS_STATE_STALE_FILE" >/dev/null 2>&1
 	rmdir "$DNS_STATE_DIR" >/dev/null 2>&1 || true
 #===========================================================================================================================
 }
@@ -860,10 +869,12 @@ _dnsmasq_state_digest() {
 	_cs="$(uci -q get dhcp.@dnsmasq[0].cachesize 2>/dev/null)"
 	case "$_nr" in ''|0|false) _nr=0 ;; *) _nr=1 ;; esac
 	[ -n "$_cs" ] || _cs=default
-	printf '%s|%s|%s|%s' \
+	printf '%s|%s|%s|%s|%s|%s' \
 		"$(uci -q get dhcp.@dnsmasq[0].server 2>/dev/null)" \
 		"$_nr" "$_cs" \
-		"$(uci -q get dhcp.@dnsmasq[0].resolvfile 2>/dev/null)"
+		"$(uci -q get dhcp.@dnsmasq[0].resolvfile 2>/dev/null)" \
+		"$(uci -q get dhcp.@dnsmasq[0].min_cache_ttl 2>/dev/null)" \
+		"$(uci -q get dhcp.@dnsmasq[0].use_stale_cache 2>/dev/null)"
 }
 
 _reload_dnsmasq() {
@@ -890,19 +901,21 @@ revert_dns() {
 
 add_cron(){
 #===========================================================================================================================
+	mkdir -p /etc/crontabs >/dev/null 2>&1 || true
+	[ -f "$CRON_FILE" ] || : > "$CRON_FILE"
 	# core.log 落在 tmpfs 上，按分钟卡一次大小；内核对日志没有上限，
 	# 一旦刷屏写满 /tmp，dnsmasq 与配置生成都会跟着挂。
-	[ -z "$(grep -w "lib/core_log_guard.sh" "$CRON_FILE")" ] && echo "* * * * * sh /usr/share/clashoo/lib/core_log_guard.sh >/dev/null 2>&1" >> "$CRON_FILE"
+	[ -z "$(grep -w "lib/core_log_guard.sh" "$CRON_FILE" 2>/dev/null)" ] && echo "* * * * * sh /usr/share/clashoo/lib/core_log_guard.sh >/dev/null 2>&1" >> "$CRON_FILE"
 
 	auto=$(uci get clashoo.config.auto_update 2>/dev/null)
 	clear=$(uci get clashoo.config.auto_clear_log 2>/dev/null)
 	if [ "${auto:-0}" -eq 1 ] || [ "${clear:-0}" -eq 1 ]; then
-		[ -z "$(grep -w "/usr/share/clashoo/update/maintenance_cron.sh" "$CRON_FILE")" ] && echo "23 * * * * sh /usr/share/clashoo/update/maintenance_cron.sh >/dev/null 2>&1" >> "$CRON_FILE"
+		[ -z "$(grep -w "/usr/share/clashoo/update/maintenance_cron.sh" "$CRON_FILE" 2>/dev/null)" ] && echo "23 * * * * sh /usr/share/clashoo/update/maintenance_cron.sh >/dev/null 2>&1" >> "$CRON_FILE"
 	fi
 
 	sub_auto=$(uci get clashoo.config.auto_subscription_update 2>/dev/null)
 	if [ "${sub_auto:-0}" -eq 1 ]; then
-		[ -z "$(grep -w "/usr/share/clashoo/update/subscription_update_cron.sh" "$CRON_FILE")" ] && echo "7 * * * * sh /usr/share/clashoo/update/subscription_update_cron.sh >/dev/null 2>&1" >> "$CRON_FILE"
+		[ -z "$(grep -w "/usr/share/clashoo/update/subscription_update_cron.sh" "$CRON_FILE" 2>/dev/null)" ] && echo "7 * * * * sh /usr/share/clashoo/update/subscription_update_cron.sh >/dev/null 2>&1" >> "$CRON_FILE"
 	fi
 	
 	lgbm_auto=$(uci get clashoo.config.smart_lgbm_auto_update 2>/dev/null)
@@ -912,7 +925,7 @@ add_cron(){
 		[ "$lgbm_interval" -lt 1 ] && lgbm_interval=72
 		lgbm_days=$(( lgbm_interval / 24 ))
 		[ "$lgbm_days" -lt 1 ] && lgbm_days=1
-		[ -z "$(grep -w "update/lgbm_update.sh" "$CRON_FILE")" ] && echo "0 3 */$lgbm_days * * sh /usr/share/clashoo/update/lgbm_update.sh >/dev/null 2>&1" >> "$CRON_FILE"
+		[ -z "$(grep -w "update/lgbm_update.sh" "$CRON_FILE" 2>/dev/null)" ] && echo "0 3 */$lgbm_days * * sh /usr/share/clashoo/update/lgbm_update.sh >/dev/null 2>&1" >> "$CRON_FILE"
 	fi
 	crontab "$CRON_FILE"
 #=========================================================================================================================== 	
@@ -920,6 +933,7 @@ add_cron(){
 
 del_cron(){
 #=========================================================================================================================== 
+	[ -f "$CRON_FILE" ] || return 0
 	sed -i '/update\/geoip.sh/d' "$CRON_FILE"
 	sed -i '/rpc_async.sh update_geoip/d' "$CRON_FILE"
 	sed -i '/\/usr\/share\/clash\/geoip.sh/d' "$CRON_FILE"
@@ -947,17 +961,25 @@ select_config(){
 CONFIG_YAML_PATH=$(uci get clashoo.config.use_config 2>/dev/null)
 log_msg "Checking Config file" "正在检查配置文件"
 
-# Runtime dir may be missing (e.g. after a broken uninstall left the package
-# installed but its /etc/clashoo dir removed). Recreate it so the cp below
-# can't silently fail and leave the core without a config.
-mkdir -p "$(dirname "$CONFIG_YAML")" 2>/dev/null
+mkdir -p "$(dirname "$CONFIG_YAML")" "$MIHOMO_RUNTIME_DIR" 2>/dev/null
+
+# Fast single-pass compiler reads CONFIG_YAML_PATH directly into tmpfs without touching Flash.
+if command -v ucode >/dev/null 2>&1 && [ -r /usr/share/clashoo/runtime/compile_mihomo.uc ]; then
+	if [ -f "$CONFIG_YAML_PATH" ] && [ -s "$CONFIG_YAML_PATH" ]; then
+		return 0
+	elif [ -f "$CONFIG_YAML" ] && [ -s "$CONFIG_YAML" ]; then
+		return 0
+	else
+		log_msg "No config found" "找不到配置文件或配置为空"
+		return 1
+	fi
+fi
 
 if [ -f "$CONFIG_YAML_PATH" ] && [ -s "$CONFIG_YAML_PATH" ];then
 
 	if ! cp "$CONFIG_YAML_PATH" "$CONFIG_YAML" 2>/dev/null || [ ! -s "$CONFIG_YAML" ];then
 		log_msg "Failed to stage config file" "配置写入失败：运行目录缺失或不可写"
 		sleep 5
-		echo "Clashoo" >$REAL_LOG
 		return 1
 	fi
 
@@ -965,14 +987,12 @@ elif [ ! -f "$CONFIG_YAML_PATH" ] && [ ! -f "$CONFIG_YAML" ];then
 
 		log_msg "No config found" "找不到配置文章"
 		sleep 5
-		echo "Clashoo" >$REAL_LOG
 		return 1	
 	
 elif [ ! -s "$CONFIG_YAML_PATH" ] && [ ! -s "$CONFIG_YAML" ];then
 
 		log_msg "Your Config File is Empty" "你的config.yaml有问题还是为了空"
 		sleep 5
-		echo "Clashoo" >$REAL_LOG
 		return 1	
 		
 fi
@@ -1063,755 +1083,6 @@ _migrate_dns_roles() {
 	log_msg "Upstream DNS roles migrated" "上游 DNS 角色已恢复为经典防污染模型（国内主解析 + 境外 fallback）"
 }
 
-_user_dns_fields() {
-	local field out="" force="${1:-}"
-	command -v yq >/dev/null 2>&1 || return 0
-	[ -s "$CONFIG_YAML" ] || return 0
-	for field in nameserver proxy-server-nameserver fallback direct-nameserver \
-		default-nameserver nameserver-policy proxy-server-nameserver-policy respect-rules; do
-		case ",$force," in *,"$field",*) continue ;; esac
-		[ "$(yq -M e "(.dns // {}) | has(\"${field}\")" "$CONFIG_YAML" 2>/dev/null)" = "true" ] &&
-			out="${out}${out:+,}${field}"
-	done
-	[ "$(yq -M e '.dns."prefer-h3" // false' "$CONFIG_YAML" 2>/dev/null)" = "true" ] &&
-		out="${out}${out:+,}prefer-h3"
-	printf '%s' "$out"
-}
-
-_dns_list_values() {
-	local field="$1"
-	command -v yq >/dev/null 2>&1 || return 0
-	yq -M e -r "(.dns.\"${field}\" // [])[]" "$CONFIG_YAML" 2>/dev/null | sed '/^null$/d'
-}
-
-_dns_value_is_domestic() {
-	case "$1" in
-		*223.5.5.5*|*119.29.29.29*|*114.114.114.114*|*180.184.*|*1.2.4.8*|*doh.pub*|*alidns*|*dns.pub*|*dnspod*)
-			return 0 ;;
-	esac
-	return 1
-}
-
-_dns_list_all_domestic() {
-	local field="$1" value seen=0
-	for value in $(_dns_list_values "$field"); do
-		seen=1
-		_dns_value_is_domestic "$value" || return 1
-	done
-	[ "$seen" = "1" ]
-}
-
-_dns_has_cn_rule_set() {
-	_dns_list_values "fake-ip-filter" | grep -qx 'rule-set:cn_domain' || return 1
-	yq -M e -r '(.dns."nameserver-policy"."rule-set:cn_domain" // [])[]' "$CONFIG_YAML" 2>/dev/null | grep -q .
-}
-
-_clashoo_dns_force_fields() {
-	command -v yq >/dev/null 2>&1 || return 0
-	[ -s "$CONFIG_YAML" ] || return 0
-	local managed legacy fields
-	fields="nameserver,proxy-server-nameserver,direct-nameserver,default-nameserver,nameserver-policy,proxy-server-nameserver-policy,respect-rules"
-	managed="$(yq -M e '(.dns."x-clashoo-managed-dns" // false) == true' "$CONFIG_YAML" 2>/dev/null)"
-	if [ "$managed" = "true" ]; then
-		printf '%s' "$fields"
-		return 0
-	fi
-	legacy=0
-	if _dns_has_cn_rule_set &&
-		_dns_list_all_domestic "nameserver" &&
-		_dns_list_all_domestic "proxy-server-nameserver"; then
-		legacy=1
-	fi
-	[ "$legacy" = "1" ] && printf '%s' "$fields"
-	return 0
-}
-
-_dns_nameserver_inherit_mode() {
-	local has_nameserver marker prefer_h3 respect_false has_proxy force_respect
-	command -v yq >/dev/null 2>&1 || return 0
-	[ -s "$CONFIG_YAML" ] || return 0
-
-	has_nameserver="$(yq -M e '(.dns.nameserver // null) | (tag != "!!null" and length > 0)' "$CONFIG_YAML" 2>/dev/null)"
-	[ "$has_nameserver" = "true" ] || return 0
-
-	marker=0
-	if yq -M e -r '(.dns.nameserver // null) | .. | select(tag == "!!str")' "$CONFIG_YAML" 2>/dev/null |
-		awk '
-		{
-			hash = index($0, "#")
-			if (!hash) next
-			fragment = substr($0, hash + 1)
-			split(fragment, parts, "&")
-			if (parts[1] !~ /=/) { found = 1; exit }
-		}
-		END { exit(found ? 0 : 1) }'; then
-		marker=1
-	fi
-	prefer_h3="$(yq -M e '(.dns."prefer-h3" // false) == true' "$CONFIG_YAML" 2>/dev/null)"
-	respect_false="$(yq -M e '((.dns // {}) | has("respect-rules")) and ((.dns."respect-rules") == false or (.dns."respect-rules") == "false")' "$CONFIG_YAML" 2>/dev/null)"
-	has_proxy="$(yq -M e '(.dns // {}) | has("proxy-server-nameserver")' "$CONFIG_YAML" 2>/dev/null)"
-	force_respect=0
-	case ",${CLASHOO_DNS_FORCE:-}," in
-		*,respect-rules,*) force_respect=1 ;;
-	esac
-
-	# skip suppresses both the generated proxy role and automatic respect-rules.
-	if [ "$marker" = "1" ] ||
-		{ [ "$prefer_h3" = "true" ] && [ "$force_respect" != "1" ]; } ||
-		{ [ "$respect_false" = "true" ] && [ "$force_respect" != "1" ]; } ||
-		[ "$(uci -q get clashoo.config.dns_respect_rules 2>/dev/null)" = "0" ]; then
-		printf '%s' skip
-		return 0
-	fi
-	case ",${CLASHOO_DNS_FORCE:-}," in
-		*,proxy-server-nameserver,*) return 0 ;;
-	esac
-	[ "$has_proxy" = "true" ] && return 0
-	printf '%s' inherit
-}
-
-# issue #73: mihomo resolves proxy server domains through
-# proxy-server-nameserver(-policy) and ignores nameserver-policy there. Airports
-# ship their own resolver for node domains (e.g. "+.chylink.xyz" -> DoT) which
-# answers with reachable relay IPs, so mirror the entries that match a node
-# server domain before mixin drops them.
-#
-# Everything travels through a private 0700 work dir: large airports can produce
-# hundreds of KB of policy entries, which neither argv nor env vars can carry
-# (E2BIG), and predictable /tmp names are symlink bait.
-_dns_node_policy_workdir=""
-
-_dns_node_policy_cleanup() {
-	[ -n "${_dns_node_policy_workdir:-}" ] || return 0
-	rm -rf "$_dns_node_policy_workdir" 2>/dev/null
-	_dns_node_policy_workdir=""
-	return 0
-}
-
-# Same inputs yml_change feeds mixin: settle FORCE/PRESENT here so the skip
-# decision cannot disagree with the config that mixin actually generates.
-_dns_node_policy_mode() {
-	CLASHOO_DNS_FORCE="$(_clashoo_dns_force_fields)"
-	CLASHOO_DNS_PRESENT="$(_user_dns_fields "$CLASHOO_DNS_FORCE")"
-	export CLASHOO_DNS_FORCE CLASHOO_DNS_PRESENT
-	_dns_nameserver_inherit_mode
-}
-
-_dns_node_policy_capture() {
-	_dns_node_policy_cleanup
-	command -v yq >/dev/null 2>&1 || return 0
-	command -v ucode >/dev/null 2>&1 || return 0
-
-	local helper workdir
-	helper="${CLASHOO_NODE_DNS_UC:-/usr/share/clashoo/runtime/dns_node_policy.uc}"
-	[ -r "$helper" ] || return 0
-	[ -s "$CONFIG_YAML" ] || return 0
-
-	# skip mode keeps the source DNS verbatim: mihomo already falls back to the
-	# normal DNS policy for node domains when no dedicated resolver is generated.
-	[ "$(_dns_node_policy_mode)" = "skip" ] && return 0
-
-	# sweep leftovers from an interrupted start; they are private to root anyway
-	find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'clashoo-node-dns.*' -mmin +60 \
-		-exec rm -rf {} + >/dev/null 2>&1
-
-	workdir="$(mktemp -d "${TMPDIR:-/tmp}/clashoo-node-dns.XXXXXX" 2>/dev/null)" || return 0
-	chmod 700 "$workdir" 2>/dev/null
-
-	if ! yq -M e -o=json -I0 '({"policies": (.dns."nameserver-policy" // {}), "servers": [(.proxies // [])[] | select(type == "!!map") | .server // ""]})' "$CONFIG_YAML" > "$workdir/source.json" 2>/dev/null ||
-		[ ! -s "$workdir/source.json" ]; then
-		rm -rf "$workdir"
-		return 0
-	fi
-	chmod 600 "$workdir/source.json" 2>/dev/null
-
-	if ! CLASHOO_NODE_DNS_SOURCE_FILE="$workdir/source.json" ucode "$helper" > "$workdir/policy.json" 2>/dev/null ||
-		[ ! -s "$workdir/policy.json" ]; then
-		rm -rf "$workdir"
-		return 0
-	fi
-	chmod 600 "$workdir/policy.json" 2>/dev/null
-	rm -f "$workdir/source.json"
-
-	if [ "$(yq -M e -r 'length' "$workdir/policy.json" 2>/dev/null)" = "0" ]; then
-		rm -rf "$workdir"
-		return 0
-	fi
-
-	_dns_node_policy_workdir="$workdir"
-	return 0
-}
-
-_dns_node_policy_apply() {
-	local policy_file rc
-	policy_file="${_dns_node_policy_workdir:+"$_dns_node_policy_workdir/policy.json"}"
-	if [ -z "$policy_file" ] || [ ! -s "$policy_file" ] || ! command -v yq >/dev/null 2>&1; then
-		_dns_node_policy_cleanup
-		return 0
-	fi
-
-	# existing keys keep their value; overlapping patterns are left to mihomo
-	CLASHOO_NODE_DNS_POLICY_FILE="$policy_file" yq -M e -i '(.dns // {}) as $dns |
-		(load(strenv(CLASHOO_NODE_DNS_POLICY_FILE)) // {}) as $derived |
-		.dns."proxy-server-nameserver-policy" = ($derived * ($dns."proxy-server-nameserver-policy" // {}))
-	' "$CONFIG_YAML" 2>/dev/null
-	rc=$?
-
-	# mihomo rejects a node policy without a proxy node resolver
-	if [ "$(yq -M e -r '((.dns."proxy-server-nameserver" // []) | length)' "$CONFIG_YAML" 2>/dev/null)" = "0" ]; then
-		yq -M e -i '.dns."proxy-server-nameserver" = (.dns."default-nameserver" // ["223.5.5.5"])' "$CONFIG_YAML" 2>/dev/null || true
-	fi
-
-	_dns_node_policy_cleanup
-	[ "$rc" = "0" ] && log_msg "Inherited node domain DNS policy from subscription" "已从订阅继承节点域名 DNS 策略"
-	return 0
-}
-
-_dns_proxy_nameservers() {
-	local i=0 t en a p port s out="" prefix
-	while :; do
-		t="$(uci -q get clashoo.@dnsservers[$i].ser_type 2>/dev/null)"
-		[ -n "$t" ] || break
-		en="$(uci -q get clashoo.@dnsservers[$i].enabled 2>/dev/null)"
-		a="$(uci -q get clashoo.@dnsservers[$i].ser_address 2>/dev/null)"
-		p="$(uci -q get clashoo.@dnsservers[$i].protocol 2>/dev/null)"
-		port="$(uci -q get clashoo.@dnsservers[$i].ser_port 2>/dev/null)"
-		i=$((i + 1))
-		[ "$t" = "proxy-server-nameserver" ] || continue
-		[ "$en" = "0" ] && continue
-		if printf '%s' "$a" | grep -Eq '^[A-Za-z][A-Za-z0-9+.-]*://'; then
-			s="$a"
-		else
-			case "$p" in
-				''|none) prefix='' ;;
-				udp|udp://) prefix='udp://' ;;
-				tcp|tcp://) prefix='tcp://' ;;
-				dot|tls|tls://) prefix='tls://' ;;
-				doh|https|https://) prefix='https://' ;;
-				doq|quic|quic://) prefix='quic://' ;;
-				*) prefix="$p" ;;
-			esac
-			s="${prefix}${a}"
-			[ -n "$port" ] && s="${s}:${port}"
-		fi
-		[ -n "$s" ] && out="${out}${out:+ }${s}"
-	done
-	printf '%s' "$out"
-}
-
-_adapt_dns_loopback_resolver() {
-	local filter listen host host_pattern old_port servers replacement tmp
-	[ "$(uci -q get clashoo.config.dns_loopback_compat 2>/dev/null)" = "1" ] || return 0
-	command -v yq >/dev/null 2>&1 || return 0
-	[ -s "$CONFIG_YAML" ] || return 0
-
-	filter="${CLASHOO_DNS_LOOPBACK_FILTER:-/usr/share/clashoo/runtime/dns_loopback_adapter.yq}"
-	[ -r "$filter" ] || return 0
-	[ "$(yq -M e '(.dns."proxy-server-nameserver" | type)' "$CONFIG_YAML" 2>/dev/null)" = "!!seq" ] || return 0
-
-	listen="$(yq -M e -r '.dns.listen // ""' "$CONFIG_YAML" 2>/dev/null)"
-	old_port="${listen##*:}"
-	host="${listen%:*}"
-	printf '%s' "$old_port" | grep -Eq '^[0-9]+$' || return 0
-	host="$(printf '%s' "$host" | tr 'A-Z' 'a-z')"
-	case "$host" in
-		""|0.0.0.0|'[::]'|::)
-			host_pattern='(localhost|127(\.[0-9]{1,3}){3}|\[?::1\]?)' ;;
-		localhost)
-			host_pattern='localhost' ;;
-		127.*)
-			printf '%s' "$host" | grep -Eq '^127(\.[0-9]{1,3}){3}$' || return 0
-			host_pattern="$(printf '%s' "$host" | sed 's/\./\\./g')" ;;
-		'[::1]'|::1)
-			host_pattern='\[?::1\]?' ;;
-		*)
-			return 0 ;;
-	esac
-
-	servers="$(yq -M e -r '.dns."proxy-server-nameserver"[]' "$CONFIG_YAML" 2>/dev/null)"
-	printf '%s\n' "$servers" | grep -Eiq "^([A-Za-z][A-Za-z0-9+.-]*://)?(${host_pattern}):${old_port}($|[/#?])" || return 0
-
-	replacement="$(_dns_proxy_nameservers)"
-	[ -n "$replacement" ] || replacement='tls://1.1.1.1:853'
-	tmp="$(mktemp "${CONFIG_YAML}.dns-loopback.XXXXXX" 2>/dev/null)" || return 0
-	export CLASHOO_DNS_OLD_PORT="$old_port"
-	export CLASHOO_DNS_HOST_PATTERN="$host_pattern"
-	export CLASHOO_DNS_REPLACEMENT="$replacement"
-	if yq -M e --from-file "$filter" "$CONFIG_YAML" > "$tmp" 2>/dev/null &&
-		mv -f "$tmp" "$CONFIG_YAML"; then
-		log_msg "Adapted stale loopback proxy DNS" "已适配失效的回环节点 DNS"
-	else
-		rm -f "$tmp"
-		log_msg "Loopback proxy DNS adaptation failed; preserved source settings" "回环节点 DNS 适配失败，已保留原配置"
-	fi
-	unset CLASHOO_DNS_OLD_PORT CLASHOO_DNS_HOST_PATTERN CLASHOO_DNS_REPLACEMENT
-	return 0
-}
-
-backfill_custom_sniffer_overrides() {
-	[ "$CLASHOO_KEEP_SNIFFER" = "1" ] || return 0
-	[ "$(uci -q get clashoo.config.sniffer_streaming 2>/dev/null)" = "1" ] || return 0
-	command -v yq >/dev/null 2>&1 || return 0
-	[ -s "$CONFIG_YAML" ] || return 0
-	[ -r /usr/share/clashoo/runtime/sniffer_overrides.yq ] || return 0
-	yq -M e -i --from-file /usr/share/clashoo/runtime/sniffer_overrides.yq "$CONFIG_YAML" 2>/dev/null || true
-}
-
-ensure_quic_fallback_guard() {
-	[ "$(uci -q get clashoo.config.sniffer_streaming 2>/dev/null)" = "1" ] || return 0
-	[ "${EFFECTIVE_UDP_MODE:-off}" != "off" ] || return 0
-	[ "$(uci -q get clashoo.config.block_quic 2>/dev/null)" != "1" ] || return 0
-	command -v yq >/dev/null 2>&1 || return 0
-	[ -s "$CONFIG_YAML" ] || return 0
-	[ -r /usr/share/clashoo/runtime/quic_fallback_guard.yq ] || return 0
-	yq -M e -i --from-file /usr/share/clashoo/runtime/quic_fallback_guard.yq "$CONFIG_YAML" 2>/dev/null || true
-}
-
-yml_change() {
-	CLASHOO_DNS_FORCE="$(_clashoo_dns_force_fields)"
-	CLASHOO_DNS_PRESENT="$(_user_dns_fields "$CLASHOO_DNS_FORCE")"
-	CLASHOO_DNS_INHERIT_MODE="$(_dns_nameserver_inherit_mode)"
-	CLASHOO_DNS_INHERIT_NAMESERVER=""
-	if [ "$CLASHOO_DNS_INHERIT_MODE" = "inherit" ]; then
-		CLASHOO_DNS_INHERIT_NAMESERVER="$(yq -M e -o=json '(.dns.nameserver // [])' "$CONFIG_YAML" 2>/dev/null)"
-	fi
-	export CLASHOO_DNS_FORCE
-	export CLASHOO_DNS_PRESENT
-	export CLASHOO_DNS_INHERIT_MODE
-	export CLASHOO_DNS_INHERIT_NAMESERVER
-	CLASHOO_KEEP_FAKEIP_FILTER=""
-	CLASHOO_KEEP_SNIFFER=""
-	if command -v yq >/dev/null 2>&1 && [ -s "$CONFIG_YAML" ]; then
-		[ "$(yq -M e '(.dns // {}) | has("fake-ip-filter")' "$CONFIG_YAML" 2>/dev/null)" = "true" ] &&
-			CLASHOO_KEEP_FAKEIP_FILTER=1
-		[ "$(yq -M e 'has("sniffer")' "$CONFIG_YAML" 2>/dev/null)" = "true" ] &&
-			CLASHOO_KEEP_SNIFFER=1
-	fi
-	export CLASHOO_KEEP_FAKEIP_FILTER
-	export CLASHOO_KEEP_SNIFFER
-	ucode /usr/share/clashoo/runtime/mixin.uc 2>/dev/null | yq -M -p json -o yaml > /tmp/_clashoo_mixin.yaml 2>/dev/null &&
-		yq -M eval-all '. as $item ireduce ({}; . * $item)' "$CONFIG_YAML" /tmp/_clashoo_mixin.yaml > "${CONFIG_YAML}.mixin" 2>/dev/null && 
-		mv -f "${CONFIG_YAML}.mixin" "$CONFIG_YAML" 2>/dev/null && 
-		rm -f /tmp/_clashoo_mixin.yaml 2>/dev/null
-	backfill_custom_sniffer_overrides
-	ensure_quic_fallback_guard
-}
-
-_uci_fake_ip_filter_extras() {
-	local item list
-	list="$(uci -q get clashoo.config.fake_ip_filter 2>/dev/null)"
-	set -f
-	for item in $list; do
-		case "$item" in
-			'*.lan'|'localhost.ptlogin2.qq.com')
-				continue ;;
-			geosite:cn)
-				printf '%s\n' 'rule-set:cn_domain' ;;
-			*)
-				printf '%s\n' "$item" ;;
-		esac
-	done
-	set +f
-}
-
-drop_legacy_cn_ip_injection() {
-	command -v yq >/dev/null 2>&1 || return 0
-	[ -s "$CONFIG_YAML" ] || return 0
-
-	if ! yq -M e -i '
-		. as $doc |
-		(select(
-			(.["rule-providers"].clashoo_cn_ip | length) == 4 and
-			.["rule-providers"].clashoo_cn_ip.type == "file" and
-			.["rule-providers"].clashoo_cn_ip.path == "./ruleset/cn-ip.txt" and
-			.["rule-providers"].clashoo_cn_ip.format == "text" and
-			.["rule-providers"].clashoo_cn_ip.behavior == "ipcidr" and
-			([$doc | .. | select(tag == "!!str" and contains("clashoo_cn_ip")) |
-				select(. != "RULE-SET,clashoo_cn_ip,DIRECT")] | length) == 0
-		)) |= (
-			del(.["rule-providers"].clashoo_cn_ip) |
-			(select(has("rules")) | .rules) |= [.[] | select(. != "RULE-SET,clashoo_cn_ip,DIRECT")]
-		)
-	' "$CONFIG_YAML" 2>/dev/null; then
-		log_msg "Failed to remove legacy CN fallback injection" "清理旧版国内直连注入失败，请检查配置"
-	fi
-}
-
-_effective_fake_ip_filter_mode() {
-	local mode
-	mode="$(uci -q get clashoo.config.fake_ip_filter_mode 2>/dev/null)"
-	if [ -z "$mode" ] && command -v yq >/dev/null 2>&1 && [ -s "$CONFIG_YAML" ]; then
-		mode="$(yq -M e '(.dns."fake-ip-filter-mode" // "") | tostring' "$CONFIG_YAML" 2>/dev/null)"
-		[ "$mode" = "null" ] && mode=""
-	fi
-	[ -n "$mode" ] || mode="blacklist"
-	printf '%s\n' "$mode"
-}
-
-_shipped_fake_ip_filter_defaults() {
-	local f="/usr/share/clashoo/clashoo.default"
-	[ -s "$f" ] || return 0
-	sed -n "s/^[[:space:]]*list[[:space:]]\{1,\}fake_ip_filter[[:space:]]\{1,\}'\{0,1\}\([^']*\)'\{0,1\}[[:space:]]*$/\1/p" "$f"
-}
-
-_fake_ip_filter_as_rule() {
-	local f="$1"
-	case "$f" in
-		*,fake-ip|*,real-ip) printf '%s\n' "$f"; return ;;
-	esac
-	case "$f" in
-		*,*)          printf '%s,real-ip\n' "$f" ;;
-		geosite:*)    printf 'GEOSITE,%s,real-ip\n' "${f#geosite:}" ;;
-		rule-set:*)   printf 'RULE-SET,%s,real-ip\n' "${f#rule-set:}" ;;
-		'+.'*)        printf 'DOMAIN-SUFFIX,%s,real-ip\n' "${f#+.}" ;;
-		*'*'*)        printf 'DOMAIN-WILDCARD,%s,real-ip\n' "$f" ;;
-		*)            printf 'DOMAIN,%s,real-ip\n' "$f" ;;
-	esac
-}
-
-_yq_apply_atomic() {
-	local expr="$1" cand
-	cand="${CONFIG_YAML}.cand.$$"
-	cp "$CONFIG_YAML" "$cand" 2>/dev/null || return 1
-	if ! yq -M e -i "$expr" "$cand" 2>/dev/null; then
-		rm -f "$cand" 2>/dev/null
-		return 1
-	fi
-	if ! yq -M e '.' "$cand" >/dev/null 2>&1; then
-		rm -f "$cand" 2>/dev/null
-		return 1
-	fi
-	mv -f "$cand" "$CONFIG_YAML" 2>/dev/null || { rm -f "$cand" 2>/dev/null; return 1; }
-	return 0
-}
-
-normalize_fake_ip_filter() {
-	command -v yq >/dev/null 2>&1 || return 0
-	[ -s "$CONFIG_YAML" ] || return 0
-
-	local mode dir work out item skip d
-	mode="$(_effective_fake_ip_filter_mode)"
-
-	if [ "$mode" = "blacklist" ] ||
-		[ "$(yq -M e '(.dns // {}) | has("fake-ip-filter")' "$CONFIG_YAML" 2>/dev/null)" != "true" ]; then
-		CLASHOO_FIF_MODE="$mode" _yq_apply_atomic '.dns."fake-ip-filter-mode" = strenv(CLASHOO_FIF_MODE)' ||
-			log_msg "Failed to write fake-ip-filter-mode, subscription value kept" \
-				"写入 fake-ip 过滤模式失败，已保留订阅自带的设置"
-		return 0
-	fi
-
-	dir="$(mktemp -d /tmp/.clashoo_fif.XXXXXX 2>/dev/null)" || return 0
-	work="$dir/in"
-	out="$dir/out"
-	yq -M e '.dns."fake-ip-filter"[]' "$CONFIG_YAML" 2>/dev/null > "$work" || { rm -rf "$dir"; return 0; }
-	[ -s "$work" ] || { rm -rf "$dir"; return 0; }
-
-	while IFS= read -r item; do
-		[ -n "$item" ] || continue
-		if [ "$mode" = "whitelist" ]; then
-			skip=0
-			set -f
-			for d in $(_shipped_fake_ip_filter_defaults); do
-				[ "$item" = "$d" ] && skip=1 && break
-			done
-			set +f
-			[ "$skip" = "1" ] && continue
-			printf '%s\n' "$item" >> "$out"
-		else
-			_fake_ip_filter_as_rule "$item" >> "$out"
-		fi
-	done < "$work"
-
-	if [ -s "$out" ]; then
-		CLASHOO_FIF_MODE="$mode" CLASHOO_FIF="$(cat "$out")" _yq_apply_atomic \
-			'.dns."fake-ip-filter-mode" = strenv(CLASHOO_FIF_MODE) | .dns."fake-ip-filter" = (strenv(CLASHOO_FIF) | split("\n"))' ||
-			log_msg "Failed to normalize fake-ip filter, subscription settings kept" \
-				"规范化 fake-ip 过滤失败，已保留订阅自带的模式与列表"
-	else
-		CLASHOO_FIF_MODE="$mode" _yq_apply_atomic \
-			'.dns."fake-ip-filter-mode" = strenv(CLASHOO_FIF_MODE) | del(.dns."fake-ip-filter")' ||
-			log_msg "Failed to normalize fake-ip filter, subscription settings kept" \
-				"规范化 fake-ip 过滤失败，已保留订阅自带的模式与列表"
-		log_msg "Fake-IP allowlist is empty after dropping shipped defaults, add your own entries" \
-			"白名单模式下过滤列表已空（随包默认项在此模式下语义相反已跳过），请自行填写需要 Fake-IP 的域名"
-	fi
-	rm -rf "$dir" 2>/dev/null
-}
-
-_ensure_cn_domain_rule_provider() {
-	command -v yq >/dev/null 2>&1 || return 0
-	[ -s "$CONFIG_YAML" ] || return 0
-	yq -M e -i '
-		.["rule-providers"].cn_domain = {
-			"type": "file",
-			"path": "./ruleset/cn.mrs",
-			"format": "mrs",
-			"behavior": "domain"
-		}
-	' "$CONFIG_YAML" 2>/dev/null || true
-}
-
-# fake-ip-filter 引用当前配置没定义的 rule-set 时，mihomo 会拒绝启动
-# （dns.fake-ip-filter[i] "RULE-SET,x,real-ip": rule-set 'x' not found）。
-# 切换配置后最常出现，启动前丢掉并记日志，免得整机莫名断网。
-prune_fakeip_missing_rulesets() {
-	command -v yq >/dev/null 2>&1 || return 0
-	[ -s "$CONFIG_YAML" ] || return 0
-
-	local providers entry _rs
-	providers="$(yq -M e -r '.rule-providers // {} | keys | .[]' "$CONFIG_YAML" 2>/dev/null)"
-
-	yq -M e -r '.dns."fake-ip-filter" // [] | .[]' "$CONFIG_YAML" 2>/dev/null |
-	while IFS= read -r entry; do
-		case "$entry" in
-			RULE-SET,*|rule-set:*) ;;
-			*) continue ;;
-		esac
-		_rs="${entry#RULE-SET,}"
-		_rs="${_rs#rule-set:}"
-		_rs="${_rs%%,*}"
-		[ -n "$_rs" ] || continue
-		printf '%s\n' "$providers" | grep -Fxq "$_rs" && continue
-		CLASHOO_DROP_ENTRY="$entry" yq -M e -i \
-			'.dns."fake-ip-filter" = [.dns."fake-ip-filter"[] | select(. != strenv(CLASHOO_DROP_ENTRY))]' \
-			"$CONFIG_YAML" 2>/dev/null || true
-		log_msg "Skipped fake-ip-filter entry, rule-set not found: $entry" "已跳过 fake-ip-filter 条目，规则集不存在：$entry"
-	done
-}
-
-append_luci_fake_ip_filter_extras() {
-	[ -n "${CLASHOO_KEEP_FAKEIP_FILTER:-}" ] || return 0
-	command -v yq >/dev/null 2>&1 || return 0
-	[ -s "$CONFIG_YAML" ] || return 0
-
-	local item needs_cn_file
-	needs_cn_file="/tmp/.clashoo_need_cn_rs.$$"
-	rm -f "$needs_cn_file" 2>/dev/null
-	_uci_fake_ip_filter_extras | while IFS= read -r item; do
-		[ -n "$item" ] || continue
-		[ "$item" = "rule-set:cn_domain" ] && : > "$needs_cn_file"
-		CLASHOO_FAKEIP_FILTER_ITEM="$item" yq -M e -i '
-			.dns."fake-ip-filter" = (((.dns."fake-ip-filter" // []) + [strenv(CLASHOO_FAKEIP_FILTER_ITEM)]) | unique)
-		' "$CONFIG_YAML" 2>/dev/null || true
-	done
-	[ -f "$needs_cn_file" ] && _ensure_cn_domain_rule_provider
-	rm -f "$needs_cn_file" 2>/dev/null
-}
-
-ensure_dns_cn_policy_fallback() {
-	command -v yq >/dev/null 2>&1 || return 0
-	[ -s "$CONFIG_YAML" ] || return 0
-	[ "$(yq -M e '(.dns // {}) | has("nameserver-policy")' "$CONFIG_YAML" 2>/dev/null)" = "true" ] || return 0
-	[ "$(yq -M e '((.dns."nameserver-policy" // {}) | type) == "!!map"' "$CONFIG_YAML" 2>/dev/null)" = "true" ] || return 0
-
-	if [ "$(yq -M e '(.dns."nameserver-policy" // {}) | has("rule-set:cn_domain")' "$CONFIG_YAML" 2>/dev/null)" = "true" ]; then
-		_ensure_cn_domain_rule_provider
-		return 0
-	fi
-
-	if [ "$(yq -M e '(.dns."nameserver-policy" // {}) | has("geosite:cn")' "$CONFIG_YAML" 2>/dev/null)" = "true" ]; then
-		yq -M e -i '.dns."nameserver-policy"."rule-set:cn_domain" = .dns."nameserver-policy"."geosite:cn"' "$CONFIG_YAML" 2>/dev/null || true
-	else
-		yq -M e -i '.dns."nameserver-policy"."rule-set:cn_domain" = ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"]' "$CONFIG_YAML" 2>/dev/null || true
-	fi
-	_ensure_cn_domain_rule_provider
-}
-
-_remap_dns_system_nameserver() {
-	command -v yq >/dev/null 2>&1 || return 0
-	[ -s "$CONFIG_YAML" ] || return 0
-	yq -M e -i '(.dns | .. | select(. == "system")) |= "223.5.5.5"' "$CONFIG_YAML" 2>/dev/null || true
-}
-
-ip_rules() {
-#===========================================================================================================================
-	CLASHOO_CONFIG_YAML="$CONFIG_YAML" sh /usr/share/clashoo/runtime/iprules.sh 2>/dev/null
-#===========================================================================================================================
-}
-
-
-smart_inject() {
-#===========================================================================================================================
-	local smart_auto smart_priority smart_asn smart_lgbm smart_collect smart_collect_size
-	local smart_collect_rate smart_lgbm_auto smart_lgbm_interval smart_lgbm_url
-	local prefer_asn_val lgbm_val collect_val collect_rate PRIORITY_TMP
-
-	smart_auto=$(uci get clashoo.config.smart_auto_switch 2>/dev/null)
-
-	# Remove any fields injected by a previous smart_inject run (idempotency)
-	sed -i '/^    uselightgbm:/d; /^    collectdata:/d; /^    prefer-asn:/d; /^    sample-rate:/d' "$CONFIG_YAML" 2>/dev/null
-	sed -i '/^    policy-priority:/d' "$CONFIG_YAML" 2>/dev/null
-	sed -i '/^lgbm-auto-update:/d; /^lgbm-url:/d; /^lgbm-update-interval:/d' "$CONFIG_YAML" 2>/dev/null
-	# revert previous smart injection: type:smart -> url-test
-	if command -v yq >/dev/null 2>&1; then
-		yq e -i '(.["proxy-groups"] // []) |= map(if .type == "smart" then .type = "url-test" else . end)' "$CONFIG_YAML" 2>/dev/null
-	fi
-
-	[ "${smart_auto:-0}" != "1" ] && return 0
-	# only inject smart fields when core=1; type:smart rejected by standard mihomo.
-	[ "$(uci -q get clashoo.config.core 2>/dev/null)" = "1" ] || return 0
-
-	smart_priority=$(uci get clashoo.config.smart_policy_priority 2>/dev/null)
-	smart_asn=$(uci get clashoo.config.smart_prefer_asn 2>/dev/null)
-	smart_lgbm=$(uci get clashoo.config.smart_uselightgbm 2>/dev/null)
-	smart_collect=$(uci get clashoo.config.smart_collectdata 2>/dev/null)
-	smart_collect_size=$(uci get clashoo.config.smart_collect_size 2>/dev/null)
-	smart_collect_rate=$(uci get clashoo.config.smart_collect_rate 2>/dev/null)
-	smart_lgbm_auto=$(uci get clashoo.config.smart_lgbm_auto_update 2>/dev/null)
-	smart_lgbm_interval=$(uci get clashoo.config.smart_lgbm_update_interval 2>/dev/null)
-	smart_lgbm_url=$(uci get clashoo.config.smart_lgbm_url 2>/dev/null)
-
-	[ -z "$smart_collect_size" ] && smart_collect_size=100
-	[ -z "$smart_collect_rate" ] && smart_collect_rate=1
-	[ -z "$smart_lgbm_interval" ] && smart_lgbm_interval=72
-	[ -z "$smart_lgbm_url" ] && smart_lgbm_url="https://github.com/vernesong/mihomo/releases/download/LightGBM-Model/Model.bin"
-
-	[ "${smart_asn:-0}" = "1" ] && prefer_asn_val="true" || prefer_asn_val="false"
-	[ "${smart_lgbm:-0}" = "1" ] && lgbm_val="true" || lgbm_val="false"
-	[ "${smart_collect:-0}" = "1" ] && collect_val="true" || collect_val="false"
-	collect_rate="${smart_collect_rate:-1}"
-
-	# Prefer structured YAML mutation (OpenClash-like behavior) when yq exists.
-	if command -v yq >/dev/null 2>&1; then
-		export SMART_PRIORITY="${smart_priority:-}"
-		export SMART_PREFER_ASN="$prefer_asn_val"
-		export SMART_USELGBM="$lgbm_val"
-		export SMART_COLLECT="$collect_val"
-		export SMART_COLLECT_RATE="${collect_rate:-1}"
-		export SMART_COLLECT_SIZE="${smart_collect_size:-100}"
-		export SMART_LGBM_AUTO="$([ "${smart_lgbm_auto:-0}" = "1" ] && echo "true" || echo "false")"
-		export SMART_LGBM_URL="${smart_lgbm_url:-}"
-		export SMART_LGBM_INTERVAL="${smart_lgbm_interval:-72}"
-
-		if yq e '
-			.["proxy-groups"] = ((.["proxy-groups"] // []) | map(
-				if (.type == "url-test" or .type == "load-balance" or .type == "smart") then
-					.type = "smart" |
-					.["prefer-asn"] = (env(SMART_PREFER_ASN) == "true") |
-					.uselightgbm = (env(SMART_USELGBM) == "true") |
-					.collectdata = (env(SMART_COLLECT) == "true") |
-					.["sample-rate"] = (env(SMART_COLLECT_RATE) | tonumber) |
-					(if env(SMART_PRIORITY) != "" then .["policy-priority"] = env(SMART_PRIORITY) else del(.["policy-priority"]) end)
-			else .
-				end
-			)) |
-			(if env(SMART_COLLECT) == "true" then
-				.profile = (.profile // {}) |
-				.profile["smart-collector-size"] = (env(SMART_COLLECT_SIZE) | tonumber)
-			else
-				.
-			end) |
-			(if env(SMART_USELGBM) == "true" then
-				.["lgbm-auto-update"] = (env(SMART_LGBM_AUTO) == "true") |
-				.["lgbm-url"] = env(SMART_LGBM_URL) |
-				.["lgbm-update-interval"] = (env(SMART_LGBM_INTERVAL) | tonumber)
-			else
-				del(.["lgbm-auto-update"], .["lgbm-url"], .["lgbm-update-interval"])
-			end)
-		' "$CONFIG_YAML" > /tmp/_smart_inject.yaml 2>/dev/null; then
-			mv /tmp/_smart_inject.yaml "$CONFIG_YAML"
-			unset SMART_PRIORITY SMART_PREFER_ASN SMART_USELGBM SMART_COLLECT SMART_COLLECT_RATE
-			unset SMART_COLLECT_SIZE SMART_LGBM_AUTO SMART_LGBM_URL SMART_LGBM_INTERVAL
-			return 0
-		fi
-
-		unset SMART_PRIORITY SMART_PREFER_ASN SMART_USELGBM SMART_COLLECT SMART_COLLECT_RATE
-		unset SMART_COLLECT_SIZE SMART_LGBM_AUTO SMART_LGBM_URL SMART_LGBM_INTERVAL
-	fi
-
-	# Fallback path (no yq): line-based mutation with indentation-aware awk.
-	# Step 1: Replace any-indentation type: url-test/load-balance to type: smart
-	awk '
-	/^[ \t]*type:[ \t]*(url-test|load-balance)[ \t]*$/ {
-		sub(/type:[ \t]*(url-test|load-balance)[ \t]*$/, "type: smart")
-	}
-	{ print }
-	' "$CONFIG_YAML" > /tmp/_smart_type.yaml && mv /tmp/_smart_type.yaml "$CONFIG_YAML"
-
-	# Step 2: Build policy-priority value temp file (avoid quoting issues)
-	PRIORITY_TMP="/tmp/_smart_priority.txt"
-	printf '' > "$PRIORITY_TMP"
-	if [ -n "$smart_priority" ]; then
-		printf '%s\n' "$smart_priority" > "$PRIORITY_TMP"
-	fi
-
-	# Step 3: Inject smart fields after each "type: smart" with preserved indentation
-	awk -v pfile="$PRIORITY_TMP" \
-	    -v prefer_asn="$prefer_asn_val" \
-	    -v lgbm="$lgbm_val" \
-	    -v collect="$collect_val" \
-	    -v rate="$collect_rate" '
-	/^[ \t]*type:[ \t]*smart[ \t]*$/ {
-	    match($0, /^[ \t]*/)
-	    indent = substr($0, RSTART, RLENGTH)
-	    print
-	    while ((getline line < pfile) > 0) {
-	        if (line != "")
-	            print indent "policy-priority: \047" line "\047"
-	    }
-	    close(pfile)
-	    print indent "prefer-asn: " prefer_asn
-	    print indent "uselightgbm: " lgbm
-	    print indent "collectdata: " collect
-	    print indent "sample-rate: " rate
-	    next
-	}
-	{ print }
-	' "$CONFIG_YAML" > /tmp/_smart_inject.yaml && mv /tmp/_smart_inject.yaml "$CONFIG_YAML"
-	rm -f "$PRIORITY_TMP" 2>/dev/null
-
-	# Step 4: profile.smart-collector-size (preserve profile child indentation from source YAML)
-	if grep -q '^profile:[ 	]*$' "$CONFIG_YAML"; then
-		profile_indent="$(
-			awk '
-			/^profile:[ \t]*$/ {
-				while (getline > 0) {
-					if ($0 ~ /^[ \t]*$/) {
-						continue
-					}
-					if ($0 ~ /^[^ \t]/) {
-						break
-					}
-					match($0, /^[ \t]+/)
-					print substr($0, RSTART, RLENGTH)
-					exit
-				}
-			}
-			' "$CONFIG_YAML"
-		)"
-		[ -n "$profile_indent" ] || profile_indent="  "
-
-		if grep -q '^[ 	]*smart-collector-size:[ 	]*' "$CONFIG_YAML"; then
-			awk -v indent="$profile_indent" -v size="$smart_collect_size" '
-			/^[ \t]*smart-collector-size:[ \t]*/ {
-				print indent "smart-collector-size: " size
-				next
-			}
-			{ print }
-			' "$CONFIG_YAML" > /tmp/_smart_profile.yaml && mv /tmp/_smart_profile.yaml "$CONFIG_YAML"
-		else
-			awk -v indent="$profile_indent" -v size="$smart_collect_size" '
-			/^profile:[ \t]*$/ {
-				print
-				print indent "smart-collector-size: " size
-				next
-			}
-			{ print }
-			' "$CONFIG_YAML" > /tmp/_smart_profile.yaml && mv /tmp/_smart_profile.yaml "$CONFIG_YAML"
-		fi
-	else
-		printf '\nprofile:\n  store-selected: true\n  smart-collector-size: %s\n' "$smart_collect_size" >> "$CONFIG_YAML"
-	fi
-
-	# Step 5: Top-level lgbm fields (only when lgbm enabled)
-	if [ "$lgbm_val" = "true" ]; then
-		lgbm_auto_val="false"
-		[ "${smart_lgbm_auto:-0}" = "1" ] && lgbm_auto_val="true"
-		printf 'lgbm-auto-update: %s\nlgbm-url: "%s"\nlgbm-update-interval: %s\n' \
-		    "$lgbm_auto_val" "$smart_lgbm_url" "$smart_lgbm_interval" >> "$CONFIG_YAML"
-	fi
-#===========================================================================================================================
-}
 
 
 _lan_acl_enabled() {
@@ -1827,26 +1098,62 @@ _lan_acl_enabled() {
 }
 
 _lan_dns_split_enabled() {
-	_lan_acl_enabled || return 1
 	[ "$(uci -q get clashoo.config.enable_dns 2>/dev/null)" != "0" ] || return 1
-	[ "$(uci -q get clashoo.config.ipv4_dns_hijack 2>/dev/null)" = "1" ] ||
-		[ "$(uci -q get clashoo.config.ipv6_dns_hijack 2>/dev/null)" = "1" ]
+	[ "$(uci -q get clashoo.config.ipv4_dns_hijack 2>/dev/null)" != "0" ] ||
+		[ "$(uci -q get clashoo.config.ipv6_dns_hijack 2>/dev/null)" != "0" ] || return 1
+	# Default direct-hijack routes LAN port 53 directly to core DNS, leaving dnsmasq untouched.
+	if [ "$(uci -q get clashoo.config.dns_direct_hijack 2>/dev/null)" = "1" ]; then
+		return 0
+	fi
+	_lan_acl_enabled
+}
+
+_read_config_dns_port() {
+	local cfg="$1" listen=""
+	[ -r "$cfg" ] || return 0
+	case "$(head -c 1 "$cfg" 2>/dev/null)" in
+		'{')
+			if command -v ucode >/dev/null 2>&1; then
+				listen="$(ucode -e 'import { readfile } from "fs"; let d = json(readfile(ARGV[0]) || "{}") || {}; print((d.dns && d.dns.listen) || "");' "$cfg" 2>/dev/null || true)"
+			elif command -v jsonfilter >/dev/null 2>&1; then
+				listen="$(jsonfilter -i "$cfg" -e '@.dns.listen' 2>/dev/null || true)"
+			fi
+			printf '%s' "${listen##*:}" | grep -Eq '^[0-9]+$' && printf '%s\n' "${listen##*:}"
+			return 0
+			;;
+	esac
+	sed -n 's/^[[:space:]]*listen:.*:[[:space:]]*['"'"'"]*\([0-9]\{1,\}\)['"'"'"]*[[:space:]]*$/\1/p' "$cfg" 2>/dev/null | head -n1
+}
+
+_rewrite_config_dns_port() {
+	local cfg="$1" new_port="$2"
+	[ -r "$cfg" ] || return 1
+	case "$(head -c 1 "$cfg" 2>/dev/null)" in
+		'{')
+			command -v ucode >/dev/null 2>&1 || return 1
+			ucode -e 'import { readfile, writefile, rename, unlink } from "fs"; let p = ARGV[0], port = ARGV[1]; let d = json(readfile(p) || "{}"); if (type(d) != "object") exit(1); if (type(d.dns) != "object") d.dns = {}; d.dns.listen = ":" + port; let tmp = p + ".tmp." + time(); if (writefile(tmp, sprintf("%J", d)) == null || !rename(tmp, p)) { unlink(tmp); exit(1); }' "$cfg" "$new_port" 2>/dev/null
+			return $?
+			;;
+	esac
+	sed -i "s@^\([[:space:]]*listen:[[:space:]]*\)\(0\.0\.0\.0:\|:\|\[::\]:\)53@\1:${new_port}@g" "$cfg"
 }
 
 yml_dns_change(){
 #=========================================================================================================================== 	
-	dns_port=$(sed -n 's/^[[:space:]]*listen:.*:[[:space:]]*['"'"'"]*\([0-9]\{1,\}\)['"'"'"]*[[:space:]]*$/\1/p' "$CONFIG_YAML" 2>/dev/null | head -n1)
+	local _dns_cfg="$CONFIG_YAML"
+	[ "${CLASHOO_RELOAD_CANDIDATE:-0}" = "1" ] || { [ -s "$MIHOMO_RUNTIME_CONFIG" ] && _dns_cfg="$MIHOMO_RUNTIME_CONFIG"; }
+	dns_port="$(_read_config_dns_port "$_dns_cfg")"
 	listen_port=$(uci get clashoo.config.listen_port 2>/dev/null)
-	[ -z "$listen_port" ] && listen_port=5300
+	[ -z "$listen_port" ] && listen_port=1053
 	if [ -z "$dns_port" ]; then
 		dns_port="$listen_port"
-		if grep -q '^dns:' "$CONFIG_YAML" && ! grep -q "^ \{0,\}listen:" "$CONFIG_YAML"; then
-			sed -i "/^dns:/a\    listen: 0.0.0.0:${dns_port}" "$CONFIG_YAML" 2>/dev/null
+		if [ "$(head -c 1 "$_dns_cfg" 2>/dev/null)" != "{" ] && grep -q '^dns:' "$_dns_cfg" && ! grep -q "^ \{0,\}listen:" "$_dns_cfg"; then
+			sed -i "/^dns:/a\    listen: :${dns_port}" "$_dns_cfg" 2>/dev/null
 		fi
 	fi
 	if [ "${CLASHOO_RELOAD_CANDIDATE:-0}" = "1" ]; then
 		if [ "${dns_port:-0}" -eq 53 ]; then
-			sed -i "s@^\([[:space:]]*listen:[[:space:]]*\)0\.0\.0\.0:53@\10.0.0.0:${listen_port}@g" "$CONFIG_YAML" || return 1
+			_rewrite_config_dns_port "$_dns_cfg" "$listen_port" || return 1
 		fi
 		return 0
 	fi
@@ -1862,43 +1169,32 @@ yml_dns_change(){
 	fi
 	backup_dnsmasq_state
 	if [ "${dns_port:-0}" -eq 53 ]; then
-			sed -i "s@^\([[:space:]]*listen:[[:space:]]*\)0\.0\.0\.0:53@\10.0.0.0:${listen_port}@g" "$CONFIG_YAML"
+			_rewrite_config_dns_port "$_dns_cfg" "$listen_port"
 			dns_port="$listen_port"
 	fi	
 
-	if [ "${dnsforwader:-0}" -ne 0 ]; then	
-		   uci -q delete dhcp.@dnsmasq[0].server
-		   if [ "${dns_port:-0}" -eq 53 ]; then
-	   
+	if [ "${dnsforwader:-0}" -ne 0 ]; then
+		uci -q delete dhcp.@dnsmasq[0].server
+		if [ "${dns_port:-0}" -eq 53 ]; then
 			log_msg "Setting dns forwarder" "设置dns转发器"
-
-			  add_clash_dns_server 5300
-	          uci delete dhcp.@dnsmasq[0].resolvfile
-	          uci set dhcp.@dnsmasq[0].noresolv=1
-			  uci commit dhcp
-		  if [ "${dnscache:-0}" -eq 0 ];then
+			add_clash_dns_server 5300
+		else
+			add_clash_dns_server "$dns_port"
+		fi
+		uci -q delete dhcp.@dnsmasq[0].resolvfile
+		uci set dhcp.@dnsmasq[0].noresolv=1
+		# Fake-IP mode must never let dnsmasq cache short-lived fake IPs (e.g. min_cache_ttl=3600).
+		if [ "${dnscache:-0}" -eq 0 ] || [ "$(uci -q get clashoo.config.enhanced_mode 2>/dev/null)" != "redir-host" ]; then
+			log_msg "Disabling dnsmasq cache for fake-ip consistency" "禁用 dnsmasq 缓存防止 Fake-IP 错位"
+			uci set dhcp.@dnsmasq[0].cachesize=0
+			uci -q delete dhcp.@dnsmasq[0].min_cache_ttl
+			uci -q delete dhcp.@dnsmasq[0].use_stale_cache
+		fi
+		uci commit dhcp
+	elif [ "${dnsforwader:-0}" -ne 1 ]; then
+		if [ "${dnscache:-0}" -eq 0 ]; then
 			log_msg "Disabling dns cache" "禁用dns缓存"
 			uci set dhcp.@dnsmasq[0].cachesize=0
-			uci commit dhcp
-		  fi  
-	    else
-		  echo "Setting dns forwarder" >$REAL_LOG
-			  add_clash_dns_server "$dns_port"
-	          uci delete dhcp.@dnsmasq[0].resolvfile
-	          uci set dhcp.@dnsmasq[0].noresolv=1
-			  uci commit dhcp
-		  if [ "${dnscache:-0}"  -eq 0 ];then
-			log_msg "Disabling dns cache" "禁用dns缓存"
-
-	        uci set dhcp.@dnsmasq[0].cachesize=0
-			uci commit dhcp
-		  fi	      
-	   fi
-	elif [ "${dnsforwader:-0}" -ne 1 ]; then
-		if [ "${dnscache:-0}"  -eq 0 ];then
-			log_msg "Disabling dns cache" "禁用dns缓存"
-
-	        uci set dhcp.@dnsmasq[0].cachesize=0
 			uci commit dhcp
 		fi
 	fi
@@ -1927,8 +1223,10 @@ singbox_dns_change() {
 	add_clash_dns_server "$dns_port"
 	uci -q delete dhcp.@dnsmasq[0].resolvfile
 	uci set dhcp.@dnsmasq[0].noresolv='1'
-	if [ "${dnscache:-0}" -eq 0 ]; then
+	if [ "${dnscache:-0}" -eq 0 ] || [ "$(uci -q get clashoo.config.enhanced_mode 2>/dev/null)" != "redir-host" ]; then
 		uci set dhcp.@dnsmasq[0].cachesize='0'
+		uci -q delete dhcp.@dnsmasq[0].min_cache_ttl
+		uci -q delete dhcp.@dnsmasq[0].use_stale_cache
 	fi
 	if [ "$(_dnsmasq_state_digest)" != "$_sb_dns_before" ]; then
 		uci commit dhcp >/dev/null 2>&1
@@ -1940,32 +1238,6 @@ singbox_dns_change() {
 #===========================================================================================================================
 }
 
-
-check(){
-
-	   sed -i 's/^Proxy Group:/proxy-groups:/g' "$CONFIG_YAML"
-	   sed -i 's/^proxy-provider:/proxy-providers:/g' "$CONFIG_YAML"
-	   sed -i 's/^Proxy:/proxies:/g' "$CONFIG_YAML"
-	   sed -i 's/^Rule:/rules:/g' "$CONFIG_YAML"
-	   sed -i 's/^rule-provider:/rule-providers:/g' "$CONFIG_YAML"
-
-}
-
-rules(){
-#===========================================================================================================================
-		/usr/share/clashoo/net/fw4.sh apply >/dev/null 2>&1
-		return $?
-#=========================================================================================================================== 
-}	 
-
-
-restore() {
-	sh /usr/share/clashoo/runtime/restore.sh >/dev/null 2>&1
-}
-
-_config_needs_mmdb() {
-	grep -Eq '^[[:space:]]*-[[:space:]]*["'\'']?GEOIP,|^[[:space:]]*geoip:[[:space:]]|^[[:space:]]*geoip-code:[[:space:]]' "$CONFIG_YAML"
-}
 
 _has_valid_local_mmdb() {
 	local db_file db_size
@@ -1983,13 +1255,6 @@ _has_valid_local_mmdb() {
 	done
 
 	return 1
-}
-
-_config_needs_geosite() {
-	# Matches: routing rules (- GEOSITE,...), geosite: child blocks, and
-	# list-item refs like `- geosite:cn` / `- 'geosite:cn'` used in
-	# fake-ip-filter (the default config ships one, easy to miss).
-	grep -Eq "^[[:space:]]*-[[:space:]]*[\"']?GEOSITE,|^[[:space:]]*geosite:[[:space:]]*|^[[:space:]]*[\"']geosite:|^[[:space:]]*-[[:space:]]*[\"']?geosite:" "$CONFIG_YAML"
 }
 
 _has_valid_local_geosite() {
@@ -2011,123 +1276,40 @@ _has_valid_local_geosite() {
 	return 1
 }
 
-_strip_geox_url_block() {
-	awk '
-	BEGIN { skip=0 }
-	/^geox-url:[[:space:]]*$/ { skip=1; next }
-	skip && /^[^[:space:]]/ { skip=0 }
-	!skip { print }
-	' "$CONFIG_YAML" > /tmp/_clashoo_geox.yaml && mv /tmp/_clashoo_geox.yaml "$CONFIG_YAML"
-}
-
-_strip_yaml_child_block() {
-	local regex="$1"
-	awk -v target="$regex" '
-	function indent_of(line) {
-		match(line, /^[[:space:]]*/)
-		return RLENGTH
-	}
-	{
-		if (skip) {
-			if (length($0) == 0) {
-				next
-			}
-			if (indent_of($0) > base_indent) {
-				next
-			}
-			skip=0
-		}
-		if ($0 ~ target) {
-			skip=1
-			base_indent=indent_of($0)
-			next
-		}
-		print
-	}
-	' "$CONFIG_YAML" > /tmp/_clashoo_geo_block.yaml && mv /tmp/_clashoo_geo_block.yaml "$CONFIG_YAML"
-}
-
-_strip_yaml_rule_lines() {
-	local regex="$1"
-	awk -v target="$regex" '
-	$0 ~ target { next }
-	{ print }
-	' "$CONFIG_YAML" > /tmp/_clashoo_geo_rules.yaml && mv /tmp/_clashoo_geo_rules.yaml "$CONFIG_YAML"
-}
-
 
 _start_geoip_update_async() {
 	if [ -f /var/run/geoip_update ]; then
 		return 0
 	fi
 	touch /var/run/geoip_update >/dev/null 2>&1
-	(exec 1000>&-; nohup /usr/share/clashoo/update/geoip.sh >/dev/null 2>&1 </dev/null &)
-}
-
-_prepare_geo_bootstrap_mode() {
-	local needs_mmdb needs_geosite
-
-	needs_mmdb=0
-	needs_geosite=0
-
-	_config_needs_mmdb && needs_mmdb=1
-	_config_needs_geosite && needs_geosite=1
-
-	if [ "$needs_mmdb" -eq 1 ] && _has_valid_local_mmdb; then
-		needs_mmdb=0
-	elif [ "$needs_mmdb" -eq 1 ] && { [ -f /etc/clashoo/Country.mmdb ] || [ -f /etc/clashoo/geoip.metadb ]; }; then
-		rm -f /etc/clashoo/Country.mmdb >/dev/null 2>&1
-		rm -f /etc/clashoo/geoip.metadb >/dev/null 2>&1
-		log_msg "GeoIP database is invalid or incomplete, fallback to bootstrap mode" "GeoIP 数据库无效或下载不完整，已回退到引导模式"
-	fi
-	[ "$needs_geosite" -eq 1 ] && _has_valid_local_geosite && needs_geosite=0
-
-	if [ "$needs_mmdb" -eq 0 ] && [ "$needs_geosite" -eq 0 ]; then
-		return 0
-	fi
-
-	sed -i '/^geodata-mode:/d; /^geodata-loader:/d' "$CONFIG_YAML" 2>/dev/null
-	_strip_geox_url_block
-
-	if [ "$needs_mmdb" -eq 1 ]; then
-		_strip_yaml_rule_lines "^[[:space:]]*-[[:space:]]*[\"']?GEOIP,"
-		sed -i '/^[[:space:]]*geoip:[[:space:]]*/d' "$CONFIG_YAML" 2>/dev/null
-		sed -i '/^[[:space:]]*geoip-code:[[:space:]]*/d' "$CONFIG_YAML" 2>/dev/null
-	fi
-
-	if [ "$needs_geosite" -eq 1 ]; then
-		rm -f /etc/clashoo/GeoSite.dat /etc/clashoo/geosite.dat >/dev/null 2>&1
-		_strip_yaml_rule_lines "^[[:space:]]*-[[:space:]]*[\"']?GEOSITE,"
-		_strip_yaml_child_block '^[[:space:]]*geosite:[[:space:]]*$'
-		_strip_yaml_child_block "^[[:space:]]*'geosite:[^']*'[[:space:]]*:[[:space:]]*$"
-		_strip_yaml_child_block '^[[:space:]]*"geosite:[^"]*"[[:space:]]*:[[:space:]]*$'
-		_strip_yaml_child_block '^[[:space:]]*geosite:[^[:space:]]+:[[:space:]]*$'
-		_strip_yaml_rule_lines '^[[:space:]]*geosite:[[:space:]]+[^[:space:]].*'
-		# list-item refs (e.g. fake-ip-filter: - geosite:cn / - 'geosite:cn')
-		sed -i "/^[[:space:]]*-[[:space:]]*[\"']\{0,1\}geosite:/d" "$CONFIG_YAML" 2>/dev/null
-	fi
-
-	# Defer the geo download until the core is up: a fresh box has no working
-	# proxy yet, so fetching now would hit the (likely blocked) mirrors and fail.
-	# Record what was missing so the post-start watcher can fetch geo through the
-	# live proxy and only reload once geo is complete. See _finish_geo_bootstrap.
-	printf '%s %s\n' "$needs_mmdb" "$needs_geosite" > /var/run/clashoo_bootstrap_pending 2>/dev/null
-	log_msg "Geo data missing, started in bootstrap mode; will fetch geo via proxy then reload" "Geo 数据缺失，已切换为引导模式；待代理可用后自动补全并重载"
+	(exec 9>&- 1000>&-; nohup /usr/share/clashoo/update/geoip.sh >/dev/null 2>&1 </dev/null &)
 }
 
 # After the core is up in bootstrap mode, fetch the missing geo data through the
 # now-working proxy and, once it is complete, reload the full (un-stripped)
 # config so geo rules take effect. Loop-safe: only reloads when the geo that was
 # actually missing is now valid, so the next start won't re-enter bootstrap.
+_has_valid_local_asn() {
+	local db_file db_size
+
+	for db_file in /etc/clashoo/ASN.mmdb /etc/clashoo/GeoLite2-ASN.mmdb; do
+		[ -f "$db_file" ] || continue
+		db_size=$(wc -c <"$db_file" 2>/dev/null)
+		[ -n "$db_size" ] && [ "$db_size" -ge 500000 ] && return 0 # keep in sync with has_valid_asn() in compile_mihomo.uc
+	done
+
+	return 1
+}
+
 _finish_geo_bootstrap() {
-	local need_mmdb need_geosite still
+	local need_mmdb need_geosite need_asn still
 	[ -f /var/run/clashoo_bootstrap_pending ] || return 0
 	# core-only never strips, so a flag there would be stale — clear and skip.
 	if [ "$(uci -q get clashoo.config.core_only 2>/dev/null)" = "1" ]; then
 		rm -f /var/run/clashoo_bootstrap_pending >/dev/null 2>&1
 		return 0
 	fi
-	read need_mmdb need_geosite < /var/run/clashoo_bootstrap_pending 2>/dev/null
+	read need_mmdb need_geosite need_asn < /var/run/clashoo_bootstrap_pending 2>/dev/null
 
 	log_msg "Bootstrap: fetching geo data via proxy" "引导模式：正在通过代理补全 Geo 数据"
 	if [ "$need_geosite" = "1" ]; then
@@ -2139,6 +1321,7 @@ _finish_geo_bootstrap() {
 	still=0
 	[ "$need_mmdb" = "1" ] && ! _has_valid_local_mmdb && still=1
 	[ "$need_geosite" = "1" ] && ! _has_valid_local_geosite && still=1
+	[ "$need_asn" = "1" ] && ! _has_valid_local_asn && still=1
 	if [ "$still" = "1" ]; then
 		log_msg "Bootstrap: geo fetch incomplete, will retry on next update" "引导模式：Geo 补全未完成，将在下次更新时重试"
 		return 0
@@ -2161,7 +1344,6 @@ _start_validate_core() {
 		bin="$(selected_singbox_binary)"
 		if [ -z "$bin" ] || ! _ensure_singbox_binary; then
 			log_msg "sing-box core not found, please install the local sing-box binary first" "找不到本地 sing-box 内核，请先安装 sing-box 二进制"
-			echo "Clashoo" > "$REAL_LOG"
 			return 1
 		fi
 		return 0
@@ -2169,148 +1351,90 @@ _start_validate_core() {
 
 	if [ "${core:-0}" -eq 1 ] && [ ! -x "$CLASH" ]; then
 		log_msg "Smart core not found, please install the local Smart binary first" "找不到本地 Smart 内核，请先安装 Smart 二进制"
-		echo "Clashoo" > "$REAL_LOG"
 		return 1
 	elif [ "${core:-0}" -eq 2 ] && [ ! -x "$CLASH" ]; then
 		log_msg "mihomo stable core not found, detected binary is unavailable: $CLASH" "找不到可用的 mihomo 稳定版内核: $CLASH"
 		sleep 1
-		echo "Clashoo" > "$REAL_LOG"
 		return 1
 	elif [ "${core:-0}" -eq 3 ] && [ ! -x "$CLASH" ]; then
 		log_msg "mihomo Alpha core not found, detected binary is unavailable: $CLASH" "找不到可用的 mihomo Alpha 内核，请在组件更新中安装: $CLASH"
 		sleep 1
-		echo "Clashoo" > "$REAL_LOG"
 		return 1
 	elif [ "${core:-0}" -ne 1 ] && [ "${core:-0}" -ne 2 ] && [ "${core:-0}" -ne 3 ] && [ ! -x "$CLASH" ]; then
 		log_msg "invalid core setting (${core}), detected binary is unavailable: $CLASH" "内核配置异常 (${core})，且找不到可用内核: $CLASH"
-		echo "Clashoo" > "$REAL_LOG"
 		return 1
 	fi
 	return 0
 }
 
+_sync_cn_mrs() {
+	if [ -f /usr/share/clashoo/ruleset/cn.mrs ]; then
+		if [ ! -f /etc/clashoo/ruleset/cn.mrs ] || [ /usr/share/clashoo/ruleset/cn.mrs -nt /etc/clashoo/ruleset/cn.mrs ]; then
+			mkdir -p /etc/clashoo/ruleset >/dev/null 2>&1
+			cp -f /usr/share/clashoo/ruleset/cn.mrs /etc/clashoo/ruleset/cn.mrs 2>/dev/null || true
+		fi
+	fi
+}
+
 _start_prepare_config() {
 	local _reload_candidate="${CLASHOO_RELOAD_CANDIDATE:-0}"
-	# Core-only: run the imported config verbatim. select_config already copied
-	# it to /etc/clashoo/config.yaml, so skip every mixin/DNS/rule rewrite below.
-	[ "$(uci -q get clashoo.config.core_only 2>/dev/null)" = "1" ] && return 0
+	local _src _target _compiler="/usr/share/clashoo/runtime/compile_mihomo.uc"
 
-	check >/dev/null 2>&1 || return 1
-
+	# Fast single-pass in-memory compiler (1x yq + 1x ucode -> tmpfs JSON; zero Flash wear)
 	[ "$_reload_candidate" = "1" ] || _migrate_dns_roles >/dev/null 2>&1
-
-	enable_dns=$(uci get clashoo.config.enable_dns 2>/dev/null)
-
-	if [ -z "$(grep -E "^ {0,}listen:" "$CONFIG_YAML")" ] || [ -z "$(grep -E "^ {0,}enhanced-mode:" "$CONFIG_YAML")" ] || [ -z "$(grep -E "^ {0,}dns:" "$CONFIG_YAML")" ];then
-
-	if [ "${enable_dns:-0}" -eq 0 ];then
-		[ "$_reload_candidate" = "1" ] && return 1
-			uci set clashoo.config.enable_dns="1" && uci commit clashoo
-			log_msg "Enabling Custom Dns" "启用自定义DNS"
+	_sync_cn_mrs
+	if [ "$_reload_candidate" = "1" ]; then
+		_src="$CONFIG_YAML"
+		_target="$CONFIG_YAML"
+	else
+		_src="$(uci -q get clashoo.config.use_config 2>/dev/null)"
+		# A symlinked config.yaml points at our own compiled output; never recompile that.
+		[ -s "$_src" ] || { [ ! -L "$CONFIG_YAML" ] && _src="$CONFIG_YAML"; }
+		mkdir -p "$MIHOMO_RUNTIME_DIR" "$CLASH_CONFIG" >/dev/null 2>&1
+		_target="$MIHOMO_RUNTIME_CONFIG"
 	fi
-
-	fi
-
-	if { egrep -q '^ {0,}rule-providers:' "$CONFIG_YAML" || egrep -q '^ {0,}script:' "$CONFIG_YAML"; } && ! core_supports_advanced_features; then
-		[ "$_reload_candidate" = "1" ] && return 1
-		if [ -n "$(_mihomo_stable_binary)" ]; then
-			uci set clashoo.config.core="2" && uci commit clashoo
-		elif [ -x /usr/share/clashoo/bin/mihomo-alpha ]; then
-			uci set clashoo.config.core="3" && uci commit clashoo
-		else
-			log_msg "Current config requires mihomo/clash-meta core" "当前配置需要 mihomo 或 clash-meta 内核"
-			backend_remove_rules >/dev/null 2>&1
-			sleep 1
-			echo "Clashoo" > "$REAL_LOG"
-			exit 0
-		fi
-		core=$(uci get clashoo.config.core 2>/dev/null)
-		CLASH="$(_detect_selected_core)"
-		sleep 1
-	fi
-
-	if [ "$(uci get clashoo.config.p_mode 2>/dev/null)" = "script" ]; then
-		[ "$_reload_candidate" = "1" ] && return 1
-		uci set clashoo.config.p_mode="rule" && uci commit clashoo
-	fi
-
-	# flatten YAML merge anchors first (yq 4.53+ breaks "<<" keys on rewrite)
-	if command -v yq >/dev/null 2>&1 && grep -q '<<[[:space:]]*:' "$CONFIG_YAML" 2>/dev/null; then
-		yq e -i 'explode(.)' "$CONFIG_YAML" 2>/dev/null || true
-	fi
-	_adapt_dns_loopback_resolver >/dev/null 2>&1
-	# stage bundled cn.mrs into the core dir; mihomo rejects rule-set paths outside /etc/clashoo
-	if [ "$_reload_candidate" != "1" ] && [ -f /usr/share/clashoo/ruleset/cn.mrs ]; then
-		if [ ! -f /etc/clashoo/ruleset/cn.mrs ] || [ /usr/share/clashoo/ruleset/cn.mrs -nt /etc/clashoo/ruleset/cn.mrs ]; then
-			mkdir -p /etc/clashoo/ruleset
-			cp -f /usr/share/clashoo/ruleset/cn.mrs /etc/clashoo/ruleset/cn.mrs 2>/dev/null
+	[ -s "$_src" ] || return 1
+	CLASHOO_RELOAD_CANDIDATE="$_reload_candidate" \
+	CLASHOO_EFFECTIVE_UDP_MODE="${EFFECTIVE_UDP_MODE:-}" \
+	ucode "$_compiler" "$_src" "$_target" >/dev/null 2>&1 || return 1
+	if [ "$_reload_candidate" != "1" ] && [ "$_src" != "$CONFIG_YAML" ] && [ -s "$_src" ]; then
+		# Keep /etc/clashoo/config.yaml pointing to tmpfs runtime config for diagnostic tools,
+		# but never delete a standalone user source file stored directly at /etc/clashoo/config.yaml.
+		if [ "$(readlink "$CONFIG_YAML" 2>/dev/null)" != "$MIHOMO_RUNTIME_CONFIG" ]; then
+			rm -f "$CONFIG_YAML" 2>/dev/null || true
+			ln -sf "$MIHOMO_RUNTIME_CONFIG" "$CONFIG_YAML" 2>/dev/null || true
 		fi
 	fi
-	_dns_node_policy_capture
-	yml_change >/dev/null 2>&1
-	_dns_node_policy_apply
-	append_luci_fake_ip_filter_extras >/dev/null 2>&1
-	normalize_fake_ip_filter >/dev/null 2>&1
-	drop_legacy_cn_ip_injection >/dev/null 2>&1
-	dns_leak_protect=$(uci -q get clashoo.config.dns_leak_protect 2>/dev/null)
-	if command -v dns_mihomo_apply_leak_protect >/dev/null 2>&1; then
-		case "$(uci -q get clashoo.config.ipv6_proxy 2>/dev/null)" in
-			1|true) _ipv6_proxied=1 ;;
-			*) _ipv6_proxied=0 ;;
-		esac
-		if [ "${dns_leak_protect:-0}" = "1" ] && [ "$_ipv6_proxied" = "0" ]; then
-			_ipv6_value="false"
-		else
-			case "$(uci -q get clashoo.config.enable_ipv6 2>/dev/null)" in
-				true|1) _ipv6_value="true" ;;
-				false|0) _ipv6_value="false" ;;
-				*) _ipv6_value="" ;;
-			esac
-		fi
-		unset _ipv6_proxied
-		dns_mihomo_apply_leak_protect "$CONFIG_YAML" "${dns_leak_protect:-0}" "$_ipv6_value" >/dev/null 2>&1
-		unset _ipv6_value
-	fi
-	smart_inject >/dev/null 2>&1
-
-	if ! _has_valid_local_mmdb; then
-		log_msg "GeoIP database not found, continue without local GeoIP DB" "未找到本地 GeoIP 数据库，继续启动（可在系统页更新 GeoIP）"
-	fi
-
-	[ "$_reload_candidate" = "1" ] || _prepare_geo_bootstrap_mode
-	_remap_dns_system_nameserver >/dev/null 2>&1
-	ensure_dns_cn_policy_fallback >/dev/null 2>&1
-	prune_fakeip_missing_rulesets
-
-
-	if [ ! -f "$CONFIG_YAML" ];then
-		[ "$_reload_candidate" = "1" ] && return 1
-		log_msg "Cannot find config.yaml" "找不到config.yaml"
-		backend_remove_rules >/dev/null 2>&1
-		sleep 1
-		echo "Clashoo" > "$REAL_LOG"
-		exit 0
-	fi
-
+	[ "$(uci -q get clashoo.config.core_only 2>/dev/null)" = "1" ] && return 0
 	yml_dns_change >/dev/null 2>&1 || return 1
-
-	# Sync processed config (with DNS listen injected) to mihomo working directory
-	[ "$_reload_candidate" = "1" ] || cp -f "$CONFIG_YAML" "${CLASH_CONFIG}/config.yaml" 2>/dev/null
-
-	ip_rules >/dev/null 2>&1
+	return 0
 }
 
 _core_only_ui_args() {
+	local _cfg="$MIHOMO_RUNTIME_CONFIG"
+	[ -s "$_cfg" ] || _cfg="$CONFIG_YAML"
 	[ "$(uci -q get clashoo.config.core_only 2>/dev/null)" = "1" ] || return 0
 	[ -f /etc/clashoo/dashboard/index.html ] || return 0
-	grep -Eq '^[[:space:]]*external-ui:' "$CONFIG_YAML" 2>/dev/null && return 0
+	if [ "$(head -c 1 "$_cfg" 2>/dev/null)" = "{" ] && command -v ucode >/dev/null 2>&1; then
+		ucode -e 'import { readfile } from "fs"; let d = json(readfile(ARGV[0]) || "{}") || {}; exit(d["external-ui"] ? 0 : 1);' "$_cfg" 2>/dev/null && return 0
+	else
+		grep -Eq '^[[:space:]]*external-ui:' "$_cfg" 2>/dev/null && return 0
+	fi
 	printf ' -ext-ui %s' "$(shell_quote /etc/clashoo/dashboard)"
 }
 
 _mihomo_proxy_dns_valid() {
 	local config="$1" proxy_count policy_count respect_rules
-	command -v yq >/dev/null 2>&1 || return 0
 	[ -s "$config" ] || return 0
+	if command -v ucode >/dev/null 2>&1; then
+		case "$(head -c 1 "$config" 2>/dev/null)" in
+			'{')
+				ucode -e 'import { readfile } from "fs"; let d = json(readfile(ARGV[0]) || "{}") || {}; let dns = d.dns || {}; let psn = dns["proxy-server-nameserver"]; if (type(psn) == "array" && length(psn) > 0) exit(0); let pol = dns["proxy-server-nameserver-policy"]; let has_pol = (type(pol) == "object" && length(keys(pol)) > 0); exit((has_pol || dns["respect-rules"] === true) ? 1 : 0);' "$config" 2>/dev/null
+				return $?
+				;;
+		esac
+	fi
+	command -v yq >/dev/null 2>&1 || return 0
 	proxy_count="$(yq -M e -r '(.dns."proxy-server-nameserver" // []) | length' "$config" 2>/dev/null)"
 	[ "$proxy_count" = "0" ] || return 0
 	policy_count="$(yq -M e -r '(.dns."proxy-server-nameserver-policy" // {}) | length' "$config" 2>/dev/null)"
@@ -2318,32 +1442,64 @@ _mihomo_proxy_dns_valid() {
 	[ "$policy_count" = "0" ] && [ "$respect_rules" != "true" ]
 }
 
+# Lock-free tmpfs preflight sandbox: symlinks rulesets/providers/geo data without cache.db
+# so `mihomo -t` never stalls 1s+ waiting on the live process's exclusive bbolt cache lock.
+_mihomo_preflight_test() {
+	local _cfg="$1" _co="${2:-0}" _pf_dir _e _b _rc=0
+	mkdir -p "$MIHOMO_RUNTIME_DIR" >/dev/null 2>&1
+	_pf_dir="${MIHOMO_RUNTIME_DIR}/.preflight.$$"
+	rm -rf "$_pf_dir" 2>/dev/null
+	if mkdir -p "$_pf_dir" 2>/dev/null; then
+		for _e in "$CLASH_CONFIG"/*; do
+			[ -e "$_e" ] || [ -L "$_e" ] || continue
+			_b="${_e##*/}"
+			case "$_b" in
+				cache.db|config.yaml) continue ;;
+			esac
+			ln -s "$_e" "${_pf_dir}/${_b}" 2>/dev/null || true
+		done
+		if [ "$_co" = "1" ]; then
+			SAFE_PATHS=/ _run_with_timeout 15 "$CLASH" -d "$_pf_dir" -f "$_cfg" -t >> "$CORE_LOG_PATH" 2>&1
+		else
+			SAFE_PATHS="${CLASH_CONFIG}:${MIHOMO_RUNTIME_DIR}:${_pf_dir}" _run_with_timeout 15 "$CLASH" -d "$_pf_dir" -f "$_cfg" -t >> "$CORE_LOG_PATH" 2>&1
+		fi
+		_rc=$?
+		rm -rf "$_pf_dir" 2>/dev/null
+		return "$_rc"
+	fi
+	if [ "$_co" = "1" ]; then
+		SAFE_PATHS=/ _run_with_timeout 15 "$CLASH" -d "$CLASH_CONFIG" -f "$_cfg" -t >> "$CORE_LOG_PATH" 2>&1
+	else
+		SAFE_PATHS="${CLASH_CONFIG}:${MIHOMO_RUNTIME_DIR}" _run_with_timeout 15 "$CLASH" -d "$CLASH_CONFIG" -f "$_cfg" -t >> "$CORE_LOG_PATH" 2>&1
+	fi
+}
+
 _start_launch_core() {
-	local _cmd _core_only
+	local _cmd _core_only _run_cfg
 	disable_quic_gso=$(uci get clashoo.config.disable_quic_gso 2>/dev/null)
 	_core_only=$(uci -q get clashoo.config.core_only 2>/dev/null)
+	_run_cfg="$MIHOMO_RUNTIME_CONFIG"
+	[ -s "$_run_cfg" ] || _run_cfg="${CLASH_CONFIG}/config.yaml"
 	mkdir -p "$(dirname "$CORE_LOG_PATH")" >/dev/null 2>&1
 	touch "$CORE_LOG_PATH" >/dev/null 2>&1
 	# core.log 在 tmpfs 上，先按大小裁剪，避免上次跑飞的大日志直接卡死启动
 	sh /usr/share/clashoo/lib/core_log_guard.sh "$CORE_LOG_PATH" >/dev/null 2>&1
 
-	# Core-only runs the imported config verbatim, which may reference absolute
-	# paths (e.g. OpenClash's external-ui /usr/share/openclash/ui). mihomo's
-	# SAFE_PATHS guard rejects paths outside the working dir, so relax it here —
-	# in core-only the user is explicitly trusting their own config.
-	[ "$_core_only" = "1" ] && export SAFE_PATHS="/"
+	if [ "$_core_only" = "1" ]; then
+		export SAFE_PATHS="/"
+	else
+		export SAFE_PATHS="${CLASH_CONFIG}:${MIHOMO_RUNTIME_DIR}"
+	fi
 
-	if ! _mihomo_proxy_dns_valid "${CLASH_CONFIG}/config.yaml"; then
+	if ! _mihomo_proxy_dns_valid "$_run_cfg"; then
 		log_msg "Proxy node DNS is required by node DNS policy or respect-rules; set a Proxy Node Domain Resolver in LuCI" "节点域名 DNS 策略或 DNS 遵循规则需要代理节点域名解析，请在 LuCI 中配置"
 		runtime_state_record_health "fail" "preflight:proxy_dns_missing"
-		echo "Clashoo" > "$REAL_LOG"
 		return 1
 	fi
 
 	# preflight dry-run with watchdog: bail on bad config without touching
-	# firewall/dnsmasq, and never let a geo auto-download (mihomo blocks ~90s on
-	# a missing GeoIP/GeoSite when GitHub is unreachable) freeze startup/UI.
-	_run_with_timeout 15 "$CLASH" -d "$CLASH_CONFIG" -t >> "$CORE_LOG_PATH" 2>&1
+	# firewall/dnsmasq, and never let a geo auto-download or cache.db lock freeze startup/UI.
+	_mihomo_preflight_test "$_run_cfg" "${_core_only:-0}"
 	_pf_rc=$?
 	if [ "$_pf_rc" -ne 0 ]; then
 		_pf_reason="$(_preflight_reason)"
@@ -2355,26 +1511,30 @@ _start_launch_core() {
 			log_msg "Config dry-run failed; firewall/DNS untouched. ${_pf_reason}" "配置预检失败，未应用防火墙与 DNS 改动。${_pf_reason}"
 			runtime_state_record_health "fail" "preflight:config_dry_run_failed"
 		fi
-		echo "Clashoo" > "$REAL_LOG"
 		return 1
 	fi
 
 	procd_open_instance
-	_cmd="$(shell_quote "$CLASH") -d $(shell_quote "$CLASH_CONFIG")$(_core_only_ui_args) >> $(shell_quote "$CORE_LOG_PATH") 2>&1"
+	_cmd="exec $(shell_quote "$CLASH") -d $(shell_quote "$CLASH_CONFIG") -f $(shell_quote "$_run_cfg")$(_core_only_ui_args) >> $(shell_quote "$CORE_LOG_PATH") 2>&1"
 	procd_set_param command /bin/sh -c "$_cmd"
 	[ "$disable_quic_gso" = "1" ] && procd_set_param env QUIC_GO_DISABLE_GSO=1
-	[ "$_core_only" = "1" ] && procd_set_param env SAFE_PATHS=/
+	if [ "$_core_only" = "1" ]; then
+		procd_set_param env SAFE_PATHS=/
+	else
+		procd_set_param env SAFE_PATHS="${CLASH_CONFIG}:${MIHOMO_RUNTIME_DIR}"
+	fi
 	# 默认 4095 个 fd 顶不住 BT/PCDN 类连接洪水，打爆后核心会陷入
 	# accept 失败刷屏，与 sing-box 实例保持一致提到 1000000。
 	procd_set_param limits core="unlimited"
 	procd_set_param limits nofile="1000000 1000000"
 	procd_set_param respawn 3600 5 5
 	procd_close_instance
+	runtime_state_set "launched_core_only" "${_core_only:-0}"
+	runtime_state_set "launched_disable_quic_gso" "${disable_quic_gso:-0}"
 	[ "$disable_quic_gso" = "1" ] && log_msg "Disable quic-go GSO support" "已启用：禁用 quic-go GSO 支持"
-	ln -s /usr/share/clashoo/yacd /www/luci-static/yacd 2>/dev/null
 
 	# Core-only: just keep the core process; do not take over firewall/DNS/cron.
-	if [ "$(uci -q get clashoo.config.core_only 2>/dev/null)" != "1" ]; then
+	if [ "${_core_only:-0}" != "1" ]; then
 		log_msg "Configuring firewall rules" "配置防火墙规则"
 		backend_apply_rules >/dev/null 2>&1
 
@@ -2383,19 +1543,18 @@ _start_launch_core() {
 			_reload_dnsmasq >/dev/null 2>&1
 		fi
 
-		restore >/dev/null 2>&1
 		add_cron
 	else
 		log_msg "Core-only mode: skipping firewall/DNS takeover" "仅内核模式：跳过防火墙与 DNS 接管"
 	fi
-	echo "Clashoo" > "$REAL_LOG"
 	# procd starts the core process only after start_service() returns, so we
 	# cannot block here waiting for it. Launch a background watcher instead.
 	# If the core never appears within the window, roll back the firewall
 	# rules and dnsmasq override we already applied — otherwise the box is
 	# left with a hijacked DNS pointing at a port nobody is listening on.
 	(
-		exec 1000>&-
+		unset CLASHOO_LOCK_HELD
+		exec 9>&- 1000>&-
 		_bg_max="$(_compute_start_wait)"
 		bg_wait=0
 		while [ "$bg_wait" -lt "$_bg_max" ]; do
@@ -2413,7 +1572,6 @@ _start_launch_core() {
 		_rollback_failed_start
 		runtime_state_record_health "fail" "start:core_not_running"
 		echo "  $(date "+%Y-%m-%d %H:%M:%S") - clashoo core not detected within ${_bg_max}s, rolled back" >> /usr/share/clashoo/clashoo.txt
-		echo "Clashoo" > "$REAL_LOG"
 	) &
 }
 
@@ -2429,6 +1587,7 @@ boot(){
 		# to background with a small settle delay so the rcS pipeline finishes and
 		# management plane stays responsive while clashoo brings the proxy up.
 		(
+			unset CLASHOO_LOCK_HELD
 			exec 1000>&- </dev/null >/dev/null 2>&1
 			sleep 5
 			_clashoo_enabled || exit 0
@@ -2439,12 +1598,15 @@ boot(){
 		runtime_state_set "health_status" "stopped"
 		runtime_state_set "health_detail" "boot_disabled"
 		runtime_state_set "updated_at" "$(date +%s)"
-		echo "Clashoo" > "$REAL_LOG"
 	fi
 	return 0
 }
 
-start_service(){
+start_service() {
+	_clashoo_run_locked _start_service_impl "$@"
+}
+
+_start_service_impl(){
 #===========================================================================================================================
 	lang=$(uci get luci.main.lang 2>/dev/null)
 	enable=$(uci get clashoo.config.enable 2>/dev/null)
@@ -2472,7 +1634,6 @@ start_service(){
 			runtime_state_record_preflight "singbox"
 			if ! _require_runtime_network_stack; then
 				runtime_state_record_health "fail" "preflight:missing_fw4_stack"
-				echo "Clashoo" > "$REAL_LOG"
 				return 1
 			fi
 			if ! _start_validate_core; then
@@ -2485,7 +1646,6 @@ start_service(){
 					preflight:*) ;;
 					*) runtime_state_record_health "fail" "start:singbox_service_failed" ;;
 				esac
-				echo "Clashoo" > "$REAL_LOG"
 				return 1
 			fi
 			if [ "$core_only" != "1" ]; then
@@ -2501,7 +1661,8 @@ start_service(){
 			# the background, just like the mihomo path, then roll back only if the
 			# registered private instance never becomes healthy.
 			(
-				exec 1000>&-
+				unset CLASHOO_LOCK_HELD
+				exec 9>&- 1000>&-
 				_bg_max="$(_compute_start_wait)"
 				_bg_wait=0
 				while [ "$_bg_wait" -lt "$_bg_max" ]; do
@@ -2515,12 +1676,14 @@ start_service(){
 				_rollback_failed_start
 				runtime_state_record_health "fail" "start:singbox_not_running"
 				echo "  $(date "+%Y-%m-%d %H:%M:%S") - clashoo sing-box not detected within ${_bg_max}s, rolled back" >> /usr/share/clashoo/clashoo.txt
-				echo "Clashoo" > "$REAL_LOG"
 			) &
-			echo "Clashoo" > "$REAL_LOG"
 			return 0
 		fi
-		if _core_running; then stop_service >/dev/null 2>&1; fi
+		if _core_running; then
+			stop_service >/dev/null 2>&1
+			resolve_effective_tp_modes
+			runtime_state_record_preflight "mihomo"
+		fi
 		if ! select_config >/dev/null 2>&1; then
 			runtime_state_record_health "fail" "preflight:config_missing"
 			_log_runtime_error "Config file is missing or empty; please import a subscription/config first"
@@ -2529,7 +1692,6 @@ start_service(){
 	
 	if ! _require_runtime_network_stack; then
 		runtime_state_record_health "fail" "preflight:missing_fw4_stack"
-		echo "Clashoo" > "$REAL_LOG"
 		exit 0
 	fi
 	
@@ -2539,10 +1701,14 @@ if ! _start_validate_core; then
 	return 1
 fi
 
-if [ -f "$CONFIG_YAML" ] && [ -s "$CONFIG_YAML" ] ; then
+		if [ -f "$CONFIG_YAML" ] && [ -s "$CONFIG_YAML" ] || [ -s "$(uci -q get clashoo.config.use_config 2>/dev/null)" ]; then
 
 	_dnsmasq_digest_before="$(_dnsmasq_state_digest)"
-	_start_prepare_config
+	_start_prepare_config || {
+		runtime_state_record_health "fail" "preflight:config_prepare_failed"
+		log_msg "Config preparation failed" "配置编译失败，请检查订阅文件格式"
+		return 1
+	}
 
 	_start_launch_core
 
@@ -2554,7 +1720,6 @@ else
 	fi
 	runtime_state_record_health "fail" "start:config_yaml_invalid"
 	log_msg "Config file invalid or empty" "配置文件无效或为空"
-	echo "Clashoo" > "$REAL_LOG"
 fi
 
 else
@@ -2566,18 +1731,16 @@ else
 	elif [ "${lang}" = "zh_cn" ]; then
 		echo "  $(date "+%Y-%m-%d %H:%M:%S") - 启用客户端并重新启动客户端" >> /usr/share/clashoo/clashoo.txt
 	fi
-	echo "Clashoo" > "$REAL_LOG"
 fi
 #=========================================================================================================================== 
 }
 
 
-remove_mark(){
-		/usr/share/clashoo/net/fw4.sh remove >/dev/null 2>&1
-		return 0
+stop_service() {
+	_clashoo_run_locked _stop_service_impl "$@"
 }
 
-stop_service(){
+_stop_service_impl(){
 #===========================================================================================================================
 		# The updater restarts once after an in-place APK upgrade. Skip the
 		# package-manager pre-deinstall stop to avoid its ~120s script wait.
@@ -2595,9 +1758,6 @@ stop_service(){
 			lang=$(uci get luci.main.lang 2>/dev/null)
 			tun_mode=$(uci get clashoo.config.tun_mode 2>/dev/null)
 
-			# server.list is read-only; just clean up merged temp files in /tmp
-			rm -f /tmp/clashoo/fake_filter.list /tmp/clashoo/fake_filter.yaml 2>/dev/null
-
 			log_msg "Stopping Clashoo" "正在停止 Clashoo"
 			for _ac_sig in TERM KILL; do
 				for _ac_pid in $(pgrep -f access_check_daemon 2>/dev/null); do
@@ -2611,12 +1771,8 @@ stop_service(){
 		cleanup_stale_core_nft >/dev/null 2>&1
 		revert_dns >/dev/null 2>&1
 
-			sh /usr/share/clashoo/runtime/backup.sh >/dev/null 2>&1
-
 			stop_singbox_service
 			_kill_core
-
-		rm -rf /www/luci-static/yacd 2>/dev/null
 
   	  	del_cron >/dev/null 2>&1
 
@@ -2630,7 +1786,6 @@ stop_service(){
 		elif [ "${lang}" = "zh_cn" ]; then
 			echo "  $(date "+%Y-%m-%d %H:%M:%S")  - 客户端被禁用 " >> /usr/share/clashoo/clashoo.txt
 		fi
-		echo "Clashoo" > "$REAL_LOG"
 	
 		if _core_running; then
 			_kill_core
@@ -2645,22 +1800,20 @@ stop_service(){
 		runtime_state_set "updated_at" "$(date +%s)"
 
 		# kick access check on stop (proxy_listening fast-paths to down; UI reflects stop within 5s)
-		(exec 1000>&-; /usr/share/clashoo/net/access_check_cache.sh >/dev/null 2>&1) &
+		(unset CLASHOO_LOCK_HELD; exec 9>&- 1000>&-; /usr/share/clashoo/net/access_check_cache.sh >/dev/null 2>&1) &
 
 #===========================================================================================================================
 }
 
 _mihomo_reload_api() {
-	local _path="$1" _response="$2" _dp _ds _lip
+	local _path="$1" _response="$2" _dp _ds
 	_dp="$(uci -q get clashoo.config.dash_port)"; [ -n "$_dp" ] || _dp=9090
 	_ds="$(uci -q get clashoo.config.dash_pass)"
-	_lip="$(uci -q get network.lan.ipaddr 2>/dev/null | awk -F'/' '{print $1}')"
-	[ -n "$_lip" ] || _lip=127.0.0.1
 	MIHOMO_RELOAD_CURL_RC=0
-	MIHOMO_RELOAD_HTTP_CODE="$(curl -sS -m 5 -o "$_response" -w '%{http_code}' \
+	MIHOMO_RELOAD_HTTP_CODE="$(curl -sS --noproxy '*' -m 5 -o "$_response" -w '%{http_code}' \
 		-H "Authorization: Bearer ${_ds}" -H "Content-Type: application/json" \
 		-X PUT -d '{"path":"'"$_path"'"}' \
-		"http://${_lip}:${_dp}/configs?force=true" 2>/dev/null)" || MIHOMO_RELOAD_CURL_RC=$?
+		"http://127.0.0.1:${_dp}/configs?force=true" 2>/dev/null)" || MIHOMO_RELOAD_CURL_RC=$?
 	[ "$MIHOMO_RELOAD_CURL_RC" -eq 0 ] || return 1
 	case "$MIHOMO_RELOAD_HTTP_CODE" in
 		2??) return 0 ;;
@@ -2684,41 +1837,92 @@ _mihomo_reload_restore() {
 		return 1
 	fi
 	if [ "$_peripheral_changed" = "1" ]; then
-		if _restore="$(mktemp "${CLASH_CONFIG}/.reload-restore.XXXXXX")"; then
-			cp "$_previous" "$_restore" && mv -f "$_restore" "$CONFIG_YAML" || { rm -f "$_restore"; _failed=1; }
+		local _dst="$MIHOMO_RUNTIME_CONFIG"
+		if _restore="$(mktemp "${MIHOMO_RUNTIME_DIR}/.reload-restore.XXXXXX")"; then
+			cp "$_previous" "$_restore" && mv -f "$_restore" "$_dst" || { rm -f "$_restore"; _failed=1; }
 		else
 			_failed=1
 		fi
 		_mihomo_reload_restore_dns "$_dns_backup" || _failed=1
-		backend_remove_rules >/dev/null 2>&1 || _failed=1
 		backend_apply_rules >/dev/null 2>&1 || _failed=1
 	fi
 	return "$_failed"
 }
 
-reload_service()
+reload_service() {
+	local _pending="/tmp/lock/clashoo_reload.pending" _rc=0
+	if [ "${CLASHOO_LOCK_HELD:-0}" = "1" ] || ! command -v flock >/dev/null 2>&1; then
+		_reload_service_impl "$@"
+		return $?
+	fi
+	mkdir -p /tmp/lock >/dev/null 2>&1 || true
+	exec 9>"$SERVICE_LOCK_FILE"
+	if ! flock -n 9; then
+		# Coalesce concurrent reloads: mark pending so the active holder performs one
+		# final pass after finishing, avoiding redundant serialized full reloads.
+		: > "$_pending" 2>/dev/null || true
+		if ! flock -w 60 9; then
+			exec 9>&-
+			return 1
+		fi
+		if [ ! -f "$_pending" ]; then
+			flock -u 9 2>/dev/null || true
+			exec 9>&-
+			return 0
+		fi
+	fi
+	CLASHOO_LOCK_HELD=1
+	export CLASHOO_LOCK_HELD
+	while :; do
+		rm -f "$_pending" 2>/dev/null || true
+		_reload_service_impl "$@"
+		_rc=$?
+		[ "$_rc" -eq 0 ] && [ -f "$_pending" ] || break
+	done
+	CLASHOO_LOCK_HELD=0
+	flock -u 9 2>/dev/null || true
+	exec 9>&-
+	return "$_rc"
+}
+
+_reload_service_impl()
 {
 	if is_singbox_selected; then
 		if _singbox_running; then
-			# Use rc.common's transaction wrapper so the complete Clashoo service
-			# definition is rebuilt before the named instance is registered again.
-			# This intentionally reapplies Clashoo's own firewall/DNS state; calling
-			# start_service directly would skip that wrapper and procd setup.
 			stop_singbox_service >/dev/null 2>&1
 			start
 		fi
 	elif _core_running; then
-		local _candidate _previous _response _dns_backup _source _pf_rc _error _peripheral_changed
+		local _cur_core_only _cur_quic_gso _prev_core_only _prev_quic_gso
+		_cur_core_only="$(uci -q get clashoo.config.core_only 2>/dev/null)"; [ -n "$_cur_core_only" ] || _cur_core_only=0
+		_cur_quic_gso="$(uci -q get clashoo.config.disable_quic_gso 2>/dev/null)"; [ -n "$_cur_quic_gso" ] || _cur_quic_gso=0
+		_prev_core_only="$(grep '^launched_core_only=' "$RUNTIME_STATE_FILE" 2>/dev/null | cut -d= -f2-)"
+		_prev_quic_gso="$(grep '^launched_disable_quic_gso=' "$RUNTIME_STATE_FILE" 2>/dev/null | cut -d= -f2-)"
+		# Process-level env/takeover mode changes require full procd restart.
+		if { [ -n "$_prev_core_only" ] && [ "$_prev_core_only" != "$_cur_core_only" ]; } ||
+		   { [ -n "$_prev_quic_gso" ] && [ "$_prev_quic_gso" != "$_cur_quic_gso" ]; }; then
+			stop
+			start
+			return $?
+		fi
+
+		local _candidate _previous _response _dns_backup _source _pf_rc _error _peripheral_changed _run_cfg _cur_cfg _dns_before
 		_error=""
+		# Commit only to tmpfs: falling back to $CONFIG_YAML would overwrite the user's source config.
+		_run_cfg="$MIHOMO_RUNTIME_CONFIG"
+		_cur_cfg="$MIHOMO_RUNTIME_CONFIG"
+		[ -s "$_cur_cfg" ] || _cur_cfg="$CONFIG_YAML"
+		mkdir -p "$MIHOMO_RUNTIME_DIR" >/dev/null 2>&1
 		resolve_effective_tp_modes
-		_candidate="$(mktemp "${CLASH_CONFIG}/.reload-candidate.XXXXXX")" || { _log_runtime_error "Mihomo reload failed: cannot stage candidate"; return 1; }
-		_previous="$(mktemp "${CLASH_CONFIG}/.reload-previous.XXXXXX")" || { rm -f "$_candidate"; _log_runtime_error "Mihomo reload failed: cannot back up current config"; return 1; }
+		_candidate="$(mktemp "${MIHOMO_RUNTIME_DIR}/.reload-candidate.XXXXXX")" || { _log_runtime_error "Mihomo reload failed: cannot stage candidate"; return 1; }
+		_previous="$(mktemp "${MIHOMO_RUNTIME_DIR}/.reload-previous.XXXXXX")" || { rm -f "$_candidate"; _log_runtime_error "Mihomo reload failed: cannot back up current config"; return 1; }
 		_response="$(mktemp /tmp/clashoo-reload-response.XXXXXX)" || { rm -f "$_candidate" "$_previous"; _log_runtime_error "Mihomo reload failed: cannot stage API response"; return 1; }
-		_dns_backup="$(mktemp "${CLASH_CONFIG}/.reload-dhcp.XXXXXX")" || { rm -f "$_candidate" "$_previous" "$_response"; _log_runtime_error "Mihomo reload failed: cannot back up DNS state"; return 1; }
+		_dns_backup="$(mktemp "${MIHOMO_RUNTIME_DIR}/.reload-dhcp.XXXXXX")" || { rm -f "$_candidate" "$_previous" "$_response"; _log_runtime_error "Mihomo reload failed: cannot back up DNS state"; return 1; }
 		_source="$(uci -q get clashoo.config.use_config 2>/dev/null)"
+		[ -s "$_source" ] || { [ -f "$CONFIG_YAML" ] && [ ! -L "$CONFIG_YAML" ] && _source="$CONFIG_YAML"; }
 		if [ ! -s "$_source" ]; then
 			_error="selected config is missing or empty"
-		elif ! cp "$_source" "$_candidate" || ! cp "$CONFIG_YAML" "$_previous" ||
+		elif ! cp "$_source" "$_candidate" || ! cp "$_cur_cfg" "$_previous" ||
 			! _mihomo_reload_save_dns "$_dns_backup"; then
 			_error="cannot back up current config or DNS state"
 		elif ! ( CONFIG_YAML="$_candidate"; CLASHOO_RELOAD_CANDIDATE=1; _start_prepare_config ) >/dev/null 2>&1 ||
@@ -2736,11 +1940,7 @@ reload_service()
 			rm -f "$_candidate" "$_previous" "$_response" "$_dns_backup"
 			return 1
 		fi
-		if [ "$(uci -q get clashoo.config.core_only 2>/dev/null)" = "1" ]; then
-			SAFE_PATHS=/ _run_with_timeout 15 "$CLASH" -d "$CLASH_CONFIG" -f "$_candidate" -t >> "$CORE_LOG_PATH" 2>&1
-		else
-			_run_with_timeout 15 "$CLASH" -d "$CLASH_CONFIG" -f "$_candidate" -t >> "$CORE_LOG_PATH" 2>&1
-		fi
+		_mihomo_preflight_test "$_candidate" "${_cur_core_only:-0}"
 		_pf_rc=$?
 		if [ "$_pf_rc" -ne 0 ]; then
 			if [ "$_pf_rc" -eq 124 ]; then
@@ -2764,13 +1964,16 @@ reload_service()
 			return 1
 		fi
 		_peripheral_changed=0
-		if ! mv -f "$_candidate" "$CONFIG_YAML"; then
+		if ! mv -f "$_candidate" "$_run_cfg"; then
 			_error="Mihomo reload failed: cannot commit candidate config"
-		elif [ "$(uci -q get clashoo.config.core_only 2>/dev/null)" != "1" ]; then
+		elif [ "$_cur_core_only" != "1" ]; then
 			_peripheral_changed=1
-			if ! backend_remove_rules >/dev/null 2>&1 || ! backend_apply_rules >/dev/null 2>&1 ||
-				! yml_dns_change >/dev/null 2>&1 || ! _reload_dnsmasq >/dev/null 2>&1; then
+			_dns_before="$(_dnsmasq_state_digest)"
+			# Atomic single-transaction nft table swap: 0ms drop/leak window!
+			if ! backend_apply_rules >/dev/null 2>&1 || ! yml_dns_change >/dev/null 2>&1; then
 				_error="Mihomo reload failed: firewall or DNS update failed"
+			elif [ "$(_dnsmasq_state_digest)" != "$_dns_before" ]; then
+				_reload_dnsmasq >/dev/null 2>&1 || _error="Mihomo reload failed: dnsmasq reload failed"
 			fi
 		fi
 		if [ -n "$_error" ]; then
@@ -2785,7 +1988,9 @@ reload_service()
 		fi
 		rm -f "$_previous" "$_response" "$_dns_backup" "${CONFIG_YAML}.dns-leak-nameserver"
 		runtime_state_record_preflight "mihomo"
-		runtime_run_health_check_settle >/dev/null 2>&1
+		runtime_state_set "launched_core_only" "$_cur_core_only"
+		runtime_state_set "launched_disable_quic_gso" "$_cur_quic_gso"
+		(unset CLASHOO_LOCK_HELD; exec 9>&- 1000>&-; runtime_run_health_check_settle >/dev/null 2>&1) &
 	fi
 }
 

@@ -361,6 +361,12 @@ backup_config() {
     /etc/clashoo/*.yml \
     /etc/clashoo/*.json
   do
+    # config.yaml 可能是指向 tmpfs 编译产物的软链：拷软链会悬空，拷内容会在回滚时用 JSON 覆盖源配置，跳过。
+    if [ -L "$path" ]; then
+      case "$(readlink "$path" 2>/dev/null)" in
+        /var/run/clashoo/*|/tmp/run/clashoo/*|/tmp/clashoo/*) continue ;;
+      esac
+    fi
     [ -e "$path" ] || continue
     cp -a "$path" "$BACKUP_DIR/etc-clashoo/" 2>/dev/null || true
   done

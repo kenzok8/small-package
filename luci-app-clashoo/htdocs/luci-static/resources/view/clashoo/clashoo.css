@@ -438,7 +438,7 @@ html[data-darkmode="true"] .cl-wrap .cl-mode-tag {
 }
 
 .cl-wrap.cl-config-page .cl-panel .cbi-section > h3 {
-  font-size: 1.15rem !important;
+  font-size: 14px !important;
   font-weight: 600 !important;
   color: var(--title-color, var(--cl-title-color));
   margin-bottom: 12px !important;
@@ -447,7 +447,7 @@ html[data-darkmode="true"] .cl-wrap .cl-mode-tag {
 /* Title typography normalization: match template on Config(Proxy/DNS) + System pages */
 .cl-wrap.cl-config-page .cl-section h4,
 .cl-wrap.cl-config-page .cl-panel .cbi-section > h3 {
-  font-size: 1.15rem !important;
+  font-size: 14px !important;
   line-height: 1.35 !important;
   font-weight: 600 !important;
   color: var(--title-color, var(--cl-title-color)) !important;
@@ -457,9 +457,9 @@ html[data-darkmode="true"] .cl-wrap .cl-mode-tag {
 
 .cl-wrap.cl-system-page .cl-section h4,
 .cl-wrap.cl-system-page .cl-panel .cbi-section > h3 {
-  font-size: 15px !important;
+  font-size: 14px !important;
   line-height: 1.35 !important;
-  font-weight: 700 !important;
+  font-weight: 600 !important;
   color: var(--cl-title-color, inherit) !important;
   opacity: 1 !important;
   letter-spacing: 0 !important;
@@ -698,14 +698,14 @@ html[data-darkmode="true"] .cl-wrap .cl-mode-tag {
 .cl-wrap.cl-config-page .cl-file-item {
   width: 100%;
   box-sizing: border-box;
-  background: rgba(128, 128, 128, 0.04) !important;
-  border: 1px solid rgba(128, 128, 128, 0.16) !important;
+  background: var(--cl-live-card-bg, rgba(128, 128, 128, 0.05)) !important;
+  border: 0 !important;
   box-shadow: none !important;
 }
 
 .cl-wrap.cl-config-page .cl-file-item.is-active {
   background: rgba(var(--primary-rgb, var(--cl-primary-rgb)), 0.08) !important;
-  border-color: rgba(var(--primary-rgb, var(--cl-primary-rgb)), 0.24) !important;
+  border: 0 !important;
 }
 
 .cl-wrap.cl-config-page .cl-file-meta {
@@ -1026,33 +1026,8 @@ html[data-bs-theme="dark"] .cl-wrap.cl-system-page .cl-component-arch-sel {
   opacity: 0.9;
 }
 
-.cl-wrap .cl-live-card-up.is-active .cl-live-num {
-  text-shadow: 0 0 12px rgba(98, 176, 255, 0.34);
-}
-
-.cl-wrap .cl-live-card-down.is-active .cl-live-num {
-  text-shadow: 0 0 12px rgba(155, 134, 255, 0.34);
-}
-
-.cl-wrap .cl-live-card-conn.is-active .cl-live-num {
-  text-shadow: 0 0 12px rgba(102, 213, 155, 0.34);
-}
-
-.cl-wrap .cl-live-card-up.is-hot .cl-live-num {
-  text-shadow: 0 0 18px rgba(98, 176, 255, 0.54);
-}
-
-.cl-wrap .cl-live-card-down.is-hot .cl-live-num {
-  text-shadow: 0 0 18px rgba(155, 134, 255, 0.54);
-}
-
-.cl-wrap .cl-live-card-conn.is-hot .cl-live-num {
-  text-shadow: 0 0 18px rgba(102, 213, 155, 0.54);
-}
-
-.cl-wrap .cl-live-card.is-hot .cl-live-unit,
-.cl-wrap .cl-live-card.is-hot .cl-live-foot {
-  color: rgba(245, 250, 255, 0.82);
+.cl-wrap .cl-live-card .cl-live-num {
+  text-shadow: none !important;
 }
 
 body.dark .cl-wrap .cl-live-num,
@@ -1185,8 +1160,8 @@ html[data-bs-theme="dark"] .cl-wrap .cl-live-num {
 .cl-wrap.cl-config-page .cbi-section > h3,
 .cl-wrap.cl-overview-page .cl-card .lbl {
   color: var(--title-color, var(--cl-title-color)) !important;
-  font-size: 0.95rem !important;
-  font-weight: 500 !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
   letter-spacing: 0 !important;
 }
 
@@ -1323,9 +1298,24 @@ html[data-bs-theme="dark"] .cl-wrap .cl-live-num {
   gap: 8px;
 }
 
-/* inline result of panel update (replaces the old toast) */
+.cl-wrap.cl-overview-page .cl-ctrl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.cl-wrap.cl-overview-page .cl-ctrl-head label {
+  flex: none;
+  margin-bottom: 0 !important;
+}
+
+/* 更新结果放标题行：挤进按钮行会把下拉框压扁、按钮顶出卡片 */
 .cl-wrap.cl-overview-page .cl-panel-status {
-  font-size: 13px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
   line-height: 1.2;
   white-space: nowrap;
   opacity: 0;
@@ -1556,11 +1546,17 @@ html[data-bs-theme="dark"] .cl-wrap .cl-live-num {
   background: transparent !important;
   border: 0 !important;
   box-shadow: none !important;
-  padding: 16px 20px !important;
-  font-size: 0.95rem !important;
+  padding: 0 !important;
+  font-size: 14px !important;
   font-weight: 600 !important;
+  line-height: 1.4 !important;
   color: var(--title-color, var(--cl-title-color)) !important;
   opacity: 1 !important;
+}
+
+.cl-wrap.cl-config-page .cbi-section.cl-collapsible.cl-closed > h3,
+.cl-wrap.cl-config-page .cl-section.cl-collapsible.cl-closed > h4 {
+  margin-bottom: 0 !important;
 }
 
 .cl-wrap.cl-config-page #cl-panel-subs .cl-section > h4::before,
@@ -1595,6 +1591,8 @@ html[data-bs-theme="dark"] .cl-wrap .cl-live-num {
 }
 
 .cl-wrap.cl-config-page #cl-panel-subs .cl-sub-url,
+.cl-wrap.cl-config-page #cl-panel-subs select,
+.cl-wrap.cl-config-page #cl-panel-subs .cbi-input-select,
 .cl-wrap.cl-config-page #cl-panel-subs .cl-rewrite-wrap .cbi-input-select,
 .cl-wrap.cl-config-page #cl-panel-subs .cl-rewrite-wrap select,
 .cl-wrap.cl-config-page #cl-panel-wizard .cl-sub-url,
@@ -1638,10 +1636,14 @@ html[data-bs-theme="dark"] .cl-wrap .cl-live-num {
 
 .cl-wrap.cl-config-page #cl-panel-subs .cl-file-item,
 .cl-wrap.cl-config-page #cl-panel-profiles .cl-sub-list {
-  background: var(--cl-card-bg) !important;
-  border: 1px solid var(--cl-surface-border) !important;
+  background: var(--cl-live-card-bg, rgba(128, 128, 128, 0.05)) !important;
+  border: 0 !important;
   border-radius: var(--border-radius, 8px) !important;
   box-shadow: none !important;
+}
+
+.cl-wrap.cl-config-page #cl-panel-subs .cl-file-item.is-active {
+  background: rgba(var(--primary-rgb, var(--cl-primary-rgb)), 0.08) !important;
 }
 
 .cl-wrap.cl-config-page #cl-panel-subs .cl-rewrite-wrap,
@@ -1697,7 +1699,7 @@ html[data-bs-theme="dark"] .cl-wrap .cl-live-num {
   background: transparent !important;
   border: 0 !important;
   box-shadow: none !important;
-  font-size: 0.95rem !important;
+  font-size: 14px !important;
   font-weight: 600 !important;
   color: var(--title-color, var(--cl-title-color)) !important;
   opacity: 1 !important;
@@ -1739,15 +1741,15 @@ html[data-bs-theme="dark"] .cl-wrap .cl-live-num {
 .cl-wrap.cl-system-page #cl-panel-kernel .cl-component-arch-row,
 .cl-wrap.cl-system-page #cl-panel-kernel .cl-component-row,
 .cl-wrap.cl-system-page #cl-panel-kernel .cl-component-log {
-  background: var(--cl-card-bg) !important;
-  border: 1px solid var(--cl-surface-border) !important;
+  background: var(--cl-live-card-bg, rgba(128, 128, 128, 0.05)) !important;
+  border: 0 !important;
   border-radius: var(--border-radius, 8px) !important;
   box-shadow: none !important;
 }
 
 .cl-wrap.cl-system-page #cl-panel-kernel .cl-component-adv-bar {
-  background: var(--cl-control-bg) !important;
-  border: 1px solid var(--cl-control-border) !important;
+  background: var(--cl-live-card-bg, rgba(128, 128, 128, 0.05)) !important;
+  border: 0 !important;
   border-radius: var(--border-radius, 8px) !important;
 }
 
@@ -1779,24 +1781,41 @@ html[data-bs-theme="dark"] .cl-wrap .cl-live-num {
 }
 
 .cl-wrap.cl-system-page #cl-panel-logs .cl-log-area {
-  background: var(--cl-input-bg) !important;
-  border: 1px solid var(--cl-input-border) !important;
-  border-radius: var(--border-radius, 8px) !important;
+  background: var(--cl-live-card-bg, rgba(128, 128, 128, 0.05)) !important;
+  border: 0 !important;
+  border-radius: 10px !important;
   color: var(--cl-field-color) !important;
   box-shadow: none !important;
 }
 
+.cl-wrap.cl-system-page.cl-theme-dark #cl-panel-logs .cl-log-area {
+  background: rgba(0, 0, 0, 0.22) !important;
+}
+
 .cl-wrap.cl-system-page #cl-panel-logs .cl-log-tab {
-  background: var(--cl-input-bg) !important;
-  border: 1px solid var(--cl-input-border) !important;
+  background: transparent !important;
+  border: 0 !important;
   color: var(--cl-field-color) !important;
   box-shadow: none !important;
 }
 
 .cl-wrap.cl-system-page #cl-panel-logs .cl-log-tab.active {
-  background: rgba(var(--primary-rgb, var(--cl-primary-rgb)), 0.12) !important;
-  border-color: rgba(var(--primary-rgb, var(--cl-primary-rgb)), 0.24) !important;
+  background: var(--cl-card-bg, #ffffff) !important;
   color: var(--cl-primary) !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08) !important;
+}
+
+.cl-wrap.cl-system-page.cl-theme-dark #cl-panel-logs .cl-log-tab.active {
+  background: rgba(var(--primary-rgb, var(--cl-primary-rgb)), 0.18) !important;
+  color: rgba(209, 227, 255, 0.96) !important;
+  box-shadow: none !important;
+}
+
+.cl-wrap.cl-system-page #cl-panel-logs .cl-log-filter {
+  background: var(--cl-input-bg) !important;
+  border: 1px solid var(--cl-input-border) !important;
+  color: var(--cl-input-color) !important;
+  box-shadow: none !important;
 }
 
 /* ===== Final polish: remove traffic inner borders + minimalist selects ===== */
@@ -1813,26 +1832,12 @@ html[data-bs-theme="dark"] .cl-wrap .cl-live-num {
   background: var(--cl-live-card-bg) !important;
 }
 
-.cl-wrap select,
-.cl-wrap .cbi-input-select {
-  border-top: none !important;
-  border-left: none !important;
-  border-right: none !important;
-  border-bottom: 1px solid rgba(var(--primary-rgb, var(--cl-primary-rgb)), 0.2) !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-}
-
+/* Minimalist bottom-only selects apply strictly to Overview control bar;
+   Config and System pages keep unified 4-sided rounded borders with inputs. */
 .cl-wrap.cl-overview-page .cbi-input-select,
 .cl-wrap.cl-overview-page .cl-ctrl-row select,
 .cl-wrap.cl-overview-page .cl-controls .cl-ctrl select,
-.cl-wrap.cl-overview-page .cl-controls .cl-ctrl .cbi-input-select,
-.cl-wrap.cl-config-page #cl-panel-subs .cbi-input-select,
-.cl-wrap.cl-config-page #cl-panel-subs select,
-.cl-wrap.cl-config-page #cl-panel-proxy .cbi-value-field select,
-.cl-wrap.cl-config-page #cl-panel-dns .cbi-value-field select,
-.cl-wrap.cl-system-page #cl-panel-kernel .cbi-value-field select,
-.cl-wrap.cl-system-page #cl-panel-rules .cbi-value-field select {
+.cl-wrap.cl-overview-page .cl-controls .cl-ctrl .cbi-input-select {
   border-top: none !important;
   border-left: none !important;
   border-right: none !important;
@@ -2098,4 +2103,390 @@ html[data-bs-theme="dark"] .cl-wrap.cl-system-page #cl-panel-kernel .cl-componen
   border: 1px solid #c5c9d2 !important;
   border-radius: 6px !important;
   color: inherit !important;
+}
+
+/* ══════════════════════════════════════════════════════════
+   配置页 TableSection 跨主题与 PC / 半屏 / 手机自适应重构
+   消除 Argon / Bootstrap / Kula 等主题斑马纹、半屏错位与挤压
+   ══════════════════════════════════════════════════════════ */
+.cl-wrap.cl-config-page .cbi-tblsection:not(.cl-closed) .table.cbi-section-table,
+.cl-wrap.cl-config-page .cbi-tblsection:not(.cl-closed) table.cbi-section-table {
+  display: block !important;
+  width: 100% !important;
+  margin: 4px 0 8px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-collapse: collapse !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table thead,
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table tbody {
+  display: block !important;
+  width: 100% !important;
+  background: transparent !important;
+  border: 0 !important;
+}
+
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr,
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table tr,
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table tr:nth-of-type(odd),
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table tr:nth-of-type(even),
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr.cbi-rowstyle-1,
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr.cbi-rowstyle-2,
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .th,
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table th,
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .td,
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table td {
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  border: 0 !important;
+  color: inherit;
+}
+
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr.table-titles,
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr.cbi-section-table-titles,
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr.cbi-section-table-row {
+  display: grid !important;
+  align-items: center !important;
+  column-gap: 10px !important;
+  row-gap: 6px !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+  margin: 0 !important;
+  padding: 8px 0 !important;
+  border-bottom: 1px solid var(--cl-surface-border, rgba(128, 128, 128, 0.16)) !important;
+}
+
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr.cbi-section-table-row:last-child {
+  border-bottom: 0 !important;
+}
+
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr.table-titles,
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr.cbi-section-table-titles {
+  padding: 4px 0 8px !important;
+}
+
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr.table-titles > *,
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr.cbi-section-table-titles > * {
+  display: block !important;
+  width: auto !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  opacity: 0.65 !important;
+  text-align: left !important;
+  white-space: nowrap !important;
+}
+
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr.cbi-section-table-row > * {
+  display: block !important;
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  text-align: left !important;
+  vertical-align: middle !important;
+}
+
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table [data-title]::before {
+  display: none !important;
+}
+
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr.placeholder {
+  display: block !important;
+  padding: 14px 0 !important;
+  text-align: center !important;
+  opacity: 0.6;
+}
+
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr.placeholder > * {
+  display: block !important;
+  width: 100% !important;
+  text-align: center !important;
+  padding: 0 !important;
+}
+
+/* 统一表格内表单控件高度、宽度与边框风格，彻底杜绝宽窄不一与错落 */
+body .cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .cbi-value-field,
+body .cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .cl-control-wrap {
+  max-width: none !important;
+}
+
+body .cl-wrap.cl-config-page :is(#cl-panel-proxy, #cl-panel-dns) .cbi-tblsection .cbi-section-table .cbi-value-field input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="file"]),
+body .cl-wrap.cl-config-page :is(#cl-panel-proxy, #cl-panel-dns) .cbi-tblsection .cbi-section-table .cbi-value-field select,
+body .cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table input[type="text"],
+body .cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table input[type="password"],
+body .cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table select,
+body .cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .cbi-input-text,
+body .cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .cbi-input-select {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  height: 34px !important;
+  min-height: 34px !important;
+  line-height: 32px !important;
+  padding: 0 10px !important;
+  margin: 0 !important;
+  border: 1px solid var(--cl-input-border, rgba(128, 128, 128, 0.28)) !important;
+  border-radius: var(--border-radius, 8px) !important;
+  background: var(--cl-input-bg, rgba(128, 128, 128, 0.05)) !important;
+  box-shadow: none !important;
+  box-sizing: border-box !important;
+}
+
+body .cl-wrap.cl-config-page .cbi-tblsection .cbi-section-create {
+  padding-left: 0 !important;
+  margin-left: 0 !important;
+}
+
+body .cl-wrap.cl-config-page .cbi-tblsection .cbi-section-create > * {
+  margin-left: 0 !important;
+}
+
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .control-group {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  gap: 6px !important;
+  width: 100% !important;
+  margin: 0 !important;
+}
+
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .control-group > input {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+}
+
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .control-group > button,
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .control-group > .cbi-button {
+  flex: 0 0 auto !important;
+  height: 34px !important;
+  min-height: 34px !important;
+  padding: 0 10px !important;
+  margin: 0 !important;
+}
+
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .cbi-checkbox {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  margin: 0 !important;
+  min-height: 34px !important;
+}
+
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .cbi-section-actions {
+  display: flex !important;
+  justify-content: flex-end !important;
+  align-items: center !important;
+}
+
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .cbi-section-actions > div {
+  display: flex !important;
+  gap: 6px !important;
+  margin: 0 !important;
+}
+
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .cbi-section-actions button {
+  height: 32px !important;
+  min-height: 32px !important;
+  padding: 0 12px !important;
+  margin: 0 !important;
+  white-space: nowrap !important;
+}
+
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .cbi-dynlist {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+}
+
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .cbi-dynlist > .item,
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .cbi-dynlist > .add-item {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .cbi-dynlist > .add-item > input {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+}
+
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .cbi-dynlist > .add-item > .btn,
+.cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .cbi-dynlist > .add-item > button {
+  flex: 0 0 auto !important;
+  width: auto !important;
+  min-width: 34px !important;
+  height: 34px !important;
+}
+
+/* 4 张表格各自的桌面/半屏精确列宽 */
+.cl-wrap.cl-config-page #cbi-clashoo-dnsservers .cbi-section-table .tr.table-titles,
+.cl-wrap.cl-config-page #cbi-clashoo-dnsservers .cbi-section-table .tr.cbi-section-table-titles,
+.cl-wrap.cl-config-page #cbi-clashoo-dnsservers .cbi-section-table .tr.cbi-section-table-row {
+  grid-template-columns: 44px minmax(150px, 1fr) minmax(200px, 2.2fr) 68px !important;
+}
+
+.cl-wrap.cl-config-page #cbi-clashoo-dns_policy .cbi-section-table .tr.table-titles,
+.cl-wrap.cl-config-page #cbi-clashoo-dns_policy .cbi-section-table .tr.cbi-section-table-titles,
+.cl-wrap.cl-config-page #cbi-clashoo-dns_policy .cbi-section-table .tr.cbi-section-table-row {
+  grid-template-columns: 44px minmax(120px, 0.9fr) minmax(110px, 0.85fr) minmax(190px, 1.8fr) 68px !important;
+}
+
+.cl-wrap.cl-config-page #cbi-clashoo-dns_policy .cbi-section-table .tr.cbi-section-table-row {
+  align-items: start !important;
+}
+
+.cl-wrap.cl-config-page #cbi-clashoo-authentication .cbi-section-table .tr.table-titles,
+.cl-wrap.cl-config-page #cbi-clashoo-authentication .cbi-section-table .tr.cbi-section-table-titles,
+.cl-wrap.cl-config-page #cbi-clashoo-authentication .cbi-section-table .tr.cbi-section-table-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 68px !important;
+}
+
+.cl-wrap.cl-config-page #cbi-clashoo-addtype .cbi-section-table .tr.table-titles,
+.cl-wrap.cl-config-page #cbi-clashoo-addtype .cbi-section-table .tr.cbi-section-table-titles,
+.cl-wrap.cl-config-page #cbi-clashoo-addtype .cbi-section-table .tr.cbi-section-table-row {
+  grid-template-columns: minmax(150px, 1.6fr) minmax(105px, 0.9fr) minmax(80px, 0.65fr) 74px 68px !important;
+}
+
+/* 分流解析策略在半屏宽度（<= 960px）切换为无套娃竖排布局，避免多行 DynamicList 被挤窄 */
+@media (max-width: 960px) {
+  .cl-wrap.cl-config-page #cbi-clashoo-dns_policy .cbi-section-table .tr.table-titles,
+  .cl-wrap.cl-config-page #cbi-clashoo-dns_policy .cbi-section-table .tr.cbi-section-table-titles {
+    display: none !important;
+  }
+
+  .cl-wrap.cl-config-page #cbi-clashoo-dns_policy .cbi-section-table .tr.cbi-section-table-row {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+    padding: 12px 0 !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-bottom: 1px solid var(--cl-surface-border, rgba(128, 128, 128, 0.16)) !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+  }
+
+  .cl-wrap.cl-config-page #cbi-clashoo-dns_policy .cbi-section-table .tr.cbi-section-table-row:last-child {
+    border-bottom: 0 !important;
+  }
+
+  .cl-wrap.cl-config-page #cbi-clashoo-dns_policy .cbi-section-table .tr.cbi-section-table-row > .cbi-value-field {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 4px !important;
+    width: 100% !important;
+  }
+
+  .cl-wrap.cl-config-page #cbi-clashoo-dns_policy .cbi-section-table .tr.cbi-section-table-row > [data-title]::before {
+    display: block !important;
+    content: attr(data-title) !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    opacity: 0.68 !important;
+    padding: 0 !important;
+    text-align: left !important;
+  }
+
+  .cl-wrap.cl-config-page #cbi-clashoo-dns_policy .cbi-section-table .tr.cbi-section-table-row > .cbi-value-field:has(input[type="checkbox"]) {
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+  }
+
+  .cl-wrap.cl-config-page #cbi-clashoo-dns_policy .cbi-section-table .tr.cbi-section-table-row > .cbi-value-field:has(input[type="checkbox"]) .cbi-checkbox {
+    min-height: 24px !important;
+  }
+
+  .cl-wrap.cl-config-page #cbi-clashoo-dns_policy .cbi-section-table .tr.cbi-section-table-row > .cbi-section-actions {
+    width: 100% !important;
+    justify-content: flex-end !important;
+    padding-top: 2px !important;
+    border-top: 0 !important;
+  }
+}
+
+/* 手机端 / 超窄窗口（<= 768px）：全部 4 张表统一切换为清爽无套娃竖排布局 */
+@media (max-width: 768px) {
+  .cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr.table-titles,
+  .cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr.cbi-section-table-titles {
+    display: none !important;
+  }
+
+  .cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr.cbi-section-table-row {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+    padding: 12px 0 !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-bottom: 1px solid var(--cl-surface-border, rgba(128, 128, 128, 0.16)) !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+  }
+
+  .cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr.cbi-section-table-row:last-child {
+    border-bottom: 0 !important;
+  }
+
+  .cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr.cbi-section-table-row > .cbi-value-field {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 4px !important;
+    width: 100% !important;
+  }
+
+  .cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr.cbi-section-table-row > .hidden,
+  .cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr.cbi-section-table-row > [hidden],
+  .cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr.cbi-section-table-row > .cbi-value-field[data-hidden="true"],
+  .cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr.cbi-section-table-row > .cbi-value-field:has(.hidden),
+  .cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr.cbi-section-table-row > .cbi-value-field:has([hidden]),
+  .cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr.cbi-section-table-row > .cbi-value-field:not(:has(input, select, .cbi-dynlist)) {
+    display: none !important;
+  }
+
+  .cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr.cbi-section-table-row > [data-title]::before {
+    display: block !important;
+    content: attr(data-title) !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    opacity: 0.68 !important;
+    padding: 0 !important;
+    text-align: left !important;
+  }
+
+  .cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr.cbi-section-table-row > .cbi-value-field:has(input[type="checkbox"]) {
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+  }
+
+  .cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr.cbi-section-table-row > .cbi-value-field:has(input[type="checkbox"]) .cbi-checkbox {
+    min-height: 24px !important;
+  }
+
+  .cl-wrap.cl-config-page .cbi-tblsection .cbi-section-table .tr.cbi-section-table-row > .cbi-section-actions {
+    width: 100% !important;
+    justify-content: flex-end !important;
+    padding-top: 2px !important;
+    border-top: 0 !important;
+  }
+}
+
+.cl-wrap.cl-config-page .cbi-section.cl-collapsible.cl-closed > *:not(h3):not(h4),
+.cl-wrap.cl-config-page .cl-section.cl-collapsible.cl-closed > *:not(h3):not(h4) {
+  display: none !important;
 }
