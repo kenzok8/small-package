@@ -80,6 +80,8 @@ fi
 # Idempotent: only add what's missing. Lives in the `dae` UCI package,
 # consumed by gen-dae-config.sh.
 if [ -f /etc/config/dae ]; then
+	# Let an untouched form config be recognised before the form data changes.
+	/usr/share/luci-app-daede/gen-dae-config.sh mode >/dev/null 2>&1 || true
 	/usr/share/luci-app-daede/config-defaults.sh
 	# Migrate legacy group filters to the unified source / name_filter fields,
 	# then drop the old keys so the form shows real, editable values (the old

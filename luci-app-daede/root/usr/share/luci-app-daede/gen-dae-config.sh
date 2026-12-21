@@ -5,6 +5,9 @@
 # validate with `dae validate`, then overwrite + hot reload only on success.
 #
 #   generate   read UCI -> render config.dae -> validate -> overwrite + hot reload
+#              exits 3 without writing when config.dae is hand-written, unless
+#              called as `generate force` (the old file is backed up first)
+#   mode       print JSON: form|manual, active config path, block counts
 #   import     parse existing config.dae subscription{}/node{} -> fill UCI form
 #
 # UCI model (package dae):
@@ -18,7 +21,10 @@
 . /lib/functions.sh
 
 CONFIG_DAE="/etc/dae/config.dae"
-TMP_GEN="/tmp/dae-gen.dae"
+FORM_SUM="/etc/dae/.form.sha256"
+BACKUP_DIR="/etc/dae/backup"
+BACKUP_KEEP=3
+TMP_GEN=""
 DAE_BIN="/usr/bin/dae"
 DAE_INITD="/etc/init.d/dae"
 SUBS_DIR="/etc/dae/subscriptions"
@@ -40,6 +46,113 @@ dae_tag() {
 		*[!A-Za-z0-9_]*) printf 's_%s' "$(printf '%s' "$1" | md5sum | cut -c1-10)" ;;
 		*)               printf '%s' "$1" ;;
 	esac
+}
+
+# ===================== ownership =====================
+
+# Print "<block><TAB><kind><TAB><text>" for the content of top-level blocks:
+# kind "l" is a plain line, "b" the name of a nested block. Braces and '#'
+# inside quotes are data.
+dae_blocks() {
+	awk -v q="'" '
+		function trim(t) { gsub(/^[ \t]+|[ \t]+$/, "", t); return t }
+		function flush() {
+			cur = trim(cur)
+			if (cur != "") {
+				if (depth == 0) head = cur
+				else if (depth == 1) print blk "\tl\t" cur
+			}
+			cur = ""
+		}
+		BEGIN { re = "[" q "\"#{}]" }
+		{
+			s = $0; sub(/\r$/, "", s)
+			while (match(s, re)) {
+				c = substr(s, RSTART, 1)
+				cur = cur substr(s, 1, RSTART - 1)
+				s = substr(s, RSTART + 1)
+				if (c == "#") { s = ""; break }
+				if (c == "{") {
+					cur = trim(cur)
+					if (depth == 0) { blk = (cur != "" ? cur : head); head = "" }
+					else if (depth == 1) print blk "\tb\t" cur
+					cur = ""; depth++
+				} else if (c == "}") {
+					flush()
+					if (depth > 0) depth--
+				} else {
+					e = index(s, c)
+					if (!e) { cur = cur c s; s = ""; break }
+					cur = cur c substr(s, 1, e)
+					s = substr(s, e + 1)
+				}
+			}
+			cur = cur s
+			flush()
+		}
+	' "$1" 2>/dev/null
+}
+
+sum_of() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
+
+record_form_sum() {
+	( umask 077; sum_of "$CONFIG_DAE" > "$FORM_SUM.tmp" ) 2>/dev/null &&
+		mv -f "$FORM_SUM.tmp" "$FORM_SUM" 2>/dev/null
+}
+
+# True when config.dae is missing, empty, or exactly what the form wrote. A
+# stale or absent checksum (upgrade, restored backup) falls back to comparing
+# with a fresh render, and is refreshed on a match.
+is_form_config() {
+	[ -s "$CONFIG_DAE" ] || return 0
+	local tmp rc=1
+	[ -s "$FORM_SUM" ] && [ "$(sum_of "$CONFIG_DAE")" = "$(cat "$FORM_SUM")" ] && return 0
+	tmp="$(mktemp /tmp/dae-mode.XXXXXX)" || return 1
+	render "$tmp"
+	if [ -s "$tmp" ] && [ "$(sum_of "$tmp")" = "$(sum_of "$CONFIG_DAE")" ]; then
+		record_form_sum
+		rc=0
+	fi
+	rm -f "$tmp"
+	return $rc
+}
+
+active_config() {
+	local f="$(uci -q get dae.config.config_file 2>/dev/null)"
+	printf '%s' "${f:-$CONFIG_DAE}"
+}
+
+print_mode() {
+	local cfg="$(active_config)" mode=manual
+	# refresh the checksum even when another file is active
+	is_form_config && [ "$cfg" = "$CONFIG_DAE" ] && mode=form
+	dae_blocks "$cfg" | awk -F '\t' -v mode="$mode" -v cfg="$(printf '%s' "$cfg" | tr -d '"\\\n')" '
+		$1 == "subscription" && $2 == "l" { subs++ }
+		$1 == "node" && $2 == "l" { nodes++ }
+		$1 == "group" && $2 == "b" { groups++ }
+		$1 == "routing" && $2 == "l" && ($3 ~ /->/ || $3 ~ /^fallback[ \t]*:/) { rules++ }
+		END { printf "{\"mode\":\"%s\",\"config_file\":\"%s\",\"subs\":%d,\"nodes\":%d,\"groups\":%d,\"rules\":%d}\n", mode, cfg, subs, nodes, groups, rules }
+	'
+}
+
+# Keep the last few overwritten hand-written configs. The prefix leaves files
+# written there by other tools alone.
+backup_config() {
+	local sum="$(sum_of "$CONFIG_DAE")" last f n
+	mkdir -p "$BACKUP_DIR" && chmod 700 "$BACKUP_DIR" || return 1
+	last="$(ls -1 "$BACKUP_DIR"/daede-*.dae 2>/dev/null | tail -n 1)"
+	[ -n "$last" ] && [ "$(sum_of "$last")" = "$sum" ] && return 0
+	f="$BACKUP_DIR/daede-$(date +%Y%m%d-%H%M%S).dae"
+	( umask 077; cat "$CONFIG_DAE" > "$f.tmp" ) && [ "$(sum_of "$f.tmp")" = "$sum" ] && mv -f "$f.tmp" "$f" || {
+		rm -f "$f.tmp"
+		return 1
+	}
+	n="$(ls -1 "$BACKUP_DIR"/daede-*.dae | wc -l)"
+	ls -1 "$BACKUP_DIR"/daede-*.dae | while [ "$n" -gt "$BACKUP_KEEP" ] && IFS= read -r f; do
+		rm -f "$f"
+		n=$((n - 1))
+	done
+	return 0
 }
 
 # ===================== generate =====================
@@ -241,7 +354,8 @@ is_builtin_outbound() {
 	case "$1" in direct|block|must_direct|must_rules) return 0 ;; *) return 1 ;; esac
 }
 
-generate() {
+# Render the UCI form to $1.
+render() {
 	config_load dae
 
 	# global overridable knobs (fall back to defaults)
@@ -433,11 +547,25 @@ generate() {
 		config_list_foreach routing custom _emit_custom
 		echo "    fallback: ${fallback}"
 		echo "}"
-	} > "$TMP_GEN"
+	} > "$1"
+}
+
+generate() {
+	local force="$1" cur_cfg="$(active_config)" is_form=0 before target staged out
+
+	is_form_config && is_form=1
+	if [ "$force" != force ] && { [ "$is_form" = 0 ] || [ "$cur_cfg" != "$CONFIG_DAE" ]; }; then
+		echo "manual config" >&2
+		return 3
+	fi
+	before="$(sum_of "$CONFIG_DAE")"
+
+	TMP_GEN="$(mktemp /tmp/dae-gen.XXXXXX)" || { echo "cannot create temp file" >&2; return 1; }
+	render "$TMP_GEN"
 	chmod 600 "$TMP_GEN"  # dae rejects world/group-accessible config files
 
 	# overwrite live config only if validation passes
-	local out
+	mv "$TMP_GEN" "$TMP_GEN.dae" && TMP_GEN="$TMP_GEN.dae"  # dae requires the .dae suffix
 	out="$(DAE_LOCATION_ASSET="/usr/share/v2ray" "$DAE_BIN" validate -c "$TMP_GEN" 2>&1)"
 	if [ $? -ne 0 ]; then
 		echo "validate failed: $(echo "$out" | head -1)" >&2
@@ -446,19 +574,43 @@ generate() {
 	fi
 
 	mkdir -p /etc/dae
-	cat "$TMP_GEN" > "$CONFIG_DAE"
-	chmod 600 "$CONFIG_DAE"
+	if [ "$(sum_of "$CONFIG_DAE")" != "$before" ]; then
+		echo "config.dae changed meanwhile, try again" >&2
+		rm -f "$TMP_GEN"
+		return 1
+	fi
+	if [ "$is_form" = 0 ] && ! backup_config; then
+		echo "backup failed, config.dae left unchanged" >&2
+		rm -f "$TMP_GEN"
+		return 1
+	fi
+
+	# Replace atomically so a full disk cannot truncate the live config.
+	target="$(readlink -f "$CONFIG_DAE" 2>/dev/null)"
+	[ -n "$target" ] || target="$CONFIG_DAE"
+	staged="$target.new"
+	if ! ( umask 077; cat "$TMP_GEN" > "$staged" ) || [ "$(sum_of "$staged")" != "$(sum_of "$TMP_GEN")" ] ||
+		! chmod 600 "$staged" || ! mv -f "$staged" "$target"; then
+		echo "write failed, config.dae left unchanged" >&2
+		rm -f "$staged" "$TMP_GEN"
+		return 1
+	fi
 	rm -f "$TMP_GEN"
+	record_form_sum
 
 	# Ensure /etc/init.d/dae loads the file we just generated (guards against stale paths).
-	local cur_cfg="$(uci -q get dae.config.config_file 2>/dev/null)"
-	if [ -n "$cur_cfg" ] && [ "$cur_cfg" != "$CONFIG_DAE" ]; then
+	if [ "$cur_cfg" != "$CONFIG_DAE" ]; then
 		uci -q set dae.config.config_file="$CONFIG_DAE"
 		uci -q commit dae
 	fi
 
 	if /usr/bin/pgrep -x dae >/dev/null 2>&1; then
-		"$DAE_INITD" hot_reload >/dev/null 2>&1
+		if [ "$cur_cfg" != "$CONFIG_DAE" ]; then
+			# a reload would re-read the old path
+			"$DAE_INITD" restart >/dev/null 2>&1
+		else
+			"$DAE_INITD" hot_reload >/dev/null 2>&1
+		fi
 	fi
 	echo "ok"
 	return 0
@@ -477,14 +629,9 @@ _emit_custom() {
 import_block() {
 	# $1=block name (subscription|node)  $2=uci section type  $3=link/url field
 	local block="$1" stype="$2" field="$3"
-	awk -v blk="$block" '
-		$0 ~ "^[[:space:]]*"blk"[[:space:]]*\\{" { inb=1; next }
-		inb && /^[[:space:]]*\}/ { inb=0 }
-		inb { print }
-	' "$CONFIG_DAE" 2>/dev/null | while IFS= read -r raw; do
-		# drop comment, trim
-		line="$(printf '%s' "$raw" | sed 's/#.*$//' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
-		[ -n "$line" ] || continue
+	dae_blocks "$(active_config)" | awk -F '\t' -v blk="$block" '
+		$1 == blk && $2 == "l" { sub(/^[^\t]*\tl\t/, ""); print }
+	' | while IFS= read -r line; do
 		tag=""; val=""
 		case "$line" in
 			\'*|\"*)
@@ -515,7 +662,7 @@ import_block() {
 }
 
 do_import() {
-	[ -f "$CONFIG_DAE" ] || { echo "no config.dae" >&2; return 1; }
+	[ -f "$(active_config)" ] || { echo "no config.dae" >&2; return 1; }
 	while uci -q delete dae.@subscription[0] >/dev/null 2>&1; do :; done
 	while uci -q delete dae.@node[0] >/dev/null 2>&1; do :; done
 	import_block subscription subscription url
@@ -551,9 +698,10 @@ do_delete_sub() {
 # ===================== entry =====================
 
 case "$1" in
-	generate)   generate ;;
+	generate)   generate "$2" ;;
+	mode)       print_mode ;;
 	import)     do_import ;;
 	write-sub)  do_write_sub "$2" ;;
 	delete-sub) do_delete_sub "$2" ;;
-	*) echo "usage: $0 {generate|import|write-sub <id>|delete-sub <id>}" >&2; exit 2 ;;
+	*) echo "usage: $0 {generate [force]|mode|import|write-sub <id>|delete-sub <id>}" >&2; exit 2 ;;
 esac

@@ -612,14 +612,14 @@ return view.extend({
 			renderResults();
 		});
 
-		const runGenerator = function() {
-			return fs.exec(GENERATOR, [ 'generate' ]).then(function(res) {
+		const runGenerator = function(args) {
+			return fs.exec(GENERATOR, args || [ 'generate' ]).then(function(res) {
 				if (res && res.code !== 0)
 					throw new Error(res.stderr || res.stdout || ('exit ' + res.code));
 			});
 		};
 
-		const importDae = function(items) {
+		const importDae = function(items, genArgs) {
 			const existingAirport = currentAirport();
 			const airportId = existingAirport ? existingAirport.id : airportSync.makeAirportId();
 			const subTag = airportSync.backendGroupName(airportName.value, 'dae', airportId);
@@ -661,10 +661,10 @@ return view.extend({
 				uci.set('dae', subSid, 'url', subUrl);
 				uci.set('dae', subSid, 'enabled', '1');
 
-				return applyUciChanges().then(runGenerator).catch(function(error) {
+				return applyUciChanges().then(function() { return runGenerator(genArgs); }).catch(function(error) {
 					if (subCreated) uci.remove('dae', subSid);
 					else if (oldSubSection) restoreSection(subSid, oldSubSection);
-					return applyUciChanges().then(runGenerator).catch(function() {})
+					return applyUciChanges().then(function() { return runGenerator(); }).catch(function() {})
 						.then(function() {
 							if (subCreated) return fs.exec(GENERATOR, [ 'delete-sub', airportId ]).catch(function() {});
 						})
@@ -684,7 +684,7 @@ return view.extend({
 					subscriptionId: subSid,
 					nodeIds: []
 				});
-				return applyUciChanges().then(runGenerator);
+				return applyUciChanges().then(function() { return runGenerator(); });
 			}).then(function() {
 				items.forEach(function(item) { item.duplicate = true; item.selected = false; });
 				return { added: items.length, duplicates: 0, failed: 0 };
@@ -1178,7 +1178,12 @@ return view.extend({
 				return;
 			importButton.disabled = true;
 			setImportStatus(_('Importing subscription…'));
-			const action = state.target === 'dae' ? importDae(items) : importDaed(items);
+			const action = state.target === 'dae'
+				? backend.confirmDaeGenerate(existing ? 0 : 1).then(function(genArgs) {
+					if (!genArgs) throw new Error(_('Cancelled, nothing changed'));
+					return importDae(items, genArgs);
+				})
+				: importDaed(items);
 			action.then(function(result) {
 				let message = _('Subscription imported: added %d, reused %d, failed %d')
 					.format(result.added, result.duplicates, result.failed);

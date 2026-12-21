@@ -897,3 +897,30 @@ msgstr ""
 
 msgid "Debug and trace show per-connection routing details, but increase CPU usage and log volume. Enable them only while troubleshooting."
 msgstr ""
+
+msgid "The form will replace your hand-written config."
+msgstr ""
+
+msgid "Current: %d subscriptions, %d nodes, %d groups, %d rules"
+msgstr ""
+
+msgid "Form: %d subscriptions, %d nodes, %d groups"
+msgstr ""
+
+msgid "dae will switch to %s; %s is kept but no longer used."
+msgstr ""
+
+msgid "The current file is backed up to /etc/dae/backup/."
+msgstr ""
+
+msgid "Continue?"
+msgstr ""
+
+msgid "Cancelled, nothing changed"
+msgstr ""
+
+msgid "Using a hand-written config"
+msgstr ""
+
+msgid "Form settings are not in effect. Active file: %s"
+msgstr ""

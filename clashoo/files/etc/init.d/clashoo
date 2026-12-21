@@ -14,6 +14,16 @@ SINGBOX_RUNTIME_DIR="/var/run/clashoo/sing-box"
 SINGBOX_RUNTIME_CONFIG="$SINGBOX_RUNTIME_DIR/config.json"
 SINGBOX_WORKDIR="$SINGBOX_RUNTIME_DIR/work"
 
+# BusyBox flock has no -w, so poll -n for up to $1 seconds.
+_clashoo_flock_wait() {
+	local _n="$1"
+	while ! flock -n 9 2>/dev/null; do
+		[ "$_n" -gt 0 ] || return 1
+		_n=$((_n - 1))
+		sleep 1
+	done
+}
+
 _clashoo_run_locked() {
 	local fn="$1" rc=0
 	shift
@@ -23,7 +33,7 @@ _clashoo_run_locked() {
 	fi
 	mkdir -p /tmp/lock >/dev/null 2>&1 || true
 	exec 9>"$SERVICE_LOCK_FILE"
-	if ! flock -w 60 9; then
+	if ! _clashoo_flock_wait 60; then
 		exec 9>&-
 		return 1
 	fi
@@ -1860,7 +1870,7 @@ reload_service() {
 		# Coalesce concurrent reloads: mark pending so the active holder performs one
 		# final pass after finishing, avoiding redundant serialized full reloads.
 		: > "$_pending" 2>/dev/null || true
-		if ! flock -w 60 9; then
+		if ! _clashoo_flock_wait 60; then
 			exec 9>&-
 			return 1
 		fi

@@ -105,13 +105,26 @@ function mutedCell(section_id) {
 	return E('span', { 'class': 'dd-meta', 'style': 'opacity:.55;font-size:11.5px' }, [ v ]);
 }
 
+/* Name carried by a share link, or '' when it has none. */
+function linkName(link) {
+	try {
+		const s = String(link || '').trim();
+		const hash = s.indexOf('#');
+		if (hash >= 0) return decodeURIComponent(s.slice(hash + 1)).trim();
+		if (/^vmess:\/\//i.test(s))
+			return String(JSON.parse(decodeURIComponent(escape(atob(s.slice(8).replace(/-/g, '+').replace(/_/g, '/'))))).ps || '').trim();
+	} catch (e) {}
+	return '';
+}
+
 function autofillTags(stype, prefix) {
 	const secs = uci.sections('dae', stype) || [];
 	const used = {};
 	secs.forEach(function(s) { if (s.tag) used[s.tag] = 1; });
 	let n = 1;
 	secs.forEach(function(s) {
-		if (s.tag) return;
+		/* A tag overrides the link's own name, which region filters rely on. */
+		if (s.tag || (stype === 'node' && linkName(s.link))) return;
 		while (used[prefix + '_' + n]) n++;
 		const t = prefix + '_' + n;
 		uci.set('dae', s['.name'], 'tag', t);
@@ -468,42 +481,43 @@ function createSpeedtestPanel(onResult) {
 	return { node: card, run: run };
 }
 
-function renderDaeImportBanner() {
+function renderDaeImportBanner(cfg) {
 	const hasForms = (uci.sections('dae', 'subscription') || []).length
 		|| (uci.sections('dae', 'node') || []).length;
-	if (hasForms)
-		return Promise.resolve(null);
+	if (hasForms || !cfg || !(cfg.subs + cfg.nodes))
+		return null;
 
-	return fs.stat(backend.BACKENDS.dae.config).then(function() {
-		return fs.read_direct(backend.BACKENDS.dae.config, 'text');
-	}).then(function(content) {
-		if (!content || !/\b(subscription|node)\s*\{/.test(content))
-			return null;
+	const btn = E('button', { 'class': 'cbi-button cbi-button-action' }, _('Import from existing config'));
+	const note = E('span', { 'class': 'dd-meta', style: 'margin-left:8px' }, '');
+	btn.addEventListener('click', function(ev) {
+		ev.preventDefault();
+		btn.disabled = true;
+		note.textContent = _('Importing…');
+		fs.exec(GEN, ['import']).then(function(res) {
+			if (res && res.code === 0) {
+				note.textContent = _('Imported, reloading…');
+				setTimeout(function() { window.location.reload(); }, 600);
+			} else {
+				note.textContent = _('Import failed');
+				btn.disabled = false;
+			}
+		}).catch(function() { note.textContent = _('Import failed'); btn.disabled = false; });
+	});
 
-		const btn = E('button', { 'class': 'cbi-button cbi-button-action' }, _('Import from existing config'));
-		const note = E('span', { 'class': 'dd-meta', style: 'margin-left:8px' }, '');
-		btn.addEventListener('click', function(ev) {
-			ev.preventDefault();
-			btn.disabled = true;
-			note.textContent = _('Importing…');
-			fs.exec(GEN, ['import']).then(function(res) {
-				if (res && res.code === 0) {
-					note.textContent = _('Imported, reloading…');
-					setTimeout(function() { window.location.reload(); }, 600);
-				} else {
-					note.textContent = _('Import failed');
-					btn.disabled = false;
-				}
-			}).catch(function() { note.textContent = _('Import failed'); btn.disabled = false; });
-		});
+	return E('div', { 'class': 'dd-card dd-import-banner' }, [
+		E('div', { 'class': 'dd-ph-warn-title' }, _('Existing config detected')),
+		E('div', { 'class': 'dd-settings-descr', style: 'margin:4px 0 8px' },
+			_('You have a hand-written config.dae. Import its subscriptions and nodes into the form, or edit directly in the Advanced Editor tab.')),
+		E('div', { 'class': 'dd-actions' }, [ btn, note ])
+	]);
+}
 
-		return E('div', { 'class': 'dd-card dd-import-banner' }, [
-			E('div', { 'class': 'dd-ph-warn-title' }, _('Existing config detected')),
-			E('div', { 'class': 'dd-settings-descr', style: 'margin:4px 0 8px' },
-				_('You have a hand-written config.dae. Import its subscriptions and nodes into the form, or edit directly in the Advanced Editor tab.')),
-			E('div', { 'class': 'dd-actions' }, [ btn, note ])
-		]);
-	}).catch(function() { return null; });
+function renderManualNotice(cfg) {
+	return E('div', { 'class': 'dd-card dd-import-banner' }, [
+		E('div', { 'class': 'dd-ph-warn-title' }, _('Using a hand-written config')),
+		E('div', { 'class': 'dd-settings-descr', style: 'margin:4px 0 0' },
+			_('Form settings are not in effect. Active file: %s').format(cfg.config_file))
+	]);
 }
 
 function highlightDae(src) {
@@ -520,7 +534,7 @@ function highlightDae(src) {
 	return out;
 }
 
-function createDaeEditor(onPlaceholderChange) {
+function createDaeEditor(onPlaceholderChange, onSaved) {
 	const textarea = E('textarea', {
 		'class': 'dd-editor dd-editor-hl',
 		'spellcheck': 'false',
@@ -657,6 +671,7 @@ function createDaeEditor(onPlaceholderChange) {
 			})
 			.then(function() {
 				dirty = false;
+				if (onSaved) onSaved();
 				return backend.detectRunning();
 			})
 			.then(function(running) {
@@ -825,6 +840,10 @@ function renderDaeWorkspace(ctx) {
 		_('Leave empty to use all nodes.'));
 	subTags.forEach(function(t) { o.value(t, t + ' (' + _('subscription') + ')'); });
 	nodeTags.forEach(function(t) { o.value(t, t + ' (' + _('node') + ')'); });
+	(uci.sections('dae', 'node') || []).forEach(function(x) {
+		const n = x.tag ? '' : linkName(x.link);
+		if (n) o.value('^' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', n + ' (' + _('node') + ')');
+	});
 	o = s.option(RegionPillsValue, 'region', _('Region filter'),
 		_('Click region pills to keep only matching nodes (leave unselected for all regions).'));
 	o = s.option(form.DynamicList, 'name_filter', _('Name filter'),
@@ -957,11 +976,12 @@ function renderDaeWorkspace(ctx) {
 
 	return Promise.all([
 		m.render(),
-		renderDaeImportBanner(),
+		backend.daeConfigMode(),
 		backend.detectRunning()
 	]).then(function(parts) {
 		const mapNode = parts[0];
-		const importBanner = parts[1];
+		let configMode = parts[1];
+		const importBanner = renderDaeImportBanner(configMode);
 		const running = parts[2];
 		isDaeRunning = !!(running && running.dae);
 
@@ -977,6 +997,11 @@ function renderDaeWorkspace(ctx) {
 			badgeEls.editor.style.display = phCount > 0 ? '' : 'none';
 			badgeEls.editor.textContent = '⚠ ' + phCount;
 			badgeEls.editor.classList.toggle('is-warn', phCount > 0);
+		}, function() {
+			backend.daeConfigMode().then(function(cfg) {
+				configMode = cfg;
+				refreshOverview();
+			});
 		});
 
 		const refreshBadges = function() {};
@@ -1252,22 +1277,24 @@ function renderDaeWorkspace(ctx) {
 				return el;
 			};
 
-			const subSub = manualNodes > 0
-				? _('+%d manual').format(manualNodes)
-				: (enabledSubs > 0 ? _('Protected') : _('Add below'));
+			const manual = configMode && configMode.mode === 'manual' ? configMode : null;
+			const nodeCount = manual ? manual.nodes : manualNodes;
+			const subSub = nodeCount > 0
+				? _('+%d manual').format(nodeCount)
+				: manual ? 'config.dae' : (enabledSubs > 0 ? _('Protected') : _('Add below'));
 
 			const grid = E('div', { 'class': 'dd-ov-grid' }, [
-				mkItem(_('Subscriptions'), String(enabledSubs), subSub, function() {
+				mkItem(_('Subscriptions'), String(manual ? manual.subs : enabledSubs), subSub, function() {
 					const acc = panels.nodes.querySelector('.dd-sub-acc');
 					if (acc && !acc.classList.contains('is-open')) {
 						const b = acc.querySelector('.dd-sub-acc-bar');
 						if (b) b.click();
 					}
 				}),
-				mkItem(_('Strategy Groups'), String(effGroups.all.length), effGroups.all.map(function(g) { return g.name; }).join(' · '), function() {
+				mkItem(_('Strategy Groups'), String(manual ? manual.groups : effGroups.all.length), manual ? 'config.dae' : effGroups.all.map(function(g) { return g.name; }).join(' · '), function() {
 					switchTab('groups');
 				}),
-				mkItem(_('Routing'), String(packNames.length) + ' / 4', packNames.length ? packNames.join(' · ') : _('Base rules'), function() {
+				mkItem(_('Routing'), manual ? String(manual.rules) : String(packNames.length) + ' / 4', manual ? _('Routing Rules') : packNames.length ? packNames.join(' · ') : _('Base rules'), function() {
 					switchTab('routing');
 				}),
 				mkItem(_('Latency'), latVal, latSub, function() {
@@ -1283,6 +1310,16 @@ function renderDaeWorkspace(ctx) {
 			]);
 		};
 
+		/* Notice and counts at the top of the nodes tab; safe to call any time. */
+		let topNodes = [];
+		const refreshOverview = function() {
+			topNodes.forEach(function(n) { if (n.parentNode) n.parentNode.removeChild(n); });
+			const manual = configMode && configMode.mode === 'manual';
+			topNodes = [ manual ? importBanner || renderManualNotice(configMode) : null, buildOverviewCard() ].filter(Boolean);
+			const first = panels.nodes.firstChild;
+			topNodes.forEach(function(n) { panels.nodes.insertBefore(n, first); });
+		};
+
 		/* Place the 7 rendered LuCI .cbi-section nodes into our 4 form panels
 		   while keeping them inside mapNode so m.save() commits all tabs together. */
 		let remounting = false;
@@ -1296,9 +1333,7 @@ function renderDaeWorkspace(ctx) {
 					while (panels[k].firstChild) panels[k].removeChild(panels[k].firstChild);
 				});
 
-				if (importBanner)
-					panels.nodes.appendChild(importBanner);
-				panels.nodes.appendChild(buildOverviewCard());
+				refreshOverview();
 				panels.nodes.appendChild(speedCtl.node);
 				panels.nodes.appendChild(wrapSubscriptionsAccordion(secs[0]));
 				panels.nodes.appendChild(wrapManualNodes(secs[1]));
@@ -1330,10 +1365,16 @@ function renderDaeWorkspace(ctx) {
 		function doSave(opts, btns) {
 			btns.forEach(function(b) { b.disabled = true; });
 			flash(_('Saving…'));
-			if (!uci.get('dae', 'routing')) uci.add('dae', 'routing', 'routing');
-			if (!uci.get('dae', 'dns'))     uci.add('dae', 'dns', 'dns');
-			if (!uci.get('dae', 'config'))  uci.add('dae', 'dae', 'config');
-			return m.save(null, true)
+			let genArgs;
+			return backend.confirmDaeGenerate()
+				.then(function(args) {
+					if (!args) throw new Error('cancelled');
+					genArgs = args;
+					if (!uci.get('dae', 'routing')) uci.add('dae', 'routing', 'routing');
+					if (!uci.get('dae', 'dns'))     uci.add('dae', 'dns', 'dns');
+					if (!uci.get('dae', 'config'))  uci.add('dae', 'dae', 'config');
+					return m.save(null, true);
+				})
 				.then(function() {
 					autofillTags('subscription', 'subscription');
 					autofillTags('node', 'node');
@@ -1344,13 +1385,15 @@ function renderDaeWorkspace(ctx) {
 						return (ch && Object.keys(ch).length) ? uci.apply() : null;
 					});
 				})
-				.then(function() { return fs.exec(GEN, ['generate']); })
+				.then(function() { return fs.exec(GEN, genArgs); })
 				.then(function(res) {
 					if (res && res.code !== 0) {
 						const err = (res.stderr || res.stdout || ('exit ' + res.code)).trim().split('\n')[0];
 						flash(_('Apply failed: %s').format(err), 'err', 9000);
 						throw new Error('gen-failed');
 					}
+					configMode = { mode: 'form' };
+					refreshOverview();
 					editorCtl.loadConfig(true);
 					if (!opts.start) {
 						flash(opts.okMsg || _('Saved'), 'ok');
@@ -1374,6 +1417,10 @@ function renderDaeWorkspace(ctx) {
 				})
 				.catch(function(e) {
 					if (e && e.message === 'gen-failed') return;
+					if (e && e.message === 'cancelled') {
+						flash(_('Cancelled, nothing changed'));
+						return;
+					}
 					if (e && e.name === 'CBIValidationError') {
 						flash(_('Please fix the highlighted fields.'), 'err', 6000);
 						return;

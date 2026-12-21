@@ -130,8 +130,43 @@ function detectBackend() {
 	});
 }
 
+const DAE_GEN = '/usr/share/luci-app-daede/gen-dae-config.sh';
+
+/* { mode: form|manual, config_file, subs, nodes, groups, rules }, or null. */
+function daeConfigMode() {
+	return fs.exec(DAE_GEN, ['mode']).then(function(res) {
+		return res && res.code === 0 ? JSON.parse(res.stdout) : null;
+	}).catch(function() { return null; });
+}
+
+/* Ask before the form replaces a hand-written config. Call it before touching
+   UCI. Resolves to the generator arguments, or null when the user declines. */
+function confirmDaeGenerate(newSubs) {
+	return daeConfigMode().then(function(cfg) {
+		if (!cfg || cfg.mode !== 'manual')
+			return ['generate'];
+		const enabled = function(type) {
+			return (uci.sections('dae', type) || []).filter(function(x) { return x.enabled !== '0'; }).length;
+		};
+		const custom = cfg.config_file !== BACKENDS.dae.config;
+		const text = [
+			_('The form will replace your hand-written config.'),
+			_('Current: %d subscriptions, %d nodes, %d groups, %d rules').format(cfg.subs, cfg.nodes, cfg.groups, cfg.rules),
+			_('Form: %d subscriptions, %d nodes, %d groups').format(enabled('subscription') + (newSubs || 0), enabled('node'),
+				(uci.sections('dae', 'group') || []).length || 1),
+			custom
+				? _('dae will switch to %s; %s is kept but no longer used.').format(BACKENDS.dae.config, cfg.config_file)
+				: _('The current file is backed up to /etc/dae/backup/.'),
+			_('Continue?')
+		].join('\n');
+		return window.confirm(text) ? ['generate', 'force'] : null;
+	});
+}
+
 return baseclass.extend({
 	BACKENDS: BACKENDS,
+	daeConfigMode: daeConfigMode,
+	confirmDaeGenerate: confirmDaeGenerate,
 	detectInstalledBackends: detectInstalledBackends,
 	detectRunning: detectRunning,
 	detectBackend: detectBackend,

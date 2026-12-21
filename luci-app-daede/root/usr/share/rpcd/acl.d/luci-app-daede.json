@@ -35,6 +35,7 @@
 				"/usr/share/luci-app-daede/proxy-check.sh matrix": [ "exec" ],
 				"/usr/share/luci-app-daede/proxy-check.sh flush-dns": [ "exec" ],
 				"/usr/share/luci-app-daede/node-speedtest.sh": [ "exec" ],
+				"/usr/share/luci-app-daede/gen-dae-config.sh mode": [ "exec" ],
 				"/usr/share/luci-app-daede/sys-health.sh": [ "exec" ]
 			},
 			"ubus": {
@@ -91,6 +92,7 @@
 				"/usr/share/luci-app-daede/update-pkg.sh luci-app-daede": [ "exec" ],
 				"/usr/share/luci-app-daede/fetch-clash-yaml.sh *": [ "exec" ],
 				"/usr/share/luci-app-daede/gen-dae-config.sh generate": [ "exec" ],
+				"/usr/share/luci-app-daede/gen-dae-config.sh generate force": [ "exec" ],
 				"/usr/share/luci-app-daede/gen-dae-config.sh import": [ "exec" ],
 				"/usr/share/luci-app-daede/daed-sub-update.sh": [ "exec" ],
 				"/usr/share/luci-app-daede/daed-sub-cron.sh enable": [ "exec" ],
