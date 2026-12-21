@@ -97,12 +97,12 @@ function detectPlaceholders(text) {
 function ellipsisCell(section_id) {
 	const v = this.cfgvalue(section_id) || '';
 	const short = v.length > 34 ? v.slice(0, 20) + '…' + v.slice(-11) : v;
-	return E('span', { 'title': v, 'style': 'font-family:ui-monospace,Menlo,monospace;font-size:12px' }, [ short ]);
+	return E('span', { 'title': v, 'style': 'font-family:ui-monospace,Menlo,monospace;font-size:13px' }, [ short ]);
 }
 
 function mutedCell(section_id) {
 	const v = this.cfgvalue(section_id) || '';
-	return E('span', { 'class': 'dd-meta', 'style': 'opacity:.55;font-size:11.5px' }, [ v ]);
+	return E('span', { 'class': 'dd-meta', 'style': 'font-size:13px' }, [ v ]);
 }
 
 /* Name carried by a share link, or '' when it has none. */
@@ -513,7 +513,7 @@ function renderDaeImportBanner(cfg) {
 }
 
 function renderManualNotice(cfg) {
-	return E('div', { 'class': 'dd-ph-warn dd-manual-note show' },
+	return E('div', { 'class': 'dd-manual-note' },
 		_('Using hand-written %s. Form settings are not in effect.').format(cfg.config_file));
 }
 

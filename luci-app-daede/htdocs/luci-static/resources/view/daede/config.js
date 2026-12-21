@@ -31,25 +31,7 @@ return view.extend({
 
 	render: function(ctx) {
 		const self = this;
-		const themeHref = Array.prototype.map.call(document.styleSheets, function(sheet) { return sheet.href || ''; }).join(' ');
-		document.documentElement.setAttribute('data-daede-theme', /\/argon\//.test(themeHref) ? 'argon' : 'bootstrap');
-
-		/* themes signal dark differently — BootstrapDark sets data-darkmode,
-		   Argon just loads a dark stylesheet with no flag. Read the first opaque
-		   background up the tree; a transparent body (CSS not applied yet) must
-		   NOT count as black, else argon light is misdetected as dark. */
-		try {
-			const probe = [document.body, document.documentElement];
-			for (let i = 0; i < probe.length; i++) {
-				const m = getComputedStyle(probe[i]).backgroundColor.match(/[\d.]+/g);
-				if (!m) continue;
-				const a = m.length >= 4 ? parseFloat(m[3]) : 1;
-				if (a < 0.1) continue; // transparent — keep looking
-				if (0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2] < 128)
-					document.documentElement.setAttribute('data-darkmode', 'true');
-				break; // first opaque background decides
-			}
-		} catch (e) {}
+		styles.syncTheme();
 
 		const redrawBackend = function(name, message) {
 			self._backendHint = message;

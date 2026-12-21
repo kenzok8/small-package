@@ -251,6 +251,7 @@ return view.extend({
 	},
 
 	render: function(data) {
+		styles.syncTheme();
 		const state = {
 			results: [],
 			ignoredInfo: 0,
