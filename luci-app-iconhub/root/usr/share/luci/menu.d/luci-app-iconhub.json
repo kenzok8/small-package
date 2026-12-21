@@ -1,0 +1,13 @@
+{
+	"admin/services/iconhub": {
+		"title": "IconHub",
+		"order": 66,
+		"action": {
+			"type": "view",
+			"path": "iconhub/main"
+		},
+		"depends": {
+			"acl": [ "luci-app-iconhub" ]
+		}
+	}
+}

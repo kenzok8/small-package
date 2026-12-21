@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "iconhub",
+  "name": "IconHub 图标补完计划",
+  "icon": "logo.png",
+  "staticRoot": "/usr/share/iconhub/www",
+  "desktop": {
+    "mode": "builtin",
+    "component": "LuciContainer",
+    "props": {
+      "initialPath": "/cgi-bin/luci/admin/services/iconhub",
+      "contentOnly": true,
+      "isolation": "scoped-dom-css",
+      "mountIds": [
+        "root",
+        "app"
+      ],
+      "hideChrome": true,
+      "preloadScripts": [
+        "/luci-static/linkeasefull-embed/embed-prelude.js"
+      ],
+      "preloadStyles": [
+        "/luci-static/linkeasefull-embed/embed.css"
+      ]
+    }
+  },
+  "standalone": {
+    "url": "/cgi-bin/luci/admin/services/iconhub"
+  },
+  "window": {
+    "width": 1100,
+    "height": 740,
+    "singleton": true
+  },
+  "capabilities": [
+    "iconhub",
+    "openwrt",
+    "luci",
+    "network"
+  ],
+  "categories": [
+    "network",
+    "service",
+    "openwrt"
+  ]
+}

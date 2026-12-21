@@ -20,7 +20,7 @@ endif
 
 PKG_SOURCE:=sun-panel_v$(PKG_VERSION)_linux_musl_$(GO_ARCH).tar.gz
 PKG_SOURCE_URL:=https://github.com/hslr-s/sun-panel/releases/download/v$(PKG_VERSION)
-PKG_HASH:=$(if $(filter x86_64,$(ARCH)),c1f03fbb97b2bd801768474bb20f736fc699dd822b6330c545edb5356b12b07c,6821facee03bd56d8be0f50da9ee05fd664b11064acdfee6dacba73c77e25cd2)
+PKG_HASH:=$(if $(filter x86_64,$(ARCH)),2d7eecbd4f30972927a3f188b508c71e038213e504519ed5b3359592676ef3dc,d5d58348e81cb0283c670123b5370c691ee7b6bce8ab7234b760b2e42910c382)
 
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)
 
@@ -56,7 +56,7 @@ exit 0
 endef
 
 # The official tarball has one top-level dir, strip it so files land in PKG_BUILD_DIR
-#define Build/Prepare
+define Build/Prepare
 	mkdir -p $(PKG_BUILD_DIR)
 	$(TAR) --strip-components=1 -xzf $(DL_DIR)/$(PKG_SOURCE) -C $(PKG_BUILD_DIR)
 endef

@@ -1,0 +1,8 @@
+config iconhub 'main'
+	option repo 'Rabbit-Spec/ASUS_Router_Icon'
+	option branch 'main'
+	option mirror 'auto'
+	option custom_mirror ''
+	option icon_size '128'
+	option quickstart_hook '1'
+	option luci_status_hook '1'

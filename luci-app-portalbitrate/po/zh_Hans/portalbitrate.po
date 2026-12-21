@@ -1,0 +1,134 @@
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "PS Portal Bitrate"
+msgstr "PS Portal 码率增强"
+
+msgid "PS Portal High Bitrate"
+msgstr "PS Portal 串流码率增强"
+
+msgid "Unlock PlayStation Portal local streaming bitrate limit (65 / 100 / 200 Mbps) during handshake without modifying PS5 or PS Portal."
+msgstr "在路由器握手瞬间解锁 PS Portal 局域网串流码率上限（65 / 100 / 200 Mbps），无需修改 PS5 或 PS Portal。"
+
+msgid "Runtime Status"
+msgstr "运行状态"
+
+msgid "Checking..."
+msgstr "检测中..."
+
+msgid "Stopped"
+msgstr "已停止"
+
+msgid "Error"
+msgstr "异常"
+
+msgid "Boosting Active"
+msgstr "码率增强中"
+
+msgid "Auto Standby"
+msgstr "自动待命中"
+
+msgid "Running"
+msgstr "运行中"
+
+msgid "Mode"
+msgstr "模式"
+
+msgid "Bitrate"
+msgstr "码率"
+
+msgid "Guard"
+msgstr "护栏"
+
+msgid "Start Service"
+msgstr "启动服务"
+
+msgid "Restart Service"
+msgstr "重启服务"
+
+msgid "Stop Service"
+msgstr "停止服务"
+
+msgid "Export Diagnostics"
+msgstr "导出诊断报告"
+
+msgid "Clear Log"
+msgstr "清空日志"
+
+msgid "Engine log cleared."
+msgstr "已清空引擎日志。"
+
+msgid "Engine Log (latest 80 lines)"
+msgstr "引擎日志（最近 80 行）"
+
+msgid "(No engine logs yet)"
+msgstr "（暂无引擎日志）"
+
+msgid "Engine Settings"
+msgstr "引擎配置"
+
+msgid "Enable"
+msgstr "启用"
+
+msgid "Automatically keep engine standing by on boot and interface reload"
+msgstr "开机及接口重载时自动拉起引擎后台待命"
+
+msgid "LAN Bridge / Interface"
+msgstr "局域网网桥 / 接口"
+
+msgid "Select the LAN bridge connecting PS5 and PS Portal (default br-lan)"
+msgstr "选择连接 PS5 与 PS Portal 的局域网网桥接口（默认 br-lan）"
+
+msgid "PS5 IPv4 Address"
+msgstr "PS5 IPv4 地址"
+
+msgid "PS Portal IPv4 Address"
+msgstr "PS Portal IPv4 地址"
+
+msgid "Target Bitrate"
+msgstr "目标码率"
+
+msgid "Recommended"
+msgstr "推荐"
+
+msgid "Operation Mode"
+msgstr "运行模式"
+
+msgid "Try switching to Compat mode when AP isolation or switch quirks block direct ARP."
+msgstr "当无线隔离或交换机导致 ARP 引导失败时，可尝试切换兼容模式。"
+
+msgid "Direct Mode (Recommended)"
+msgstr "直连模式（推荐）"
+
+msgid "Compat Mode"
+msgstr "兼容模式"
+
+msgid "Stream State Tracking"
+msgstr "串流状态追踪"
+
+msgid "Tracks active/ended stream status in real time. Disable for full direct connection if controls feel sluggish or high-latency."
+msgstr "开启后实时追踪串流与断流状态；若操作不跟手、延迟大，建议关闭以恢复完全双向直连。"
+
+msgid "Debug Logging"
+msgstr "调试日志"
+
+msgid "Write verbose packet & environment diagnostics into /var/run/portalbitrate/engine.log"
+msgstr "将详细握手报文与环境诊断写入 /var/run/portalbitrate/engine.log"
+
+msgid "Service action \"%s\" executed."
+msgstr "已执行服务操作：%s。"
+
+msgid "Service action failed."
+msgstr "服务操作执行失败。"
+
+msgid "RPC error: %s"
+msgstr "RPC 调用异常：%s"
+
+msgid "Failed to export diagnostics: %s"
+msgstr "导出诊断报告失败：%s"
+
+msgid "Offload or hardware acceleration detected (%s). Bridge packet capture may be bypassed if handshake fails; try disabling flow offloading or switching to Compat mode."
+msgstr "检测到硬件或软件转发加速（%s）。若高码率握手不生效，可能是快转绕过抓包，建议关闭 Flow Offloading 或切换兼容模式。"
+
+msgid "bridge-nf-call-iptables is enabled (1), which may push L2 bridge packets through firewall forward rules."
+msgstr "检测到 bridge-nf-call-iptables=1，网桥二层包可能进入防火墙转发链。"

@@ -129,22 +129,29 @@ vm.runInNewContext(source, {
     document: {getElementById: id => elements[id]}
 });
 for (const state of states) {
-    poll(null, {...state, access: {available: state.entry}});
-    assert.equal(elements['kaiplus-open'].style.display, state.ready && state.entry ? '' : 'none');
+    poll(null, {...state, access: state.entry === null ? undefined : {available: state.entry}});
+    assert.equal(elements['kaiplus-open'].style.display, state.ready ? '' : 'none');
     const expected = state.ready ? 'service is running.' : state.running ? 'service is starting.' : 'service is not running.';
     assert.ok(elements.kaiplus_status.innerHTML.includes(expected));
-    assert.ok(elements.kaiplus_status.innerHTML.includes(state.entry ? 'Application entry is available.' : 'Application entry is unavailable.'));
+    assert.ok(!elements.kaiplus_status.innerHTML.includes('Application entry is unavailable.'));
 }
 '''
         browser_states = [
             {"running": True, "ready": True, "entry": True},
             {"running": True, "ready": True, "entry": False},
+            {"running": True, "ready": True, "entry": None},
             {"running": True, "ready": False, "entry": True},
             {"running": False, "ready": False, "entry": False},
         ]
         result = subprocess.run(["node", "-e", "const source = " + json.dumps(script) + "; const states = " + json.dumps(browser_states) + ";\n" + browser],
                                 text=True, capture_output=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        rendered = re.sub(r'<%=url\("([^"]+)"\)%>', r"/cgi-bin/luci/\1", template)
+        link = re.search(r'<a\b[^>]*\bid="kaiplus-open"[^>]*>', rendered).group(0)
+        self.assertIn('href="/cgi-bin/luci/admin/services/linkease_apps/open?id=kaiplus"', link)
+        self.assertIn('target="_blank"', link)
+        self.assertIn('rel="noopener"', link)
 
         form = (APP / "luasrc/model/cbi/kaiplus.lua").read_text()
         self.assertIn("kaiplus_model.wait_socket_ready", form)

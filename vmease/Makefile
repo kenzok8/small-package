@@ -13,7 +13,7 @@ PKG_NAME:=vmease
 PKG_VERSION:=0.8.7
 PKG_RELEASE:=3
 PKG_SOURCE:=$(PKG_NAME)-binary-$(PKG_VERSION).tar.gz
-PKG_SOURCE_URL:=http://fw0.koolcenter.com/binary/vmease/
+PKG_SOURCE_URL:=https://fw20.koolcenter.com/binary/vmease/
 PKG_HASH:=d2f457c7179324584a7c0dcd1dfe60096eb14a0995544fd91d28a9573db1e73e
 
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-binary-$(PKG_VERSION)

@@ -1,0 +1,13 @@
+{
+	"admin/services/portalbitrate": {
+		"title": "PS Portal 码率增强",
+		"order": 65,
+		"action": {
+			"type": "view",
+			"path": "portalbitrate/config"
+		},
+		"depends": {
+			"acl": [ "luci-app-portalbitrate" ]
+		}
+	}
+}

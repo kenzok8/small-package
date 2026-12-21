@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "portalbitrate",
+  "name": "PS Portal 码率增强",
+  "icon": "logo.png",
+  "staticRoot": "/usr/share/portalbitrate/www",
+  "desktop": {
+    "mode": "builtin",
+    "component": "LuciContainer",
+    "props": {
+      "initialPath": "/cgi-bin/luci/admin/services/portalbitrate",
+      "contentOnly": true,
+      "isolation": "scoped-dom-css",
+      "mountIds": [
+        "root",
+        "app"
+      ],
+      "hideChrome": true,
+      "preloadScripts": [
+        "/luci-static/linkeasefull-embed/embed-prelude.js"
+      ],
+      "preloadStyles": [
+        "/luci-static/linkeasefull-embed/embed.css"
+      ]
+    }
+  },
+  "standalone": {
+    "url": "/cgi-bin/luci/admin/services/portalbitrate"
+  },
+  "window": {
+    "width": 980,
+    "height": 700,
+    "singleton": true
+  },
+  "capabilities": [
+    "portalbitrate",
+    "openwrt",
+    "luci",
+    "network"
+  ],
+  "categories": [
+    "network",
+    "service",
+    "openwrt"
+  ]
+}

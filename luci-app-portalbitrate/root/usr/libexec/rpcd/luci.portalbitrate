@@ -1,0 +1,77 @@
+#!/bin/sh
+
+HELPER="/usr/libexec/portalbitrate-helper"
+
+case "$1" in
+	list)
+		printf '{"status":{},"ifaces":{},"diag":{},"action":{"op":"str"}}\n'
+		;;
+	call)
+		case "$2" in
+			status)
+				"$HELPER" status
+				;;
+			ifaces)
+				"$HELPER" ifaces
+				;;
+			diag)
+				. /usr/share/libubox/jshn.sh
+				report=$("$HELPER" diag 2>/dev/null || true)
+				json_init
+				json_add_string report "$report"
+				json_dump
+				;;
+			action)
+				input=$(cat 2>/dev/null || true)
+				op=$(printf '%s' "$input" | jsonfilter -e '@.op' 2>/dev/null || true)
+				case "$op" in
+					start|restart)
+						v_err=$("$HELPER" validate 2>/dev/null || true)
+						[ -n "$v_err" ] || v_err="invalid_config"
+						if [ "$v_err" != "ok" ]; then
+							printf '{"ok":false,"error":"%s"}\n' "$v_err"
+							exit 0
+						fi
+						uci -q set portalbitrate.main.enabled=1
+						uci -q commit portalbitrate
+						/etc/init.d/portalbitrate "$op" </dev/null >/dev/null 2>&1 || true
+						alive=0
+						i=0
+						while [ "$i" -lt 2 ]; do
+							sleep 1
+							if "$HELPER" alive; then
+								alive=1
+								break
+							fi
+							i=$((i + 1))
+						done
+						if [ "$alive" -eq 1 ]; then
+							printf '{"ok":true,"op":"%s"}\n' "$op"
+						else
+							uci -q set portalbitrate.main.enabled=0
+							uci -q commit portalbitrate
+							"$HELPER" write_stopped >/dev/null 2>&1 || true
+							printf '{"ok":false,"error":"start_failed"}\n'
+						fi
+						;;
+					stop)
+						uci -q set portalbitrate.main.enabled=0
+						uci -q commit portalbitrate
+						/etc/init.d/portalbitrate stop </dev/null >/dev/null 2>&1 || true
+						printf '{"ok":true,"op":"stop"}\n'
+						;;
+					clear_log)
+						"$HELPER" clear_log >/dev/null 2>&1 || true
+						printf '{"ok":true,"op":"clear_log"}\n'
+						;;
+					*)
+						printf '{"ok":false,"error":"invalid_op"}\n'
+						;;
+				esac
+				;;
+			*)
+				printf '{"error":"unknown_method"}\n'
+				;;
+		esac
+		;;
+esac

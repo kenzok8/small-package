@@ -1,0 +1,566 @@
+#!/bin/sh
+
+PID_FILE="/var/run/syspulse-portal/syspulse_psportal.pid"
+STATE_DIR="/var/run/portalbitrate"
+STATUS_FILE="$STATE_DIR/status.json"
+LOG_FILE="$STATE_DIR/engine.log"
+GRO_STATE_FILE="$STATE_DIR/gro_orig.state"
+PKG_VERSION="0.0.2"
+
+has_cmd() {
+	command -v "$1" >/dev/null 2>&1
+}
+
+read_proc_val() {
+	if [ -r "$1" ]; then
+		tr -d '\r\n\000' < "$1" 2>/dev/null || true
+	fi
+}
+
+is_valid_ipv4() {
+	[ -n "$1" ] || return 1
+	printf '%s\n' "$1" | awk -F. '
+		BEGIN { ok = 0 }
+		NR == 1 && NF == 4 {
+			ok = 1
+			for (i = 1; i <= 4; i++) {
+				if ($i !~ /^[0-9]+$/ || $i + 0 < 0 || $i + 0 > 255) { ok = 0; break }
+			}
+			if (ok) {
+				a = $1 + 0; b = $2 + 0
+				if (a == 0 || a == 127 || a >= 224) ok = 0
+				if (a == 169 && b == 254) ok = 0
+			}
+		}
+		NR > 1 { ok = 0 }
+		END { exit (ok ? 0 : 1) }
+	'
+}
+
+normalize_mac() {
+	printf '%s' "$1" | tr 'A-F-' 'a-f:' | awk '
+		/^[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]$/ { print $0; exit 0 }
+		{ exit 1 }
+	'
+}
+
+json_clean() {
+	printf '%s' "$1" | tr -d '\r\n"\\'
+}
+
+get_alive_pid() {
+	[ -f "$PID_FILE" ] || return 1
+	pid=$(tr -cd '0-9' < "$PID_FILE" 2>/dev/null || true)
+	[ -n "$pid" ] && [ "$pid" -gt 1 ] 2>/dev/null || return 1
+	kill -0 "$pid" 2>/dev/null || return 1
+	if [ -r "/proc/$pid/comm" ]; then
+		comm=$(cat "/proc/$pid/comm" 2>/dev/null || true)
+		case "$comm" in
+			portal_engine*) ;;
+			*) return 1 ;;
+		esac
+	fi
+	echo "$pid"
+	return 0
+}
+
+has_nfqueue_support() {
+	if grep -qE '^(nft_queue|nfnetlink_queue|xt_NFQUEUE)[[:space:]]' /proc/modules 2>/dev/null; then
+		echo 1
+		return 0
+	fi
+	krel=$(uname -r 2>/dev/null || true)
+	if [ -n "$krel" ] && find "/lib/modules/$krel" -type f \( -name "nft_queue.ko*" -o -name "nfnetlink_queue.ko*" -o -name "xt_NFQUEUE.ko*" \) 2>/dev/null | grep -q .; then
+		echo 1
+		return 0
+	fi
+	echo 0
+	return 0
+}
+
+get_accel_modules() {
+	if [ -r /proc/modules ]; then
+		awk '
+			/^(sfe|fast_classifier|shortcut_fe|nss|ecm|hnat|mtk_ppe|mtkhnat|fcache|ctf|nft_flow_offload)[[:space:]]/ {
+				if ($1 == "nft_flow_offload" && ($3 + 0) == 0) next
+				printf "%s%s", (n++ ? "," : ""), $1
+			}
+		' /proc/modules 2>/dev/null || true
+	fi
+}
+
+cmd_write_stopped() {
+	mkdir -p "$STATE_DIR"
+	_iface=$(uci -q get portalbitrate.main.iface || echo br-lan)
+	_bitrate=$(uci -q get portalbitrate.main.bitrate || echo 100M)
+	_br_num="${_bitrate%[Mm]}"
+	_mode=$(uci -q get portalbitrate.main.mode || echo direct)
+	_ps5_ip=$(uci -q get portalbitrate.main.ps5_ip || true)
+	_ps5_mac=$(uci -q get portalbitrate.main.ps5_mac || true)
+	_portal_ip=$(uci -q get portalbitrate.main.portal_ip || true)
+	_portal_mac=$(uci -q get portalbitrate.main.portal_mac || true)
+
+	printf '{"pid":0,"state":"stopped","detail":"已停止","iface":"%s","mode":"%s","bitrate":"%s","ps5_ip":"%s","ps5_mac":"%s","portal_ip":"%s","portal_mac":"%s","guard":"none","updated":%s}\n' \
+		"$(json_clean "${_iface:-br-lan}")" \
+		"$(json_clean "${_mode:-direct}")" \
+		"$(json_clean "${_br_num:-100}")" \
+		"$(json_clean "$_ps5_ip")" \
+		"$(json_clean "$_ps5_mac")" \
+		"$(json_clean "$_portal_ip")" \
+		"$(json_clean "$_portal_mac")" \
+		"$(date +%s 2>/dev/null || echo 0)" > "${STATUS_FILE}.tmp.$$"
+	mv -f "${STATUS_FILE}.tmp.$$" "$STATUS_FILE"
+}
+
+cmd_learn() {
+	role="${1:-}"
+	ip="${2:-}"
+	mac_raw="${3:-}"
+	case "$role" in
+		ps5) other_key="portalbitrate.main.portal_ip" ;;
+		portal) other_key="portalbitrate.main.ps5_ip" ;;
+		*) return 0 ;;
+	esac
+	is_valid_ipv4 "$ip" || return 0
+	mac=$(normalize_mac "$mac_raw" 2>/dev/null || true)
+	[ -n "$mac" ] || return 0
+	other_ip=$(uci -q get "$other_key" || true)
+	[ "$ip" = "$other_ip" ] && return 0
+
+	cur_ip=$(uci -q get "portalbitrate.main.${role}_ip" || true)
+	cur_mac=$(uci -q get "portalbitrate.main.${role}_mac" || true)
+	cur_mac_ip=$(uci -q get "portalbitrate.main.${role}_mac_ip" || true)
+	changed=0
+	if [ "$ip" != "$cur_ip" ]; then
+		uci -q set "portalbitrate.main.${role}_ip=$ip" && changed=1
+	fi
+	if [ "$mac" != "$cur_mac" ]; then
+		uci -q set "portalbitrate.main.${role}_mac=$mac" && changed=1
+	fi
+	if [ "$ip" != "$cur_mac_ip" ]; then
+		uci -q set "portalbitrate.main.${role}_mac_ip=$ip" && changed=1
+	fi
+	[ "$changed" -eq 1 ] && uci -q commit portalbitrate || true
+}
+
+cmd_verify() {
+	v_ps5_ip="${1:-}"; v_ps5_mac_raw="${2:-}"; v_portal_ip="${3:-}"; v_portal_mac_raw="${4:-}"
+	is_valid_ipv4 "$v_ps5_ip" || return 0
+	is_valid_ipv4 "$v_portal_ip" || return 0
+	[ "$v_ps5_ip" = "$v_portal_ip" ] && return 0
+
+	v_ps5_mac=$(normalize_mac "$v_ps5_mac_raw" 2>/dev/null || true)
+	v_portal_mac=$(normalize_mac "$v_portal_mac_raw" 2>/dev/null || true)
+
+	db_ps5_ip=$(uci -q get portalbitrate.main.ps5_ip || true)
+	db_ps5_mac=$(normalize_mac "$(uci -q get portalbitrate.main.ps5_mac || true)" 2>/dev/null || true)
+	db_ps5_mac_ip=$(uci -q get portalbitrate.main.ps5_mac_ip || true)
+	db_portal_ip=$(uci -q get portalbitrate.main.portal_ip || true)
+	db_portal_mac=$(normalize_mac "$(uci -q get portalbitrate.main.portal_mac || true)" 2>/dev/null || true)
+	db_portal_mac_ip=$(uci -q get portalbitrate.main.portal_mac_ip || true)
+
+	if [ "$v_ps5_ip" != "$db_ps5_ip" ]; then
+		[ -n "$v_ps5_mac" ] && { [ -z "$db_ps5_mac" ] || [ "$v_ps5_mac" = "$db_ps5_mac" ]; } || return 0
+	fi
+	if [ "$v_portal_ip" != "$db_portal_ip" ]; then
+		[ -n "$v_portal_mac" ] && { [ -z "$db_portal_mac" ] || [ "$v_portal_mac" = "$db_portal_mac" ]; } || return 0
+	fi
+
+	changed=0
+	[ "$v_ps5_ip" != "$db_ps5_ip" ] && uci -q set "portalbitrate.main.ps5_ip=$v_ps5_ip" && changed=1
+	if [ -n "$v_ps5_mac" ]; then
+		[ "$v_ps5_mac" != "$db_ps5_mac" ] && uci -q set "portalbitrate.main.ps5_mac=$v_ps5_mac" && changed=1
+		[ "$v_ps5_ip" != "$db_ps5_mac_ip" ] && uci -q set "portalbitrate.main.ps5_mac_ip=$v_ps5_ip" && changed=1
+	fi
+	[ "$v_portal_ip" != "$db_portal_ip" ] && uci -q set "portalbitrate.main.portal_ip=$v_portal_ip" && changed=1
+	if [ -n "$v_portal_mac" ]; then
+		[ "$v_portal_mac" != "$db_portal_mac" ] && uci -q set "portalbitrate.main.portal_mac=$v_portal_mac" && changed=1
+		[ "$v_portal_ip" != "$db_portal_mac_ip" ] && uci -q set "portalbitrate.main.portal_mac_ip=$v_portal_ip" && changed=1
+	fi
+	[ "$changed" -eq 1 ] && uci -q commit portalbitrate || true
+}
+
+cmd_ifaces() {
+	br_list=""
+	other_list=""
+	for p in /sys/class/net/*; do
+		[ -e "$p" ] || continue
+		name=${p##*/}
+		case "$name" in
+			lo|docker*|veth*|tun*|tap*|wg*|ppp*|sit*|gre*|gretap*|erspan*|dummy*|ip6*|teql*|ifb*|tailscale*|zt*|nikki*|mihomo*|clash*|utun*|Meta*|sing*|homeproxy*|openclash*) continue ;;
+		esac
+		ip_cidr=$(ip -4 addr show dev "$name" 2>/dev/null | awk '/inet /{print $2; exit}')
+		[ -n "$ip_cidr" ] || continue
+		if [ -d "$p/bridge" ] || [ "${name#br}" != "$name" ]; then
+			br_list="${br_list}${name}|${ip_cidr};"
+		else
+			other_list="${other_list}${name}|${ip_cidr};"
+		fi
+	done
+
+	awk -v raw="${br_list}${other_list}" '
+		function jesc(s) {
+			gsub(/\\/, "\\\\\\\\", s)
+			gsub(/"/, "\\\\\"", s)
+			gsub(/\t/, "\\t", s)
+			gsub(/\r|\n/, "", s)
+			return s
+		}
+		BEGIN {
+			n = split(raw, arr, ";")
+			printf "{\"ifaces\":["
+			first = 1
+			for (i = 1; i <= n; i++) {
+				if (arr[i] == "") continue
+				split(arr[i], kv, "|")
+				if (!first) printf ","
+				first = 0
+				printf "{\"name\":\"%s\",\"cidr\":\"%s\"}", jesc(kv[1]), jesc(kv[2])
+			}
+			printf "]}\n"
+		}
+	'
+}
+
+cmd_status() {
+	mkdir -p "$STATE_DIR"
+	alive_pid=$(get_alive_pid 2>/dev/null || true)
+	[ -n "$alive_pid" ] || alive_pid=0
+
+	nfq=$(has_nfqueue_support)
+	fo=$(uci -q get firewall.@defaults[0].flow_offloading || echo 0)
+	fo_hw=$(uci -q get firewall.@defaults[0].flow_offloading_hw || echo 0)
+	bnf=$(read_proc_val /proc/sys/net/bridge/bridge-nf-call-iptables)
+	[ -n "$bnf" ] || bnf="0"
+	accel=$(get_accel_modules)
+
+	enabled=$(uci -q get portalbitrate.main.enabled || echo 0)
+	lang=$(uci -q get portalbitrate.main.lang || echo zh)
+	iface=$(uci -q get portalbitrate.main.iface || echo br-lan)
+	bitrate=$(uci -q get portalbitrate.main.bitrate || echo 100M)
+	mode=$(uci -q get portalbitrate.main.mode || echo direct)
+	stream_track=$(uci -q get portalbitrate.main.stream_track || echo 1)
+	ps5_ip=$(uci -q get portalbitrate.main.ps5_ip || true)
+	ps5_mac=$(uci -q get portalbitrate.main.ps5_mac || true)
+	portal_ip=$(uci -q get portalbitrate.main.portal_ip || true)
+	portal_mac=$(uci -q get portalbitrate.main.portal_mac || true)
+	debug=$(uci -q get portalbitrate.main.debug || echo 0)
+
+	log_src="/dev/null"
+	[ -r "$LOG_FILE" ] && log_src="$LOG_FILE"
+
+	tail -n 80 "$log_src" 2>/dev/null | tr -d '\000' | awk \
+		-v pid="$alive_pid" \
+		-v nfq="$nfq" \
+		-v fo="${fo:-0}" \
+		-v fohw="${fo_hw:-0}" \
+		-v bnf="$bnf" \
+		-v accel="$accel" \
+		-v ver="$PKG_VERSION" \
+		-v en="${enabled:-0}" \
+		-v lng="${lang:-zh}" \
+		-v ifc="${iface:-br-lan}" \
+		-v br="${bitrate:-100M}" \
+		-v md="${mode:-direct}" \
+		-v st_trk="${stream_track:-1}" \
+		-v ps5ip="$ps5_ip" \
+		-v ps5mac="$ps5_mac" \
+		-v portip="$portal_ip" \
+		-v portmac="$portal_mac" \
+		-v dbg="${debug:-0}" \
+		-v status_path="$STATUS_FILE" '
+		function jesc(s) {
+			gsub(/\\/, "\\\\\\\\", s)
+			gsub(/"/, "\\\\\"", s)
+			gsub(/\t/, "\\t", s)
+			gsub(/\r/, "", s)
+			gsub(/[\001-\010\013\014\016-\037]/, "", s)
+			return s
+		}
+		BEGIN {
+			eng = "null"
+			if ((getline raw_st < status_path) > 0) {
+				gsub(/\r/, "", raw_st)
+				if (raw_st ~ /^\{.*\}$/) eng = raw_st
+			}
+			close(status_path)
+			printf "{\"alive_pid\":%d,\"running\":%s,\"nfqueue_supported\":%s,\"flow_offloading\":%d,\"flow_offloading_hw\":%d,\"bridge_nf_call_iptables\":%d,\"accel_modules\":\"%s\",\"version\":\"%s\",",
+				pid + 0, (pid + 0 > 0 ? "true" : "false"), (nfq == "1" ? "true" : "false"),
+				fo + 0, fohw + 0, bnf + 0, jesc(accel), jesc(ver)
+			printf "\"config\":{\"enabled\":\"%s\",\"lang\":\"%s\",\"iface\":\"%s\",\"bitrate\":\"%s\",\"mode\":\"%s\",\"stream_track\":\"%s\",\"ps5_ip\":\"%s\",\"ps5_mac\":\"%s\",\"portal_ip\":\"%s\",\"portal_mac\":\"%s\",\"debug\":\"%s\"},",
+				jesc(en), jesc(lng), jesc(ifc), jesc(br), jesc(md), jesc(st_trk), jesc(ps5ip), jesc(ps5mac), jesc(portip), jesc(portmac), jesc(dbg)
+			printf "\"engine\":%s,\"log\":\"", eng
+			first_line = 1
+		}
+		{
+			if (!first_line) printf "\\n"
+			first_line = 0
+			printf "%s", jesc($0)
+		}
+		END {
+			printf "\"}\n"
+		}
+	'
+}
+
+cmd_diag_summary() {
+	mkdir -p "$STATE_DIR"
+	_ts=$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo "INFO")
+	_iface=$(uci -q get portalbitrate.main.iface || echo br-lan)
+	_bnf=$(read_proc_val /proc/sys/net/bridge/bridge-nf-call-iptables)
+	_fo=$(uci -q get firewall.@defaults[0].flow_offloading || echo 0)
+	_fohw=$(uci -q get firewall.@defaults[0].flow_offloading_hw || echo 0)
+	_mods=$(get_accel_modules)
+	_gro_mode=$(uci -q get portalbitrate.main.disable_gro || echo auto)
+	[ -n "$_gro_mode" ] || _gro_mode="auto"
+	_gro_sum="none"
+	if [ -s "$GRO_STATE_FILE" ]; then
+		_gro_sum=$(awk 'NF >= 2 { printf "%s%s:%s", (n++ ? "," : ""), $1, $2 }' "$GRO_STATE_FILE" 2>/dev/null || echo "none")
+		[ -n "$_gro_sum" ] || _gro_sum="none"
+	fi
+	printf '[%s] [诊断] 系统=%s 内核=%s 网桥=%s bridge_nf=%s offload=%s/%s accel=%s gro=%s(%s)\n' \
+		"$_ts" "$(uname -m 2>/dev/null || echo '?')" "$(uname -r 2>/dev/null || echo '?')" \
+		"${_iface:-br-lan}" "${_bnf:-N/A}" "${_fo:-0}" "${_fohw:-0}" "${_mods:-none}" "$_gro_mode" "$_gro_sum" >> "$LOG_FILE" 2>/dev/null || true
+}
+
+cmd_diag() {
+	echo "=== System & Kernel ==="
+	cat /etc/openwrt_release 2>/dev/null || true
+	uname -a 2>/dev/null || true
+	echo "nfqueue_supported=$(has_nfqueue_support)"
+	echo "flow_offloading=$(uci -q get firewall.@defaults[0].flow_offloading || echo 0)"
+	echo "flow_offloading_hw=$(uci -q get firewall.@defaults[0].flow_offloading_hw || echo 0)"
+	echo "fullcone=$(uci -q get firewall.@defaults[0].fullcone || echo 0)"
+	echo "bridge_nf_call_iptables=$(read_proc_val /proc/sys/net/bridge/bridge-nf-call-iptables)"
+	echo "accel_modules=$(get_accel_modules)"
+	echo ""
+	echo "=== UCI Config ==="
+	uci -q show portalbitrate 2>/dev/null || true
+	echo ""
+	echo "=== Network Interfaces ==="
+	ip -br addr 2>/dev/null || true
+	if has_cmd ethtool; then
+		_diag_iface=$(uci -q get portalbitrate.main.iface || echo br-lan)
+		for _d in $(collect_bridge_devs "${_diag_iface:-br-lan}"); do
+			echo "--- ethtool -k $_d (gro/lro) ---"
+			ethtool -k "$_d" 2>/dev/null | grep -E 'generic-receive-offload|rx-gro-list|rx-gro-hw|large-receive-offload' || true
+		done
+	fi
+	echo ""
+	echo "=== Firewall Tables ==="
+	if has_cmd nft; then
+		echo "--- nft list flowtables ---"
+		nft list flowtables 2>/dev/null || echo "(none)"
+		echo "--- nft list table ip syspulse_portal ---"
+		nft list table ip syspulse_portal 2>/dev/null || echo "(absent)"
+		echo "--- nft list table ip syspulse_portal_nfq ---"
+		nft list table ip syspulse_portal_nfq 2>/dev/null || echo "(absent)"
+	fi
+	if has_cmd iptables-save; then
+		echo "--- iptables-save (SYSPULSE_PORTAL) ---"
+		iptables-save 2>/dev/null | grep -E '^\*|SYSPULSE_PORTAL' | head -n 40 || true
+	fi
+	echo ""
+	echo "=== Engine Status ==="
+	echo "alive_pid=$(get_alive_pid 2>/dev/null || echo 0)"
+	cat "$STATUS_FILE" 2>/dev/null || echo "(status.json not found)"
+	echo ""
+	echo "=== Engine Log (last 120 lines) ==="
+	if [ -r "$LOG_FILE" ]; then
+		tail -n 120 "$LOG_FILE"
+	else
+		echo "(engine.log not found)"
+	fi
+}
+
+cmd_validate() {
+	_iface=$(uci -q get portalbitrate.main.iface || echo br-lan)
+	[ -n "$_iface" ] || _iface="br-lan"
+	if [ ! -d "/sys/class/net/$_iface" ]; then
+		echo "invalid_iface"
+		return 1
+	fi
+	_ps5=$(uci -q get portalbitrate.main.ps5_ip || true)
+	_portal=$(uci -q get portalbitrate.main.portal_ip || true)
+	if ! is_valid_ipv4 "$_ps5" || ! is_valid_ipv4 "$_portal"; then
+		echo "invalid_ip"
+		return 1
+	fi
+	if [ "$_ps5" = "$_portal" ]; then
+		echo "same_ip"
+		return 1
+	fi
+	echo "ok"
+	return 0
+}
+
+cmd_clear_log() {
+	mkdir -p "$STATE_DIR"
+	: > "$LOG_FILE"
+}
+
+collect_bridge_devs() {
+	local _if="$1" _p _bn _lp _lbn
+	[ -n "$_if" ] || return 0
+	{
+		[ -d "/sys/class/net/$_if" ] && echo "$_if"
+		if [ -d "/sys/class/net/$_if/brif" ]; then
+			for _p in "/sys/class/net/$_if/brif"/*; do
+				[ -e "$_p" ] || continue
+				_bn="${_p##*/}"
+				case "$_bn" in
+					veth*|docker*|lo) continue ;;
+				esac
+				echo "$_bn"
+				# Track 1-level physical parent for VLAN sub-interfaces (e.g. eth0.1 -> eth0).
+				for _lp in "/sys/class/net/$_bn"/lower_*; do
+					[ -e "$_lp" ] || continue
+					_lbn="${_lp##*/lower_}"
+					case "$_lbn" in
+						veth*|docker*|lo|"") continue ;;
+					esac
+					[ -d "/sys/class/net/$_lbn" ] && echo "$_lbn"
+				done
+			done
+		else
+			for _lp in "/sys/class/net/$_if"/lower_*; do
+				[ -e "$_lp" ] || continue
+				_lbn="${_lp##*/lower_}"
+				case "$_lbn" in
+					veth*|docker*|lo|"") continue ;;
+				esac
+				[ -d "/sys/class/net/$_lbn" ] && echo "$_lbn"
+			done
+		fi
+	} | awk '!seen[$0]++'
+}
+
+ethtool_feat_state() {
+	local _info="$1" _k="$2" _line
+	[ -n "$_info" ] || { echo "absent"; return 0; }
+	_line=$(printf '%s\n' "$_info" | awk -v k="$_k" '$1 == (k ":") { print; exit }')
+	[ -n "$_line" ] || { echo "absent"; return 0; }
+	case "$_line" in
+		*": on"*"[fixed]"*) echo "on_fixed" ;;
+		*": on"*) echo "on" ;;
+		*": off"*) echo "off" ;;
+		*) echo "absent" ;;
+	esac
+}
+
+record_gro_state() {
+	local _dev="$1" _feat="$2"
+	mkdir -p "$STATE_DIR"
+	if [ ! -f "$GRO_STATE_FILE" ] || ! grep -qxF "$_dev $_feat" "$GRO_STATE_FILE" 2>/dev/null; then
+		printf '%s %s\n' "$_dev" "$_feat" >> "$GRO_STATE_FILE"
+	fi
+}
+
+cmd_disable_gro() {
+	has_cmd ethtool || return 0
+	local _if="${1:-}" _mode _dev _info _st_list _st_hw _st_lro _st_gro
+	local _need_gro_fallback _pair _k _feat _st _after
+
+	_mode=$(uci -q get portalbitrate.main.disable_gro || echo auto)
+	[ -n "$_mode" ] || _mode="auto"
+	case "$_mode" in
+		0|off|false) return 0 ;;
+	esac
+
+	[ -n "$_if" ] || _if=$(uci -q get portalbitrate.main.iface || echo br-lan)
+
+	for _dev in $(collect_bridge_devs "${_if:-br-lan}"); do
+		_info=$(ethtool -k "$_dev" 2>/dev/null || true)
+		[ -n "$_info" ] || continue
+
+		_st_list=$(ethtool_feat_state "$_info" "rx-gro-list")
+		_st_hw=$(ethtool_feat_state "$_info" "rx-gro-hw")
+		_st_lro=$(ethtool_feat_state "$_info" "large-receive-offload")
+		_st_gro=$(ethtool_feat_state "$_info" "generic-receive-offload")
+
+		if [ "$_mode" = "force" ]; then
+			for _pair in "rx-gro-list:rx-gro-list" "rx-gro-hw:rx-gro-hw" "large-receive-offload:lro" "generic-receive-offload:gro"; do
+				_k="${_pair%%:*}"
+				_feat="${_pair#*:}"
+				if [ "$(ethtool_feat_state "$_info" "$_k")" = "on" ]; then
+					ethtool -K "$_dev" "$_feat" off >/dev/null 2>&1 || true
+					_after=$(ethtool -k "$_dev" 2>/dev/null || true)
+					if [ "$(ethtool_feat_state "$_after" "$_k")" = "off" ]; then
+						record_gro_state "$_dev" "$_feat"
+					fi
+				fi
+			done
+			continue
+		fi
+
+		# auto: only intervene when fraglist/HW GRO or LRO is on; keep plain TCP GRO untouched.
+		case "$_st_list:$_st_hw:$_st_lro" in
+			*on*) ;;
+			*) continue ;;
+		esac
+
+		_need_gro_fallback=0
+		for _pair in "rx-gro-list:rx-gro-list" "rx-gro-hw:rx-gro-hw" "large-receive-offload:lro"; do
+			_k="${_pair%%:*}"
+			_feat="${_pair#*:}"
+			_st=$(ethtool_feat_state "$_info" "$_k")
+			case "$_st" in
+				on_fixed)
+					_need_gro_fallback=1
+					;;
+				on)
+					ethtool -K "$_dev" "$_feat" off >/dev/null 2>&1 || true
+					_after=$(ethtool -k "$_dev" 2>/dev/null || true)
+					if [ "$(ethtool_feat_state "$_after" "$_k")" = "off" ]; then
+						record_gro_state "$_dev" "$_feat"
+					else
+						_need_gro_fallback=1
+					fi
+					;;
+			esac
+		done
+
+		if [ "$_need_gro_fallback" -eq 1 ] && [ "$_st_gro" = "on" ]; then
+			ethtool -K "$_dev" gro off >/dev/null 2>&1 || true
+			_after=$(ethtool -k "$_dev" 2>/dev/null || true)
+			if [ "$(ethtool_feat_state "$_after" "generic-receive-offload")" = "off" ]; then
+				record_gro_state "$_dev" "gro"
+			fi
+		fi
+	done
+}
+
+cmd_restore_gro() {
+	has_cmd ethtool || { rm -f "$GRO_STATE_FILE"; return 0; }
+	[ -r "$GRO_STATE_FILE" ] || return 0
+	local _dev _feat
+	# Restore gro first because NETIF_F_GRO_FRAGLIST depends on NETIF_F_GRO in the kernel.
+	while read -r _dev _feat; do
+		[ -n "$_dev" ] && [ "$_feat" = "gro" ] || continue
+		[ -d "/sys/class/net/$_dev" ] || continue
+		ethtool -K "$_dev" gro on >/dev/null 2>&1 || true
+	done < "$GRO_STATE_FILE"
+	while read -r _dev _feat; do
+		[ -n "$_dev" ] && [ -n "$_feat" ] && [ "$_feat" != "gro" ] || continue
+		[ -d "/sys/class/net/$_dev" ] || continue
+		ethtool -K "$_dev" "$_feat" on >/dev/null 2>&1 || true
+	done < "$GRO_STATE_FILE"
+	rm -f "$GRO_STATE_FILE"
+}
+
+case "${1:-}" in
+	learn) shift; cmd_learn "$@" ;;
+	verify) shift; cmd_verify "$@" ;;
+	unverify) ;;
+	ifaces) cmd_ifaces ;;
+	status) cmd_status ;;
+	validate) cmd_validate ;;
+	alive) get_alive_pid >/dev/null 2>&1 ;;
+	clear_log) cmd_clear_log ;;
+	disable_gro) shift; cmd_disable_gro "$@" ;;
+	restore_gro) cmd_restore_gro ;;
+	write_stopped) cmd_write_stopped ;;
+	diag_summary) cmd_diag_summary ;;
+	diag) cmd_diag ;;
+	*) exit 1 ;;
+esac

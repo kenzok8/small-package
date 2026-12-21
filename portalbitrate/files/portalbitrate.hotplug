@@ -1,0 +1,36 @@
+#!/bin/sh
+
+case "$ACTION" in
+	ifup|ifupdate|reload|add|remove) ;;
+	*) exit 0 ;;
+esac
+
+enabled=$(uci -q get portalbitrate.main.enabled || echo 0)
+[ "$enabled" = "1" ] || exit 0
+
+iface=$(uci -q get portalbitrate.main.iface || echo br-lan)
+[ -n "$iface" ] || iface="br-lan"
+[ -d "/sys/class/net/$iface" ] || exit 0
+
+PID_FILE="/var/run/syspulse-portal/syspulse_psportal.pid"
+alive_pid=""
+if [ -r "$PID_FILE" ]; then
+	pid=$(tr -cd '0-9' < "$PID_FILE" 2>/dev/null || true)
+	if [ -n "$pid" ] && [ "$pid" -gt 1 ] 2>/dev/null && kill -0 "$pid" 2>/dev/null; then
+		comm=$(cat "/proc/$pid/comm" 2>/dev/null || true)
+		case "$comm" in
+			portal_engine*) alive_pid="$pid" ;;
+		esac
+	fi
+fi
+
+if [ -n "$alive_pid" ]; then
+	case "$ACTION" in
+		ifup|ifupdate|reload)
+			/usr/libexec/portalbitrate-helper disable_gro "$iface" >/dev/null 2>&1 || true
+			;;
+	esac
+	kill -USR1 "$alive_pid" 2>/dev/null || true
+else
+	/etc/init.d/portalbitrate start >/dev/null 2>&1 &
+fi

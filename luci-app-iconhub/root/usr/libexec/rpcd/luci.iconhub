@@ -1,0 +1,1215 @@
+#!/bin/sh
+
+. /usr/share/libubox/jshn.sh
+
+ICONHUB_VERSION="0.0.2"
+ICONHUB_DIR="/etc/iconhub"
+ICONS_DIR="/etc/iconhub/icons"
+META_FILE="/etc/iconhub/meta.json"
+MANIFEST_FILE="/etc/iconhub/manifest.json"
+CACHE_DIR="/tmp/iconhub-cache"
+CACHE_LINK="/www/luci-static/iconhub/cache"
+QS_PROFILE_FILE="/etc/quickstart/device-profiles.json"
+QS_SOCK="/var/run/quickstart/http.sock"
+QS_VIEW="/usr/lib/lua/luci/view/quickstart/main.htm"
+
+norm_mac() {
+	printf '%s' "$1" | tr -d ': \r\n\t-' | tr 'a-f' 'A-F'
+}
+
+is_valid_mac() {
+	printf '%s' "$1" | grep -Eq '^[0-9A-F]{12}$'
+}
+
+colon_mac_lower() {
+	printf '%s' "$1" | tr 'A-F' 'a-f' | sed 's/../&:/g; s/:$//'
+}
+
+b64_encode_file() {
+	if which openssl >/dev/null 2>&1; then
+		openssl base64 -A -in "$1" 2>/dev/null | tr -d '\r\n'
+	elif which base64 >/dev/null 2>&1; then
+		base64 "$1" 2>/dev/null | tr -d '\r\n'
+	else
+		LC_ALL=C awk '
+		BEGIN {
+			b64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+			for (i = 0; i < 256; i++) ord[sprintf("%c", i)] = i
+		}
+		{ data = data $0 "\n" }
+		END {
+			n = length(data)
+			for (i = 1; i <= n; i += 3) {
+				c1 = ord[substr(data, i, 1)]
+				c2 = (i + 1 <= n) ? ord[substr(data, i + 1, 1)] : 0
+				c3 = (i + 2 <= n) ? ord[substr(data, i + 2, 1)] : 0
+				out = out substr(b64, int(c1 / 4) + 1, 1)
+				out = out substr(b64, ((c1 % 4) * 16) + int(c2 / 16) + 1, 1)
+				out = out ((i + 1 <= n) ? substr(b64, ((c2 % 16) * 4) + int(c3 / 64) + 1, 1) : "=")
+				out = out ((i + 2 <= n) ? substr(b64, (c3 % 64) + 1, 1) : "=")
+			}
+			printf "%s", out
+		}' "$1"
+	fi
+}
+
+b64_decode_to_file() {
+	local out_file="$1"
+	if which openssl >/dev/null 2>&1; then
+		tr -d '\r\n \t' | awk '{ for (i = 1; i <= length($0); i += 64) print substr($0, i, 64) }' | openssl base64 -d -out "$out_file" 2>/dev/null
+		return $?
+	elif which base64 >/dev/null 2>&1; then
+		tr -d '\r\n \t' | base64 -d > "$out_file" 2>/dev/null
+		return $?
+	else
+		return 1
+	fi
+}
+
+cidr_to_mask() {
+	local bits="$1"
+	case "$bits" in
+		''|*[!0-9]*) printf '255.255.255.0'; return ;;
+	esac
+	awk -v b="$bits" 'BEGIN {
+		if (b < 0) b = 0; if (b > 32) b = 32;
+		for (i = 1; i <= 4; i++) {
+			c = (b >= 8) ? 8 : b;
+			b -= c;
+			m = (c == 0) ? 0 : (256 - (2 ^ (8 - c)));
+			printf "%d%s", m, (i < 4 ? "." : "");
+		}
+	}'
+}
+
+get_lan_params() {
+	local status_json ip maskbits mask dev
+	status_json=$(ubus -S call network.interface.lan status 2>/dev/null || true)
+	if [ -n "$status_json" ]; then
+		ip=$(printf '%s' "$status_json" | jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null || true)
+		maskbits=$(printf '%s' "$status_json" | jsonfilter -e '@["ipv4-address"][0].mask' 2>/dev/null || true)
+		dev=$(printf '%s' "$status_json" | jsonfilter -e '@.l3_device' 2>/dev/null || true)
+		[ -n "$dev" ] || dev=$(printf '%s' "$status_json" | jsonfilter -e '@.device' 2>/dev/null || true)
+	fi
+	[ -n "$ip" ] || ip=$(uci -q get network.lan.ipaddr 2>/dev/null || true)
+	ip=${ip%%/*}
+	if [ -n "$maskbits" ]; then
+		mask=$(cidr_to_mask "$maskbits")
+	else
+		mask=$(uci -q get network.lan.netmask 2>/dev/null || true)
+	fi
+	[ -n "$mask" ] || mask="255.255.255.0"
+	[ -n "$dev" ] || dev=$(uci -q get network.lan.device 2>/dev/null || true)
+	[ -n "$dev" ] || dev="br-lan"
+	printf '%s|%s|%s' "$ip" "$mask" "$dev"
+}
+
+get_wan_devs() {
+	local iface st d devs=""
+	for iface in wan wan6 wwan; do
+		st=$(ubus -S call "network.interface.${iface}" status 2>/dev/null || true)
+		if [ -n "$st" ]; then
+			d=$(printf '%s' "$st" | jsonfilter -e '@.l3_device' 2>/dev/null || true)
+			[ -n "$d" ] && devs="${devs:+$devs }$d"
+			d=$(printf '%s' "$st" | jsonfilter -e '@.device' 2>/dev/null || true)
+			[ -n "$d" ] && devs="${devs:+$devs }$d"
+		fi
+		d=$(uci -q get "network.${iface}.device" 2>/dev/null || true)
+		[ -n "$d" ] && devs="${devs:+$devs }$d"
+		d=$(uci -q get "network.${iface}.ifname" 2>/dev/null || true)
+		[ -n "$d" ] && devs="${devs:+$devs }$d"
+	done
+	printf '%s' "$devs"
+}
+
+read_meta_tsv() {
+	# Output lines: MAC|NAME
+	[ -f "$META_FILE" ] || return 0
+	local keys k v
+	json_cleanup
+	json_load_file "$META_FILE" 2>/dev/null || return 0
+	json_get_keys keys 2>/dev/null || true
+	for k in $keys; do
+		json_get_var v "$k"
+		k=$(norm_mac "$k")
+		v=$(printf '%s' "$v" | tr '|' ' ')
+		if is_valid_mac "$k" && [ -n "$v" ]; then
+			printf '%s|%s\n' "$k" "$v"
+		fi
+	done
+	json_cleanup
+}
+
+read_qs_aliases_tsv() {
+	# Extract mac -> alias from /etc/quickstart/device-profiles.json via jshn
+	[ -f "$QS_PROFILE_FILE" ] || return 0
+	local keys k a mac
+	json_cleanup
+	json_load_file "$QS_PROFILE_FILE" 2>/dev/null || return 0
+	if ! json_select records 2>/dev/null; then
+		json_cleanup
+		return 0
+	fi
+	json_get_keys keys 2>/dev/null || true
+	for k in $keys; do
+		a=""
+		json_select "$k" 2>/dev/null || continue
+		json_get_var a alias
+		json_select ..
+		mac=$(norm_mac "${k#mac_}")
+		a=$(printf '%s' "$a" | tr '|`$\r\n\t' ' ')
+		if is_valid_mac "$mac" && [ -n "$a" ]; then
+			printf '%s|%s\n' "$mac" "$a"
+		fi
+	done
+	json_cleanup
+}
+
+collect_ip_mac_tsv() {
+	local out_file="$1"
+	local lan_params lan_ip lan_mask wan_devs lease_file tmp_hosts tmp_neigh tmp_neigh6
+	lan_params=$(get_lan_params)
+	lan_ip=${lan_params%%|*}
+	lan_params=${lan_params#*|}
+	lan_mask=${lan_params%%|*}
+	wan_devs=$(get_wan_devs)
+	lease_file=$(uci -q get dhcp.@dnsmasq[0].leasefile 2>/dev/null || true)
+	[ -n "$lease_file" ] || lease_file="/tmp/dhcp.leases"
+
+	tmp_hosts="/tmp/ih_ip_hosts_$$"
+	tmp_neigh="/tmp/ih_ip_neigh_$$"
+	tmp_neigh6="/tmp/ih_ip_neigh6_$$"
+	collect_dhcp_hosts_tsv "$tmp_hosts"
+	ip -4 neigh show 2>/dev/null > "$tmp_neigh" || : > "$tmp_neigh"
+	ip -6 neigh show 2>/dev/null > "$tmp_neigh6" || : > "$tmp_neigh6"
+
+	awk -v hosts_path="$tmp_hosts" -v leases_path="$lease_file" \
+		-v arp_path="/proc/net/arp" -v neigh_path="$tmp_neigh" -v neigh6_path="$tmp_neigh6" \
+		-v wan_devs="$wan_devs" -v lan_ip="$lan_ip" -v lan_mask="$lan_mask" '
+	function norm(m,    s) {
+		s = toupper(m)
+		gsub(/[^0-9A-F]/, "", s)
+		return (length(s) == 12 && s != "000000000000" && s != "FFFFFFFFFFFF") ? s : ""
+	}
+	function parse_ip(s, arr,    i, n) {
+		if (s !~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) return 0
+		n = split(s, arr, ".")
+		if (n != 4) return 0
+		for (i = 1; i <= 4; i++) {
+			arr[i] += 0
+			if (arr[i] < 0 || arr[i] > 255) return 0
+		}
+		if (arr[1] == 0 || arr[1] == 127 || arr[1] >= 224) return 0
+		return 1
+	}
+	function bit_and8(a, b,    res, bit, va, vb) {
+		res = 0; bit = 1
+		while (bit <= 128) {
+			va = int(a / bit) % 2
+			vb = int(b / bit) % 2
+			if (va == 1 && vb == 1) res += bit
+			bit *= 2
+		}
+		return res
+	}
+	function in_lan(ip,    oip, i) {
+		if (!parse_ip(ip, oip)) return 0
+		if (ip == lan_ip) return 0
+		if (!has_lan) return 1
+		for (i = 1; i <= 4; i++) {
+			if (bit_and8(oip[i], mask_oct[i]) != bit_and8(lan_oct[i], mask_oct[i])) return 0
+		}
+		return 1
+	}
+	BEGIN {
+		has_lan = (lan_ip != "" && parse_ip(lan_ip, lan_oct) && parse_ip(lan_mask, mask_oct)) ? 1 : 0
+		nw = split(wan_devs, warr, /[ \t]+/)
+		for (i = 1; i <= nw; i++) if (warr[i] != "") wan_set[warr[i]] = 1
+
+		FS="\t"
+		while ((getline line < hosts_path) > 0) {
+			split(line, a, "\t")
+			m = norm(a[1])
+			if (m != "" && in_lan(a[2])) ip_to_mac[a[2]] = m
+		}
+		close(hosts_path)
+
+		while ((getline line < leases_path) > 0) {
+			n = split(line, f, /[ \t]+/)
+			if (n >= 4) {
+				m = norm(f[2])
+				if (m != "" && in_lan(f[3])) ip_to_mac[f[3]] = m
+			}
+		}
+		close(leases_path)
+
+		lno = 0
+		while ((getline line < arp_path) > 0) {
+			lno++
+			if (lno == 1) continue
+			n = split(line, f, /[ \t]+/)
+			if (n >= 6) {
+				ip = f[1]; m = norm(f[4]); dev = f[6]
+				if (m != "" && !wan_set[dev] && in_lan(ip)) ip_to_mac[ip] = m
+			}
+		}
+		close(arp_path)
+
+		while ((getline line < neigh_path) > 0) {
+			gsub(/[ \t\r]+$/, "", line)
+			n = split(line, f, /[ \t]+/)
+			ip = f[1]; dev = ""; mac_raw = ""
+			for (i = 2; i <= n; i++) {
+				if (f[i] == "dev" && i + 1 <= n) dev = f[++i]
+				else if (f[i] == "lladdr" && i + 1 <= n) mac_raw = f[++i]
+			}
+			m = norm(mac_raw)
+			if (m != "" && !wan_set[dev] && in_lan(ip)) ip_to_mac[ip] = m
+		}
+		close(neigh_path)
+
+		while ((getline line < neigh6_path) > 0) {
+			gsub(/[ \t\r]+$/, "", line)
+			n = split(line, f, /[ \t]+/)
+			ip6 = tolower(f[1]); dev = ""; mac_raw = ""; st = ""
+			if (ip6 == "" || ip6 ~ /^ff/ || ip6 == "::1") continue
+			for (i = 2; i <= n; i++) {
+				if (f[i] == "dev" && i + 1 <= n) dev = f[++i]
+				else if (f[i] == "lladdr" && i + 1 <= n) mac_raw = f[++i]
+				else if (i == n) st = f[i]
+			}
+			m = norm(mac_raw)
+			if (m != "" && !wan_set[dev] && st != "FAILED" && st != "INCOMPLETE") ip_to_mac[ip6] = m
+		}
+		close(neigh6_path)
+
+		for (ip in ip_to_mac) {
+			printf "%s|%s\n", ip, ip_to_mac[ip]
+		}
+	}' > "$out_file"
+	rm -f "$tmp_hosts" "$tmp_neigh" "$tmp_neigh6"
+}
+
+rebuild_manifest() {
+	mkdir -p "$ICONS_DIR"
+	local now ts f bn ext mac meta_tsv ips_tsv line k v ip_k mac_v
+	now=$(date +%s 2>/dev/null || printf '1')
+	meta_tsv="/tmp/iconhub_meta_tsv.$$"
+	ips_tsv="/tmp/iconhub_ips_tsv.$$"
+	read_meta_tsv > "$meta_tsv"
+	collect_ip_mac_tsv "$ips_tsv"
+
+	json_cleanup
+	json_init
+	json_add_int version "$now"
+
+	json_add_object icons
+	for f in "$ICONS_DIR"/*.webp "$ICONS_DIR"/*.png "$ICONS_DIR"/*.jpg "$ICONS_DIR"/*.jpeg; do
+		[ -f "$f" ] || continue
+		bn=$(basename "$f")
+		ext=${bn##*.}
+		mac=$(norm_mac "${bn%.*}")
+		is_valid_mac "$mac" || continue
+		ts=$(date -r "$f" +%s 2>/dev/null || printf '%s' "$now")
+		json_add_object "$mac"
+		json_add_string file "icons/${mac}.${ext}"
+		json_add_int v "$ts"
+		json_close_object
+	done
+	json_close_object
+
+	json_add_object names
+	while IFS='|' read -r k v; do
+		[ -n "$k" ] && [ -n "$v" ] && json_add_string "$k" "$v"
+	done < "$meta_tsv"
+	json_close_object
+
+	json_add_object ips
+	while IFS='|' read -r ip_k mac_v; do
+		[ -n "$ip_k" ] && [ -n "$mac_v" ] && json_add_string "$ip_k" "$mac_v"
+	done < "$ips_tsv"
+	json_close_object
+
+	local tmp_manifest="${MANIFEST_FILE}.tmp.$$"
+	json_dump > "$tmp_manifest" && chmod 0644 "$tmp_manifest" && mv -f "$tmp_manifest" "$MANIFEST_FILE" || rm -f "$tmp_manifest"
+	json_cleanup
+	rm -f "$meta_tsv" "$ips_tsv"
+}
+
+collect_wireless_macs() {
+	local out_file="$1"
+	: > "$out_file"
+	if which iwinfo >/dev/null 2>&1; then
+		local wif
+		for wif in $(iwinfo 2>/dev/null | awk '/ESSID:/{print $1}'); do
+			iwinfo "$wif" assoclist 2>/dev/null | awk '/^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}/{print $1}' >> "$out_file"
+		done
+	elif which iw >/dev/null 2>&1; then
+		local wif
+		for wif in $(iw dev 2>/dev/null | awk '$1=="Interface"{print $2}'); do
+			iw dev "$wif" station dump 2>/dev/null | awk '$1=="Station"{print $2}' >> "$out_file"
+		done
+	fi
+}
+
+collect_dhcp_hosts_tsv() {
+	local out_file="$1"
+	: > "$out_file"
+	uci -q show dhcp 2>/dev/null | awk '
+	BEGIN { FS="=" }
+	/^dhcp\.[^.=]+=host$/ {
+		sec = $1
+		sub(/=host$/, "", sec)
+		secs[sec] = 1
+		next
+	}
+	/^dhcp\.[^.=]+\./ {
+		key = $1
+		val = substr($0, length(key) + 2)
+		gsub(/'\''/, "", val)
+		if (match(key, /^dhcp\.[^.]+\./)) {
+			sec = substr(key, 1, RLENGTH - 1)
+			prop = substr(key, RLENGTH + 1)
+			if (prop == "mac") macs[sec] = macs[sec] " " val
+			else if (prop == "ip") ips[sec] = val
+			else if (prop == "name") names[sec] = val
+		}
+	}
+	END {
+		for (s in secs) {
+			n = split(macs[s], arr, /[ \t]+/)
+			for (i = 1; i <= n; i++) {
+				m = toupper(arr[i])
+				gsub(/[^0-9A-F]/, "", m)
+				if (length(m) == 12) {
+					printf "%s\t%s\t%s\n", m, ips[s], names[s]
+				}
+			}
+		}
+	}' > "$out_file"
+}
+
+list_clients() {
+	mkdir -p "$ICONS_DIR"
+	[ -f "$META_FILE" ] || printf '{}\n' > "$META_FILE"
+	if [ ! -f "$MANIFEST_FILE" ] || ! grep -q '"ips"' "$MANIFEST_FILE" 2>/dev/null; then
+		rebuild_manifest
+	fi
+
+	local lan_params lan_ip lan_mask lan_dev dhcp_ignore has_qs lease_file wan_devs
+	lan_params=$(get_lan_params)
+	lan_ip=${lan_params%%|*}
+	lan_params=${lan_params#*|}
+	lan_mask=${lan_params%%|*}
+	lan_dev=${lan_params#*|}
+
+	dhcp_ignore=$(uci -q get dhcp.lan.ignore 2>/dev/null || printf '0')
+	has_qs=0
+	if [ -S "$QS_SOCK" ] && [ -f "$QS_VIEW" ]; then
+		has_qs=1
+	fi
+	lease_file=$(uci -q get dhcp.@dnsmasq[0].leasefile 2>/dev/null || true)
+	[ -n "$lease_file" ] || lease_file="/tmp/dhcp.leases"
+	wan_devs=$(get_wan_devs)
+
+	local tmp_wl tmp_neigh tmp_neigh6 tmp_hosts tmp_meta tmp_qs tmp_icons tmp_rows
+	tmp_wl="/tmp/ih_wl_$$"
+	tmp_neigh="/tmp/ih_neigh_$$"
+	tmp_neigh6="/tmp/ih_neigh6_$$"
+	tmp_hosts="/tmp/ih_hosts_$$"
+	tmp_meta="/tmp/ih_meta_$$"
+	tmp_qs="/tmp/ih_qs_$$"
+	tmp_icons="/tmp/ih_icons_$$"
+	tmp_rows="/tmp/ih_rows_$$"
+
+	collect_wireless_macs "$tmp_wl"
+	ip -4 neigh show 2>/dev/null > "$tmp_neigh" || : > "$tmp_neigh"
+	ip -6 neigh show 2>/dev/null > "$tmp_neigh6" || : > "$tmp_neigh6"
+	collect_dhcp_hosts_tsv "$tmp_hosts"
+	read_meta_tsv > "$tmp_meta"
+	read_qs_aliases_tsv > "$tmp_qs"
+
+	: > "$tmp_icons"
+	local f bn ext mac ts
+	for f in "$ICONS_DIR"/*.webp "$ICONS_DIR"/*.png "$ICONS_DIR"/*.jpg "$ICONS_DIR"/*.jpeg; do
+		[ -f "$f" ] || continue
+		bn=$(basename "$f")
+		ext=${bn##*.}
+		mac=$(norm_mac "${bn%.*}")
+		is_valid_mac "$mac" || continue
+		ts=$(date -r "$f" +%s 2>/dev/null || printf '1')
+		printf '%s\ticons/%s.%s\t%s\n' "$mac" "$mac" "$ext" "$ts" >> "$tmp_icons"
+	done
+
+	awk -v arp_path="/proc/net/arp" -v neigh_path="$tmp_neigh" -v neigh6_path="$tmp_neigh6" -v leases_path="$lease_file" \
+		-v hosts_path="$tmp_hosts" -v wl_path="$tmp_wl" -v meta_path="$tmp_meta" \
+		-v qs_path="$tmp_qs" -v icons_path="$tmp_icons" \
+		-v wan_devs="$wan_devs" -v lan_ip="$lan_ip" -v lan_mask="$lan_mask" '
+	function norm(m,    s) {
+		s = toupper(m)
+		gsub(/[^0-9A-F]/, "", s)
+		return (length(s) == 12 && s != "000000000000" && s != "FFFFFFFFFFFF") ? s : ""
+	}
+	function clean_field(s) {
+		gsub(/[\r\n\t|]/, " ", s)
+		gsub(/^ +| +$/, "", s)
+		return s
+	}
+	function bit_and8(a, b,    res, bit, va, vb) {
+		res = 0; bit = 1
+		while (bit <= 128) {
+			va = int(a / bit) % 2
+			vb = int(b / bit) % 2
+			if (va == 1 && vb == 1) res += bit
+			bit *= 2
+		}
+		return res
+	}
+	function parse_ip(s, arr,    i, n) {
+		if (s !~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) return 0
+		n = split(s, arr, ".")
+		if (n != 4) return 0
+		for (i = 1; i <= 4; i++) {
+			arr[i] += 0
+			if (arr[i] < 0 || arr[i] > 255) return 0
+		}
+		return 1
+	}
+	function in_lan(ip,    oip, i) {
+		if (!has_lan) return 1
+		if (!parse_ip(ip, oip)) return 0
+		for (i = 1; i <= 4; i++) {
+			if (bit_and8(oip[i], mask_oct[i]) != bit_and8(lan_oct[i], mask_oct[i])) return 0
+		}
+		return 1
+	}
+	BEGIN {
+		FS="\t"
+		has_lan = (lan_ip != "" && parse_ip(lan_ip, lan_oct) && parse_ip(lan_mask, mask_oct)) ? 1 : 0
+		nw = split(wan_devs, warr, /[ \t]+/)
+		for (i = 1; i <= nw; i++) if (warr[i] != "") wan_set[warr[i]] = 1
+
+		while ((getline line < icons_path) > 0) {
+			split(line, a, "\t")
+			m = norm(a[1])
+			if (m != "") {
+				macs[m] = 1
+				icon_file[m] = a[2]
+				icon_v[m] = a[3]
+			}
+		}
+		close(icons_path)
+
+		while ((getline line < meta_path) > 0) {
+			split(line, a, "|")
+			m = norm(a[1])
+			if (m != "" && a[2] != "") {
+				macs[m] = 1
+				meta_name[m] = clean_field(a[2])
+			}
+		}
+		close(meta_path)
+
+		while ((getline line < qs_path) > 0) {
+			split(line, a, "|")
+			m = norm(a[1])
+			if (m != "" && a[2] != "") {
+				macs[m] = 1
+				qs_name[m] = clean_field(a[2])
+			}
+		}
+		close(qs_path)
+
+		while ((getline line < hosts_path) > 0) {
+			split(line, a, "\t")
+			m = norm(a[1])
+			if (m != "") {
+				macs[m] = 1
+				is_static[m] = 1
+				if (a[2] ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) {
+					static_ip[m] = a[2]
+					ip_map[m] = a[2]
+				}
+				if (a[3] != "" && a[3] != "*") host_name[m] = clean_field(a[3])
+			}
+		}
+		close(hosts_path)
+
+		while ((getline line < leases_path) > 0) {
+			n = split(line, f, /[ \t]+/)
+			if (n >= 4) {
+				m = norm(f[2])
+				if (m != "") {
+					macs[m] = 1
+					if (f[3] ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) ip_map[m] = f[3]
+					if (f[4] != "" && f[4] != "*") lease_hn[m] = clean_field(f[4])
+				}
+			}
+		}
+		close(leases_path)
+
+		while ((getline line < wl_path) > 0) {
+			m = norm(line)
+			if (m != "") {
+				macs[m] = 1
+				wl_online[m] = 1
+			}
+		}
+		close(wl_path)
+
+		lno = 0
+		while ((getline line < arp_path) > 0) {
+			lno++
+			if (lno == 1) continue
+			n = split(line, f, /[ \t]+/)
+			if (n >= 6) {
+				ip = f[1]; flags = f[3]; m = norm(f[4]); dev = f[6]
+				if (m == "" || wan_set[dev]) continue
+				if (!in_lan(ip) || ip == lan_ip) continue
+				macs[m] = 1
+				if (ip_map[m] == "" || flags == "0x2") ip_map[m] = ip
+				if (flags == "0x2") arp_online[m] = 1
+			}
+		}
+		close(arp_path)
+
+		while ((getline line < neigh_path) > 0) {
+			# e.g. 192.168.50.10 dev br-lan lladdr 72:34:fd:21:7e:9f REACHABLE
+			gsub(/[ \t\r]+$/, "", line)
+			n = split(line, f, /[ \t]+/)
+			ip = f[1]; dev = ""; mac_raw = ""; st = ""
+			for (i = 2; i <= n; i++) {
+				if (f[i] == "dev" && i + 1 <= n) dev = f[++i]
+				else if (f[i] == "lladdr" && i + 1 <= n) mac_raw = f[++i]
+				else if (i == n) st = f[i]
+			}
+			m = norm(mac_raw)
+			if (m == "" || wan_set[dev]) continue
+			if (!in_lan(ip) || ip == lan_ip) continue
+			macs[m] = 1
+			if (ip_map[m] == "" || st == "REACHABLE" || st == "DELAY" || st == "PROBE") ip_map[m] = ip
+			if (st == "REACHABLE" || st == "STALE" || st == "DELAY" || st == "PROBE") {
+				if (arp_online[m] || st != "STALE") neigh_online[m] = 1
+			}
+		}
+		close(neigh_path)
+
+		while ((getline line < neigh6_path) > 0) {
+			# e.g. fe80::2a40:ddff:fe1c:1d86 dev br-lan lladdr 28:40:dd:1c:1d:86 STALE
+			gsub(/[ \t\r]+$/, "", line)
+			n = split(line, f, /[ \t]+/)
+			ip6 = tolower(f[1]); dev = ""; mac_raw = ""; st = ""
+			if (ip6 ~ /^ff/ || ip6 == "::1") continue
+			for (i = 2; i <= n; i++) {
+				if (f[i] == "dev" && i + 1 <= n) dev = f[++i]
+				else if (f[i] == "lladdr" && i + 1 <= n) mac_raw = f[++i]
+				else if (i == n) st = f[i]
+			}
+			m = norm(mac_raw)
+			if (m == "" || wan_set[dev]) continue
+			if (st == "FAILED" || st == "INCOMPLETE") continue
+			macs[m] = 1
+			if (ip6_map[m] == "" || st == "REACHABLE" || st == "DELAY" || st == "PROBE") ip6_map[m] = ip6
+			if (st == "REACHABLE" || st == "STALE" || st == "DELAY" || st == "PROBE") {
+				neigh6_online[m] = 1
+			}
+		}
+		close(neigh6_path)
+
+		for (m in macs) {
+			online = (arp_online[m] || neigh_online[m] || neigh6_online[m] || wl_online[m]) ? 1 : 0
+			disp_ip = (ip_map[m] != "" && ip_map[m] != "0.0.0.0") ? ip_map[m] : ip6_map[m]
+			if (disp_ip == "") online = 0
+			hn = (lease_hn[m] != "") ? lease_hn[m] : host_name[m]
+			alias = (meta_name[m] != "") ? meta_name[m] : qs_name[m]
+			disp = (alias != "") ? alias : ((hn != "") ? hn : "")
+			printf "%s|%s|%d|%d|%s|%s|%s|%s|%s|%s\n", \
+				m, disp_ip, online, (is_static[m] ? 1 : 0), \
+				(static_ip[m] ? static_ip[m] : ""), disp, alias, hn, \
+				(icon_file[m] ? icon_file[m] : ""), (icon_v[m] ? icon_v[m] : "0")
+		}
+	}' > "$tmp_rows"
+
+	json_cleanup
+	json_init
+	json_add_string lan_ip "$lan_ip"
+	json_add_string lan_mask "$lan_mask"
+	json_add_string lan_dev "$lan_dev"
+	json_add_boolean dhcp_ignored "$([ "$dhcp_ignore" = "1" ] && printf '1' || printf '0')"
+	json_add_boolean has_quickstart "$has_qs"
+	json_add_array clients
+
+	local r_mac r_ip r_online r_static r_sip r_disp r_alias r_hn r_icon r_iv
+	while IFS='|' read -r r_mac r_ip r_online r_static r_sip r_disp r_alias r_hn r_icon r_iv; do
+		[ -n "$r_mac" ] || continue
+		json_add_object ""
+		json_add_string mac "$r_mac"
+		json_add_string ip "$r_ip"
+		json_add_boolean online "$r_online"
+		json_add_boolean is_static "$r_static"
+		json_add_string static_ip "$r_sip"
+		json_add_string name "$r_disp"
+		json_add_string alias "$r_alias"
+		json_add_string hostname "$r_hn"
+		json_add_string icon_file "$r_icon"
+		json_add_int icon_v "${r_iv:-0}"
+		json_close_object
+	done < "$tmp_rows"
+
+	json_close_array
+	json_dump
+	json_cleanup
+
+	rm -f "$tmp_wl" "$tmp_neigh" "$tmp_neigh6" "$tmp_hosts" "$tmp_meta" "$tmp_qs" "$tmp_icons" "$tmp_rows"
+}
+
+get_config() {
+	local repo branch mirror custom_mirror icon_size qs_hook status_hook has_qs themes f tname seen_themes=""
+	repo=$(uci -q get iconhub.main.repo 2>/dev/null || printf 'Rabbit-Spec/ASUS_Router_Icon')
+	branch=$(uci -q get iconhub.main.branch 2>/dev/null || printf 'main')
+	mirror=$(uci -q get iconhub.main.mirror 2>/dev/null || printf 'auto')
+	custom_mirror=$(uci -q get iconhub.main.custom_mirror 2>/dev/null || printf '')
+	icon_size=$(uci -q get iconhub.main.icon_size 2>/dev/null || printf '128')
+	qs_hook=$(uci -q get iconhub.main.quickstart_hook 2>/dev/null || printf '1')
+	status_hook=$(uci -q get iconhub.main.luci_status_hook 2>/dev/null || printf '1')
+	has_qs=0
+	if [ -S "$QS_SOCK" ] && [ -f "$QS_VIEW" ]; then
+		has_qs=1
+	fi
+
+	themes=""
+	for f in /usr/share/ucode/luci/template/themes/*/footer.ut /usr/lib/lua/luci/view/themes/*/footer.htm; do
+		[ -f "$f" ] || continue
+		tname=$(basename "$(dirname "$f")")
+		case " $seen_themes " in
+			*" $tname "*) continue ;;
+		esac
+		seen_themes="${seen_themes:+$seen_themes }$tname"
+	done
+
+	json_cleanup
+	json_init
+	json_add_string version "$ICONHUB_VERSION"
+	json_add_string repo "$repo"
+	json_add_string branch "$branch"
+	json_add_string mirror "$mirror"
+	json_add_string custom_mirror "$custom_mirror"
+	json_add_string icon_size "$icon_size"
+	json_add_string quickstart_hook "$qs_hook"
+	json_add_string luci_status_hook "$status_hook"
+	json_add_boolean has_quickstart "$has_qs"
+	json_add_array detected_themes
+	for tname in $(printf '%s\n' $seen_themes | sort); do
+		[ -n "$tname" ] && json_add_string "" "$tname"
+	done
+	json_close_array
+	json_dump
+	json_cleanup
+}
+
+save_config() {
+	local input repo branch mirror custom_mirror icon_size qs_hook status_hook
+	input=$(cat 2>/dev/null || true)
+	repo=$(printf '%s' "$input" | jsonfilter -e '@.repo' 2>/dev/null | tr -d ' \r\n\t' || true)
+	branch=$(printf '%s' "$input" | jsonfilter -e '@.branch' 2>/dev/null | tr -d ' \r\n\t' || true)
+	mirror=$(printf '%s' "$input" | jsonfilter -e '@.mirror' 2>/dev/null | tr -d ' \r\n\t' || true)
+	custom_mirror=$(printf '%s' "$input" | jsonfilter -e '@.custom_mirror' 2>/dev/null | tr -d ' \r\n\t' | sed 's:/*$::' || true)
+	icon_size=$(printf '%s' "$input" | jsonfilter -e '@.icon_size' 2>/dev/null | tr -d ' \r\n\t' || true)
+	qs_hook=$(printf '%s' "$input" | jsonfilter -e '@.quickstart_hook' 2>/dev/null | tr -d ' \r\n\t' || true)
+	status_hook=$(printf '%s' "$input" | jsonfilter -e '@.luci_status_hook' 2>/dev/null | tr -d ' \r\n\t' || true)
+
+	printf '%s' "$repo" | grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$' || repo="Rabbit-Spec/ASUS_Router_Icon"
+	printf '%s' "$branch" | grep -Eq '^[A-Za-z0-9._/-]+$' || branch="main"
+	case "$mirror" in
+		auto|fastly|gcore|cdn|ghfast|ghproxy|raw|custom) ;;
+		*) mirror="auto" ;;
+	esac
+	case "$icon_size" in
+		64|96|128) ;;
+		*) icon_size="128" ;;
+	esac
+	case "$custom_mirror" in
+		http://*|https://*) ;;
+		*) custom_mirror="" ;;
+	esac
+	if [ -n "$custom_mirror" ] && printf '%s' "$custom_mirror" | grep -Eq '['\''"[:space:];<>`$\\]'; then
+		custom_mirror=""
+	fi
+	[ "$qs_hook" = "0" ] || qs_hook="1"
+	[ "$status_hook" = "0" ] || status_hook="1"
+
+	uci -q batch <<-EOF
+		set iconhub.main=iconhub
+		set iconhub.main.repo='$repo'
+		set iconhub.main.branch='$branch'
+		set iconhub.main.mirror='$mirror'
+		set iconhub.main.custom_mirror='$custom_mirror'
+		set iconhub.main.icon_size='$icon_size'
+		set iconhub.main.quickstart_hook='$qs_hook'
+		set iconhub.main.luci_status_hook='$status_hook'
+		commit iconhub
+	EOF
+
+	/etc/init.d/iconhub reload >/dev/null 2>&1 || true
+
+	json_cleanup
+	json_init
+	json_add_boolean ok 1
+	json_dump
+	json_cleanup
+}
+
+save_icon() {
+	mkdir -p "$ICONS_DIR"
+	local input mac data_uri ext b64 tmp_file
+	input=$(cat 2>/dev/null || true)
+	mac=$(norm_mac "$(printf '%s' "$input" | jsonfilter -e '@.mac' 2>/dev/null || true)")
+	data_uri=$(printf '%s' "$input" | jsonfilter -e '@.data_uri' 2>/dev/null || true)
+
+	if ! is_valid_mac "$mac"; then
+		printf '{"ok":false,"error":"INVALID_MAC"}\n'
+		return
+	fi
+
+	case "$data_uri" in
+		data:image/webp\;base64,*)
+			ext="webp"
+			b64=${data_uri#data:image/webp;base64,}
+			;;
+		data:image/png\;base64,*)
+			ext="png"
+			b64=${data_uri#data:image/png;base64,}
+			;;
+		data:image/jpeg\;base64,*)
+			ext="jpg"
+			b64=${data_uri#data:image/jpeg;base64,}
+			;;
+		data:image/jpg\;base64,*)
+			ext="jpg"
+			b64=${data_uri#data:image/jpg;base64,}
+			;;
+		*)
+			printf '{"ok":false,"error":"INVALID_DATA_URI"}\n'
+			return
+			;;
+	esac
+
+	if [ "${#b64}" -lt 16 ] || [ "${#b64}" -gt 131072 ]; then
+		printf '{"ok":false,"error":"INVALID_ICON_SIZE"}\n'
+		return
+	fi
+
+	tmp_file="${ICONS_DIR}/.${mac}.tmp.$$"
+	if ! printf '%s' "$b64" | b64_decode_to_file "$tmp_file" || [ ! -s "$tmp_file" ]; then
+		rm -f "$tmp_file"
+		printf '{"ok":false,"error":"DECODE_FAILED"}\n'
+		return
+	fi
+
+	rm -f "${ICONS_DIR}/${mac}.webp" "${ICONS_DIR}/${mac}.png" "${ICONS_DIR}/${mac}.jpg" "${ICONS_DIR}/${mac}.jpeg"
+	chmod 0644 "$tmp_file" 2>/dev/null || true
+	mv -f "$tmp_file" "${ICONS_DIR}/${mac}.${ext}" || {
+		rm -f "$tmp_file"
+		printf '{"ok":false,"error":"WRITE_FAILED"}\n'
+		return
+	}
+
+	rebuild_manifest
+	json_cleanup
+	json_init
+	json_add_boolean ok 1
+	json_add_string icon_file "icons/${mac}.${ext}"
+	json_add_int icon_v "$(date -r "${ICONS_DIR}/${mac}.${ext}" +%s 2>/dev/null || date +%s)"
+	json_dump
+	json_cleanup
+}
+
+delete_icon() {
+	local input mac
+	input=$(cat 2>/dev/null || true)
+	mac=$(norm_mac "$(printf '%s' "$input" | jsonfilter -e '@.mac' 2>/dev/null || true)")
+	if ! is_valid_mac "$mac"; then
+		printf '{"ok":false,"error":"INVALID_MAC"}\n'
+		return
+	fi
+	rm -f "${ICONS_DIR}/${mac}.webp" "${ICONS_DIR}/${mac}.png" "${ICONS_DIR}/${mac}.jpg" "${ICONS_DIR}/${mac}.jpeg"
+	rebuild_manifest
+	printf '{"ok":true}\n'
+}
+
+update_meta_json() {
+	local target_mac="$1" new_name="$2"
+	local tmp_tsv tmp_json k v found=0
+	mkdir -p "$ICONHUB_DIR"
+	tmp_tsv="/tmp/ih_meta_upd.$$"
+	read_meta_tsv > "$tmp_tsv"
+
+	json_cleanup
+	json_init
+	while IFS='|' read -r k v; do
+		[ -n "$k" ] || continue
+		if [ "$k" = "$target_mac" ]; then
+			found=1
+			[ -n "$new_name" ] && json_add_string "$k" "$new_name"
+		else
+			[ -n "$v" ] && json_add_string "$k" "$v"
+		fi
+	done < "$tmp_tsv"
+	if [ "$found" -eq 0 ] && [ -n "$new_name" ]; then
+		json_add_string "$target_mac" "$new_name"
+	fi
+	tmp_json="${META_FILE}.tmp.$$"
+	json_dump > "$tmp_json" && chmod 0644 "$tmp_json" && mv -f "$tmp_json" "$META_FILE" || rm -f "$tmp_json"
+	json_cleanup
+	rm -f "$tmp_tsv"
+}
+
+validate_lan_ip() {
+	local ip="$1" exclude_mac="$2" lan_params lan_ip lan_mask tmp_hosts
+	lan_params=$(get_lan_params)
+	lan_ip=${lan_params%%|*}
+	lan_params=${lan_params#*|}
+	lan_mask=${lan_params%%|*}
+	tmp_hosts="/tmp/ih_vhosts_$$"
+	collect_dhcp_hosts_tsv "$tmp_hosts"
+
+	local res
+	res=$(awk -v ip="$ip" -v ex="$exclude_mac" -v lan_ip="$lan_ip" -v lan_mask="$lan_mask" -v hosts_path="$tmp_hosts" '
+	function parse_ip(s, arr,    i, n) {
+		if (s !~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) return 0
+		n = split(s, arr, ".")
+		if (n != 4) return 0
+		for (i = 1; i <= 4; i++) {
+			arr[i] += 0
+			if (arr[i] < 0 || arr[i] > 255) return 0
+		}
+		return 1
+	}
+	function to_u32(arr) {
+		return ((arr[1] * 256 + arr[2]) * 256 + arr[3]) * 256 + arr[4]
+	}
+	function bit_and8(a, b,    res, bit, va, vb) {
+		res = 0; bit = 1
+		while (bit <= 128) {
+			va = int(a / bit) % 2
+			vb = int(b / bit) % 2
+			if (va == 1 && vb == 1) res += bit
+			bit *= 2
+		}
+		return res
+	}
+	BEGIN {
+		if (!parse_ip(ip, o)) { print "INVALID_IP"; exit }
+		if (o[1] == 0 || o[1] == 127 || o[1] >= 224) { print "INVALID_IP"; exit }
+		if (lan_ip != "" && parse_ip(lan_ip, lo) && parse_ip(lan_mask, mo)) {
+			for (i = 1; i <= 4; i++) {
+				no[i] = bit_and8(lo[i], mo[i])
+				bo[i] = no[i] + (255 - mo[i])
+				io[i] = bit_and8(o[i], mo[i])
+				if (io[i] != no[i]) { print "IP_OUT_OF_SUBNET"; exit }
+			}
+			ipu = to_u32(o)
+			if (ipu == to_u32(lo) || ipu == to_u32(no) || ipu == to_u32(bo)) {
+				print "IP_IS_GATEWAY"; exit
+			}
+		}
+		FS="\t"
+		while ((getline line < hosts_path) > 0) {
+			split(line, f, "\t")
+			if (f[1] != "" && f[1] != ex && f[2] == ip) {
+				print "IP_CONFLICT:" f[1]; exit
+			}
+		}
+		close(hosts_path)
+		print "OK"
+	}')
+	rm -f "$tmp_hosts"
+	printf '%s' "$res"
+}
+
+apply_uci_dhcp_host() {
+	local target_mac="$1" mode="$2" new_ip="$3" rfc_name="$4"
+	local mac_colon sec_list sec m_list m new_list found_sec=""
+	mac_colon=$(colon_mac_lower "$target_mac")
+
+	sec_list=$(uci -q show dhcp 2>/dev/null | sed -n 's/^dhcp\.\([^.=]*\)=host$/\1/p')
+	# Iterate in reverse order when deleting to keep indices stable
+	for sec in $(printf '%s\n' "$sec_list" | awk '{a[NR]=$0} END{for(i=NR;i>=1;i--) print a[i]}'); do
+		m_list=$(uci -q get "dhcp.${sec}.mac" 2>/dev/null || true)
+		new_list=""
+		local matched=0
+		for m in $m_list; do
+			if [ "$(norm_mac "$m")" = "$target_mac" ]; then
+				matched=1
+			else
+				new_list="${new_list:+$new_list }$m"
+			fi
+		done
+		if [ "$matched" -eq 1 ]; then
+			if [ "$mode" = "unbind" ] || [ -n "$found_sec" ]; then
+				if [ -z "$new_list" ]; then
+					uci -q delete "dhcp.${sec}"
+				else
+					uci -q delete "dhcp.${sec}.mac"
+					for m in $new_list; do
+						uci -q add_list "dhcp.${sec}.mac=$m"
+					done
+				fi
+			else
+				found_sec="$sec"
+			fi
+		fi
+	done
+
+	if [ "$mode" = "bind" ]; then
+		if [ -n "$found_sec" ]; then
+			uci -q set "dhcp.${found_sec}.ip=$new_ip"
+			if [ -n "$rfc_name" ]; then
+				uci -q set "dhcp.${found_sec}.name=$rfc_name"
+			fi
+		else
+			local new_sec
+			new_sec=$(uci -q add dhcp host)
+			uci -q add_list "dhcp.${new_sec}.mac=$mac_colon"
+			uci -q set "dhcp.${new_sec}.ip=$new_ip"
+			if [ -n "$rfc_name" ]; then
+				uci -q set "dhcp.${new_sec}.name=$rfc_name"
+			fi
+		fi
+	fi
+
+	uci -q commit dhcp
+	/etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
+}
+
+sync_maofan_alias() {
+	local mac12="$1" new_name="$2" mac_lower sec_id old_icon old_access payload
+	ubus -S list maofan >/dev/null 2>&1 || return 0
+	mac_lower=$(printf '%s' "$mac12" | tr 'A-F' 'a-f')
+	sec_id="d_${mac_lower}"
+	old_icon=$(uci -q get "maofan.${sec_id}.icon" 2>/dev/null || printf 'auto')
+	old_access=$(uci -q get "maofan.${sec_id}.access" 2>/dev/null || printf 'auto')
+	[ -n "$old_icon" ] || old_icon="auto"
+	[ -n "$old_access" ] || old_access="auto"
+
+	json_cleanup
+	json_init
+	json_add_string mac "$(colon_mac_lower "$mac12")"
+	json_add_string name "$new_name"
+	json_add_string icon "$old_icon"
+	json_add_string access "$old_access"
+	payload=$(json_dump)
+	json_cleanup
+
+	ubus -S call maofan device_save "$payload" >/dev/null 2>&1 || true
+}
+
+save_client_meta() {
+	local input mac name_set name dhcp_mode dhcp_ip rfc_name=""
+	input=$(cat 2>/dev/null || true)
+	mac=$(norm_mac "$(printf '%s' "$input" | jsonfilter -e '@.mac' 2>/dev/null || true)")
+	name_set=$(printf '%s' "$input" | jsonfilter -e '@.name_set' 2>/dev/null || printf '0')
+	name=$(printf '%s' "$input" | jsonfilter -e '@.name' 2>/dev/null || true)
+	dhcp_mode=$(printf '%s' "$input" | jsonfilter -e '@.dhcp_mode' 2>/dev/null || printf 'keep')
+	dhcp_ip=$(printf '%s' "$input" | jsonfilter -e '@.dhcp_ip' 2>/dev/null | tr -d ' \r\n\t' || true)
+
+	if ! is_valid_mac "$mac"; then
+		printf '{"ok":false,"error":"INVALID_MAC"}\n'
+		return
+	fi
+
+	if [ "$name_set" = "1" ]; then
+		if printf '%s' "$name" | grep -Eq '[<>"'\''\\;|]'; then
+			printf '{"ok":false,"error":"INVALID_NAME_CHAR"}\n'
+			return
+		fi
+		local blen
+		blen=$(printf '%s' "$name" | wc -c | tr -d ' ')
+		if [ "$blen" -gt 64 ]; then
+			printf '{"ok":false,"error":"NAME_TOO_LONG"}\n'
+			return
+		fi
+	fi
+
+	if [ "$dhcp_mode" = "bind" ]; then
+		local vres
+		vres=$(validate_lan_ip "$dhcp_ip" "$mac")
+		if [ "$vres" != "OK" ]; then
+			json_cleanup
+			json_init
+			json_add_boolean ok 0
+			json_add_string error "$vres"
+			json_dump
+			json_cleanup
+			return
+		fi
+	elif [ "$dhcp_mode" != "unbind" ]; then
+		dhcp_mode="keep"
+	fi
+
+	if [ "$name_set" = "1" ]; then
+		update_meta_json "$mac" "$name"
+		rebuild_manifest
+		sync_maofan_alias "$mac" "$name"
+		if printf '%s' "$name" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9-]{0,62}$'; then
+			rfc_name="$name"
+		fi
+	fi
+
+	if [ "$dhcp_mode" = "bind" ] || [ "$dhcp_mode" = "unbind" ]; then
+		apply_uci_dhcp_host "$mac" "$dhcp_mode" "$dhcp_ip" "$rfc_name"
+	fi
+
+	printf '{"ok":true}\n'
+}
+
+proxy_fetch() {
+	local input url tmp_bin b64 sz
+	input=$(cat 2>/dev/null || true)
+	url=$(printf '%s' "$input" | jsonfilter -e '@.url' 2>/dev/null | tr -d '\r\n' || true)
+
+	case "$url" in
+		http://*|https://*) ;;
+		*)
+			printf '{"ok":false,"error":"INVALID_URL"}\n'
+			return
+			;;
+	esac
+
+	if printf '%s' "$url" | grep -Eq '[[:space:]"'\''<>]'; then
+		printf '{"ok":false,"error":"UNSAFE_URL"}\n'
+		return
+	fi
+
+	if ! which curl >/dev/null 2>&1; then
+		printf '{"ok":false,"error":"NO_CURL"}\n'
+		return
+	fi
+
+	tmp_bin="/tmp/ih_fetch_$$.bin"
+	if ! curl -fsSL --connect-timeout 8 --max-time 15 "$url" 2>/dev/null | head -c 524289 > "$tmp_bin"; then
+		rm -f "$tmp_bin"
+		printf '{"ok":false,"error":"FETCH_FAILED"}\n'
+		return
+	fi
+
+	sz=$(wc -c < "$tmp_bin" | tr -d ' ')
+	if [ -z "$sz" ] || [ "$sz" -eq 0 ]; then
+		rm -f "$tmp_bin"
+		printf '{"ok":false,"error":"EMPTY_RESPONSE"}\n'
+		return
+	fi
+	if [ "$sz" -gt 524288 ]; then
+		rm -f "$tmp_bin"
+		printf '{"ok":false,"error":"RESPONSE_TOO_LARGE"}\n'
+		return
+	fi
+
+	b64=$(b64_encode_file "$tmp_bin")
+	rm -f "$tmp_bin"
+	if [ -z "$b64" ]; then
+		printf '{"ok":false,"error":"ENCODE_FAILED"}\n'
+		return
+	fi
+
+	json_cleanup
+	json_init
+	json_add_boolean ok 1
+	json_add_string b64 "$b64"
+	json_dump
+	json_cleanup
+}
+
+proxy_index() {
+	local input url tmp_idx sz ts
+	input=$(cat 2>/dev/null || true)
+	url=$(printf '%s' "$input" | jsonfilter -e '@.url' 2>/dev/null | tr -d '\r\n' || true)
+
+	case "$url" in
+		http://*|https://*) ;;
+		*)
+			printf '{"ok":false,"error":"INVALID_URL"}\n'
+			return
+			;;
+	esac
+
+	if printf '%s' "$url" | grep -Eq '['\''"[:space:];<>`$\\]'; then
+		printf '{"ok":false,"error":"UNSAFE_URL"}\n'
+		return
+	fi
+
+	if ! which curl >/dev/null 2>&1; then
+		printf '{"ok":false,"error":"NO_CURL"}\n'
+		return
+	fi
+
+	mkdir -p "$CACHE_DIR" /www/luci-static/iconhub
+	chmod 0755 "$CACHE_DIR" 2>/dev/null || true
+	if [ ! -e "$CACHE_LINK" ]; then
+		ln -sf "$CACHE_DIR" "$CACHE_LINK"
+	fi
+
+	tmp_idx="${CACHE_DIR}/.icons.json.tmp.$$"
+	if ! curl -fsSL --connect-timeout 10 --max-time 30 -o "$tmp_idx" "$url" 2>/dev/null; then
+		rm -f "$tmp_idx"
+		printf '{"ok":false,"error":"FETCH_FAILED"}\n'
+		return
+	fi
+
+	sz=$(wc -c < "$tmp_idx" 2>/dev/null | tr -d ' ')
+	if [ -z "$sz" ] || [ "$sz" -eq 0 ]; then
+		rm -f "$tmp_idx"
+		printf '{"ok":false,"error":"EMPTY_RESPONSE"}\n'
+		return
+	fi
+	if [ "$sz" -gt 4194304 ]; then
+		rm -f "$tmp_idx"
+		printf '{"ok":false,"error":"RESPONSE_TOO_LARGE"}\n'
+		return
+	fi
+	if ! head -c 64 "$tmp_idx" 2>/dev/null | grep -Eq '^[[:space:]]*\{'; then
+		rm -f "$tmp_idx"
+		printf '{"ok":false,"error":"INVALID_JSON"}\n'
+		return
+	fi
+
+	chmod 0644 "$tmp_idx" 2>/dev/null || true
+	mv -f "$tmp_idx" "${CACHE_DIR}/icons.json" || {
+		rm -f "$tmp_idx"
+		printf '{"ok":false,"error":"WRITE_FAILED"}\n'
+		return
+	}
+
+	ts=$(date +%s 2>/dev/null || printf '1')
+	json_cleanup
+	json_init
+	json_add_boolean ok 1
+	json_add_string url "/luci-static/iconhub/cache/icons.json?v=${ts}"
+	json_dump
+	json_cleanup
+}
+
+case "$1" in
+	list)
+		printf '{"list_clients":{},"get_config":{},"save_config":{"repo":"str","branch":"str","mirror":"str","custom_mirror":"str","icon_size":"str","quickstart_hook":"str","luci_status_hook":"str"},"save_icon":{"mac":"str","data_uri":"str"},"delete_icon":{"mac":"str"},"save_client_meta":{"mac":"str","name_set":"str","name":"str","dhcp_mode":"str","dhcp_ip":"str"},"proxy_fetch":{"url":"str"},"proxy_index":{"url":"str"}}\n'
+		;;
+	call)
+		case "$2" in
+			list_clients) list_clients ;;
+			get_config) get_config ;;
+			save_config) save_config ;;
+			save_icon) save_icon ;;
+			delete_icon) delete_icon ;;
+			save_client_meta) save_client_meta ;;
+			proxy_fetch) proxy_fetch ;;
+			proxy_index) proxy_index ;;
+			*) printf '{"error":"unknown_method"}\n' ;;
+		esac
+		;;
+	rebuild)
+		rebuild_manifest >/dev/null 2>&1 || true
+		;;
+	*)
+		exit 1
+		;;
+esac

@@ -1,0 +1,159 @@
+#!/bin/sh /etc/rc.common
+
+START=99
+STOP=10
+USE_PROCD=1
+
+PROG=/usr/bin/portal_engine
+HELPER=/usr/libexec/portalbitrate-helper
+STATE_DIR=/var/run/portalbitrate
+PID_DIR=/var/run/syspulse-portal
+PID_FILE="$PID_DIR/syspulse_psportal.pid"
+STATUS_FILE="$STATE_DIR/status.json"
+LOG_FILE="$STATE_DIR/engine.log"
+
+is_valid_ipv4() {
+	[ -n "$1" ] || return 1
+	printf '%s\n' "$1" | awk -F. '
+		BEGIN { ok = 0 }
+		NR == 1 && NF == 4 {
+			ok = 1
+			for (i = 1; i <= 4; i++) {
+				if ($i !~ /^[0-9]+$/ || $i + 0 < 0 || $i + 0 > 255) { ok = 0; break }
+			}
+			if (ok) {
+				a = $1 + 0; b = $2 + 0
+				if (a == 0 || a == 127 || a >= 224) ok = 0
+				if (a == 169 && b == 254) ok = 0
+			}
+		}
+		NR > 1 { ok = 0 }
+		END { exit (ok ? 0 : 1) }
+	'
+}
+
+normalize_mac() {
+	printf '%s' "$1" | tr 'A-F-' 'a-f:' | awk '
+		/^[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]$/ { print $0; exit 0 }
+		{ exit 1 }
+	'
+}
+
+start_service() {
+	local enabled iface bitrate mode stream_track ps5_ip ps5_mac ps5_mac_ip portal_ip portal_mac portal_mac_ip debug
+	local engine_mode stale_changed=0
+
+	config_load portalbitrate
+	config_get_bool enabled main enabled 0
+	[ "$enabled" -eq 1 ] || {
+		"$HELPER" write_stopped >/dev/null 2>&1 || true
+		return 0
+	}
+
+	config_get iface main iface 'br-lan'
+	config_get bitrate main bitrate '100M'
+	config_get mode main mode 'direct'
+	config_get_bool stream_track main stream_track 1
+	config_get ps5_ip main ps5_ip ''
+	config_get ps5_mac main ps5_mac ''
+	config_get ps5_mac_ip main ps5_mac_ip ''
+	config_get portal_ip main portal_ip ''
+	config_get portal_mac main portal_mac ''
+	config_get portal_mac_ip main portal_mac_ip ''
+	config_get_bool debug main debug 0
+
+	[ -n "$iface" ] || iface="br-lan"
+	if [ ! -d "/sys/class/net/$iface" ]; then
+		logger -t portalbitrate "interface '$iface' not found, aborting start"
+		return 1
+	fi
+	if ! is_valid_ipv4 "$ps5_ip" || ! is_valid_ipv4 "$portal_ip" || [ "$ps5_ip" = "$portal_ip" ]; then
+		logger -t portalbitrate "invalid or identical ps5_ip/portal_ip, aborting start"
+		return 1
+	fi
+	[ -x "$PROG" ] || {
+		logger -t portalbitrate "engine binary $PROG missing"
+		return 1
+	}
+
+	case "$bitrate" in
+		65M|100M|200M) ;;
+		*) bitrate="100M" ;;
+	esac
+
+	case "$mode" in
+		compat|nat) engine_mode="compat" ;;
+		*) engine_mode="direct" ;;
+	esac
+
+	ps5_mac=$(normalize_mac "$ps5_mac" 2>/dev/null || true)
+	if [ -n "$ps5_mac" ] && [ "$ps5_mac_ip" != "$ps5_ip" ]; then
+		ps5_mac=""
+		uci -q delete portalbitrate.main.ps5_mac && stale_changed=1
+		uci -q delete portalbitrate.main.ps5_mac_ip && stale_changed=1
+	fi
+
+	portal_mac=$(normalize_mac "$portal_mac" 2>/dev/null || true)
+	if [ -n "$portal_mac" ] && [ "$portal_mac_ip" != "$portal_ip" ]; then
+		portal_mac=""
+		uci -q delete portalbitrate.main.portal_mac && stale_changed=1
+		uci -q delete portalbitrate.main.portal_mac_ip && stale_changed=1
+	fi
+	[ "$stale_changed" -eq 1 ] && uci -q commit portalbitrate || true
+
+	if [ -f "$PID_FILE" ]; then
+		"$PROG" --stop >/dev/null 2>&1 || true
+	fi
+
+	mkdir -p "$STATE_DIR" "$PID_DIR"
+	"$HELPER" disable_gro "$iface" >/dev/null 2>&1 || true
+	if [ "$debug" -eq 1 ]; then
+		"$HELPER" diag_summary >/dev/null 2>&1 || true
+	fi
+
+	local tz="${TZ:-}"
+	[ -z "$tz" ] && [ -r /etc/TZ ] && tz=$(tr -d '\r\n ' < /etc/TZ 2>/dev/null || true)
+	[ -z "$tz" ] && tz=$(uci -q get system.@system[0].timezone || true)
+	[ -n "$tz" ] || tz="CST-8"
+
+	procd_open_instance
+	procd_set_param env TZ="$tz" PATH="/usr/sbin:/usr/bin:/sbin:/bin"
+	procd_set_param command "$PROG" \
+		--interface "$iface" \
+		--bitrate "$bitrate" \
+		--mode "$engine_mode" \
+		--ps5 "$ps5_ip" \
+		--portal "$portal_ip" \
+		--watch \
+		--status-file "$STATUS_FILE" \
+		--log-file "$LOG_FILE" \
+		--learn-cmd "$HELPER"
+	[ -n "$ps5_mac" ] && procd_append_param command --ps5-mac-hint "$ps5_mac"
+	[ -n "$portal_mac" ] && procd_append_param command --portal-mac-hint "$portal_mac"
+	[ "$engine_mode" = "direct" ] && [ "$stream_track" -eq 0 ] && procd_append_param command --no-stream-track
+	[ "$debug" -eq 1 ] && procd_append_param command --debug
+	procd_set_param respawn 3600 5 5
+	procd_set_param term_timeout 5
+	procd_close_instance
+}
+
+stop_service() {
+	local iface ps5_ip portal_ip
+	config_load portalbitrate
+	config_get iface main iface 'br-lan'
+	config_get ps5_ip main ps5_ip ''
+	config_get portal_ip main portal_ip ''
+
+	if [ -x "$PROG" ]; then
+		"$PROG" --stop >/dev/null 2>&1 || true
+		if [ -d "/sys/class/net/$iface" ] && is_valid_ipv4 "$ps5_ip" && is_valid_ipv4 "$portal_ip"; then
+			"$PROG" --restore --interface "$iface" --ps5 "$ps5_ip" --portal "$portal_ip" >/dev/null 2>&1 || true
+		fi
+	fi
+	"$HELPER" restore_gro >/dev/null 2>&1 || true
+	"$HELPER" write_stopped >/dev/null 2>&1 || true
+}
+
+service_triggers() {
+	procd_add_reload_trigger "portalbitrate"
+}

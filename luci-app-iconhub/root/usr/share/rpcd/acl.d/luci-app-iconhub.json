@@ -1,0 +1,17 @@
+{
+	"luci-app-iconhub": {
+		"description": "Grant access to IconHub device icon, alias and DHCP static lease management",
+		"read": {
+			"ubus": {
+				"luci.iconhub": [ "list_clients", "get_config" ]
+			},
+			"uci": [ "iconhub", "dhcp" ]
+		},
+		"write": {
+			"ubus": {
+				"luci.iconhub": [ "save_config", "save_icon", "delete_icon", "save_client_meta", "proxy_fetch", "proxy_index" ]
+			},
+			"uci": [ "iconhub", "dhcp" ]
+		}
+	}
+}

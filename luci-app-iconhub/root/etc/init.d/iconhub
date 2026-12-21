@@ -1,0 +1,133 @@
+#!/bin/sh /etc/rc.common
+
+START=95
+STOP=10
+
+ICONHUB_DIR="/etc/iconhub"
+ICONS_DIR="/etc/iconhub/icons"
+STATIC_DIR="/www/luci-static/iconhub"
+USERICONS_LINK="/www/luci-static/iconhub/usericons"
+CACHE_DIR="/tmp/iconhub-cache"
+CACHE_LINK="/www/luci-static/iconhub/cache"
+
+QS_VIEW="/usr/lib/lua/luci/view/quickstart/main.htm"
+QS_START="<!-- iconhub-quickstart-hook-start -->"
+QS_END="<!-- iconhub-quickstart-hook-end -->"
+QS_TAG='<script src="/luci-static/iconhub/quickstart-hook.js"></script>'
+
+LEGACY_MF_START="<!-- iconhub-maofan-hook-start -->"
+LEGACY_MF_END="<!-- iconhub-maofan-hook-end -->"
+
+THEME_START="<!-- iconhub-theme-hook-start -->"
+THEME_END="<!-- iconhub-theme-hook-end -->"
+THEME_TAG='<script src="/luci-static/iconhub/theme-hook.js"></script>'
+
+ensure_storage() {
+	mkdir -p "$ICONS_DIR" "$STATIC_DIR" "$CACHE_DIR"
+	chmod 0755 "$ICONHUB_DIR" "$ICONS_DIR" "$CACHE_DIR" 2>/dev/null || true
+	if [ ! -f "$ICONHUB_DIR/meta.json" ]; then
+		printf '{}\n' > "$ICONHUB_DIR/meta.json"
+		chmod 0644 "$ICONHUB_DIR/meta.json" 2>/dev/null || true
+	fi
+	if [ ! -f "$ICONHUB_DIR/manifest.json" ]; then
+		printf '{"version":0,"icons":{},"names":{},"ips":{}}\n' > "$ICONHUB_DIR/manifest.json"
+		chmod 0644 "$ICONHUB_DIR/manifest.json" 2>/dev/null || true
+	fi
+	if [ -L "$USERICONS_LINK" ]; then
+		[ "$(readlink "$USERICONS_LINK" 2>/dev/null)" = "$ICONHUB_DIR" ] || {
+			rm -f "$USERICONS_LINK"
+			ln -s "$ICONHUB_DIR" "$USERICONS_LINK"
+		}
+	elif [ ! -e "$USERICONS_LINK" ]; then
+		ln -s "$ICONHUB_DIR" "$USERICONS_LINK"
+	fi
+	if [ -L "$CACHE_LINK" ]; then
+		[ "$(readlink "$CACHE_LINK" 2>/dev/null)" = "$CACHE_DIR" ] || {
+			rm -f "$CACHE_LINK"
+			ln -s "$CACHE_DIR" "$CACHE_LINK"
+		}
+	elif [ ! -e "$CACHE_LINK" ]; then
+		ln -s "$CACHE_DIR" "$CACHE_LINK"
+	fi
+}
+
+strip_hook() {
+	local target="$1" s="$2" e="$3"
+	[ -f "$target" ] || return 0
+	grep -qF "$s" "$target" || return 0
+	local tmp="${target}.iconhub.$$"
+	awk -v s="$s" -v e="$e" '
+		index($0, s) { skip = 1; next }
+		skip && index($0, e) { skip = 0; next }
+		!skip { print }
+	' "$target" > "$tmp" && mv -f "$tmp" "$target" || rm -f "$tmp"
+}
+
+inject_hook() {
+	local target="$1" s="$2" e="$3" tag="$4" anchor="$5"
+	[ -f "$target" ] || return 0
+	strip_hook "$target" "$s" "$e"
+	local tmp="${target}.iconhub.$$"
+	awk -v s="$s" -v e="$e" -v tag="$tag" -v anchor="$anchor" '
+		BEGIN { done = 0 }
+		index($0, anchor) > 0 && !done {
+			print s
+			print tag
+			print e
+			done = 1
+		}
+		{ print }
+		END {
+			if (!done) {
+				print s
+				print tag
+				print e
+			}
+		}
+	' "$target" > "$tmp" && mv -f "$tmp" "$target" || rm -f "$tmp"
+}
+
+sync_theme_hooks() {
+	local enabled="$1" tpl
+	for tpl in /usr/share/ucode/luci/template/themes/*/footer.ut /usr/lib/lua/luci/view/themes/*/footer.htm; do
+		[ -f "$tpl" ] || continue
+		strip_hook "$tpl" "$LEGACY_MF_START" "$LEGACY_MF_END"
+		if [ "$enabled" = "1" ]; then
+			inject_hook "$tpl" "$THEME_START" "$THEME_END" "$THEME_TAG" "</body>"
+		else
+			strip_hook "$tpl" "$THEME_START" "$THEME_END"
+		fi
+	done
+}
+
+sync_hooks() {
+	local qs_en status_en
+	qs_en=$(uci -q get iconhub.main.quickstart_hook 2>/dev/null)
+	[ -n "$qs_en" ] || qs_en="1"
+	if [ "$qs_en" = "1" ]; then
+		inject_hook "$QS_VIEW" "$QS_START" "$QS_END" "$QS_TAG" "<%+footer%>"
+	else
+		strip_hook "$QS_VIEW" "$QS_START" "$QS_END"
+	fi
+
+	status_en=$(uci -q get iconhub.main.luci_status_hook 2>/dev/null)
+	[ -n "$status_en" ] || status_en="1"
+	sync_theme_hooks "$status_en"
+}
+
+start() {
+	ensure_storage
+	/usr/libexec/rpcd/luci.iconhub rebuild >/dev/null 2>&1 || true
+	sync_hooks
+}
+
+reload() {
+	ensure_storage
+	/usr/libexec/rpcd/luci.iconhub rebuild >/dev/null 2>&1 || true
+	sync_hooks
+}
+
+stop() {
+	strip_hook "$QS_VIEW" "$QS_START" "$QS_END"
+	sync_theme_hooks "0"
+}
