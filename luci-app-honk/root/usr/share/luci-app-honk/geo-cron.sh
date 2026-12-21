@@ -25,7 +25,16 @@ clean() {
 
 # Ensure honk-core's built-in geodata auto-update is disabled so LuCI cron is the
 # single scheduler (also overrides existing Doona settings in honk.db on reload).
-disable_core_auto_update() {
+disable_core_auto_update() (
+	. /usr/share/honk/lock.sh
+	# Another configuration operation may be rewriting the file.
+	tries=0
+	until honk_lock_acquire; do
+		tries=$((tries + 1))
+		[ "$tries" -lt 10 ] || exit 0
+		sleep 1
+	done
+	trap 'honk_lock_release >/dev/null 2>&1' 0
 	[ -f "$CONFIG" ] && [ ! -L "$CONFIG" ] || return 0
 	# Respect an existing assets {} block if the user already wrote one.
 	grep -Eq '^[[:space:]]*assets[[:space:]]*\{' "$CONFIG" && return 0
@@ -41,12 +50,13 @@ disable_core_auto_update() {
 		return 0
 	fi
 	mv -f "$tmp" "$CONFIG" || { rm -f "$tmp"; return 0; }
+	honk_lock_release >/dev/null 2>&1
 	# assets.geodata is synced into honk.db at startup (not reload), so restart
 	# once in the background when we first add the block to an existing config.
 	if /bin/pidof honk-core >/dev/null 2>&1 && [ -x /etc/init.d/honk ]; then
 		( /etc/init.d/honk restart >/dev/null 2>&1 || true ) </dev/null >/dev/null 2>&1 &
 	fi
-}
+)
 
 clean
 

@@ -323,6 +323,7 @@ const CSS = [
 		'.dd-sub-status.show{opacity:1}',
 	'.dd-ph-warn{display:none;font-size:12px;line-height:1.6;margin:0 0 8px;padding:10px 12px;border-radius:6px;background:rgba(217,158,0,.08);color:inherit}',
 	'.dd-ph-warn.show{display:block}',
+	'.dd-manual-note{margin:12px 0 0;overflow-wrap:anywhere}',
 	'.dd-ph-warn-title{font-weight:600;margin-bottom:6px;color:#b07d00;font-size:12.5px}',
 	'body.dark .dd-ph-warn-title,html[data-theme="dark"] .dd-ph-warn-title,html[data-bs-theme="dark"] .dd-ph-warn-title,html[data-darkmode="true"] .dd-ph-warn-title{color:#e0b34a}',
 	'.dd-ph-howto{margin:4px 0 8px;opacity:.85}',

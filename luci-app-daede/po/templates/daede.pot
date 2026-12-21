@@ -919,8 +919,5 @@ msgstr ""
 msgid "Cancelled, nothing changed"
 msgstr ""
 
-msgid "Using a hand-written config"
-msgstr ""
-
-msgid "Form settings are not in effect. Active file: %s"
+msgid "Using hand-written %s. Form settings are not in effect."
 msgstr ""

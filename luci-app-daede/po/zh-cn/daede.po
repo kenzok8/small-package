@@ -1627,8 +1627,5 @@ msgstr "继续吗？"
 msgid "Cancelled, nothing changed"
 msgstr "已取消，没有改动"
 
-msgid "Using a hand-written config"
-msgstr "当前使用手写配置"
-
-msgid "Form settings are not in effect. Active file: %s"
-msgstr "表单里的设置没有生效，实际使用：%s"
+msgid "Using hand-written %s. Form settings are not in effect."
+msgstr "正在使用手写配置 %s，表单设置未生效。"

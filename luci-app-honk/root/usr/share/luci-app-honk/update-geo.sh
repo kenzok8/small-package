@@ -38,7 +38,7 @@ fetch_with_fallback() {
 	case "$url" in
 		https://github.com/*)
 			echo "$(date '+%F %T') direct download failed, trying mirror fallback"
-			curl -fsSL --proto '=http,https' --proto-redir '=http,https' --connect-timeout 15 --max-time 180 -o "$out" "https://ghfast.top/${url}"
+			curl -fsSL --proto '=http,https' --proto-redir '=http,https' --connect-timeout 15 --max-time 180 -o "$out" "https://gh-proxy.com/${url}"
 			return $?
 			;;
 	esac

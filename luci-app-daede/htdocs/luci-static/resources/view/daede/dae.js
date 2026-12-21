@@ -513,11 +513,8 @@ function renderDaeImportBanner(cfg) {
 }
 
 function renderManualNotice(cfg) {
-	return E('div', { 'class': 'dd-card dd-import-banner' }, [
-		E('div', { 'class': 'dd-ph-warn-title' }, _('Using a hand-written config')),
-		E('div', { 'class': 'dd-settings-descr', style: 'margin:4px 0 0' },
-			_('Form settings are not in effect. Active file: %s').format(cfg.config_file))
-	]);
+	return E('div', { 'class': 'dd-ph-warn dd-manual-note show' },
+		_('Using hand-written %s. Form settings are not in effect.').format(cfg.config_file));
 }
 
 function highlightDae(src) {

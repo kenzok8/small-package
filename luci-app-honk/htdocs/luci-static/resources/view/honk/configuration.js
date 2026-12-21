@@ -12,37 +12,91 @@ const DAE_LIMIT = 2 * 1024 * 1024;
 const PASTE_LIMIT = 2 * 1024 * 1024;
 const SPEED_BIN = '/usr/share/luci-app-honk/node-speedtest.uc';
 
-function summarizeConfig(raw) {
+/* 只认顶层块，按大括号深度；引号里的 # { } 是内容。返回每块的名称、起止位置和条目。 */
+function parseBlocks(raw) {
 	const text = String(raw || '');
-	const block = function(name) {
-		const m = text.match(new RegExp('^\\s*' + name + '\\s*\\{([\\s\\S]*?)\\n\\}', 'm'));
-		return m ? m[1] : '';
+	const out = [];
+	let cur = null, depth = 0, buf = '', head = '', headAt = -1, bufAt = -1;
+	const flush = function(isBlock) {
+		const t = buf.trim();
+		if (depth === 0 && t) { head = t; headAt = bufAt; }
+		else if (depth === 1 && (t || isBlock)) cur.items.push({ text: t, block: !!isBlock });
+		buf = ''; bufAt = -1;
 	};
-	let subs = 0;
-	let nodes = 0;
-	let rules = 0;
-	const groups = [];
-	block('subscription').split('\n').forEach(function(line) {
-		const t = line.replace(/#.*$/, '').trim();
-		if (t && /(https?|file):\/\//i.test(t))
-			subs++;
+	for (let i = 0; i < text.length; i++) {
+		const c = text[i];
+		if (c === '\n') { flush(false); continue; }
+		if (c === '#') {
+			while (i + 1 < text.length && text[i + 1] !== '\n') i++;
+			continue;
+		}
+		if (c === '{') {
+			flush(true);
+			if (depth++ === 0) {
+				cur = { name: head, start: headAt < 0 ? i : headAt, end: text.length, items: [] };
+				out.push(cur);
+				head = ''; headAt = -1;
+			}
+			continue;
+		}
+		if (c === '}') {
+			flush(false);
+			if (depth > 0 && --depth === 0) cur.end = i + 1;
+			continue;
+		}
+		if (bufAt < 0 && c.trim()) bufAt = i;
+		if (c === "'" || c === '"') {
+			const line = text.indexOf('\n', i), close = text.indexOf(c, i + 1);
+			const stop = close > 0 && (line < 0 || close < line) ? close : (line < 0 ? text.length : line) - 1;
+			buf += text.slice(i, stop + 1);
+			i = stop;
+			continue;
+		}
+		buf += c;
+	}
+	return out;
+}
+
+function summarizeConfig(raw) {
+	const out = { subs: 0, nodes: 0, groups: [], rules: 0 };
+	parseBlocks(raw).forEach(function(b) {
+		b.items.forEach(function(it) {
+			if (b.name === 'subscription' && /:\/\//.test(it.text)) out.subs++;
+			else if (b.name === 'node' && /:\/\//.test(it.text)) out.nodes++;
+			else if (b.name === 'group' && it.block) out.groups.push(it.text.replace(/^(['"])(.*)\1$/, '$2'));
+			else if (b.name === 'routing' && (/->/.test(it.text) || /^fallback\s*:/.test(it.text))) out.rules++;
+		});
 	});
-	block('node').split('\n').forEach(function(line) {
-		const t = line.replace(/#.*$/, '').trim();
-		if (t && /:\/\//.test(t))
-			nodes++;
+	return out;
+}
+
+/* 分享链接自带的名称；没有则为空。 */
+function linkName(link) {
+	try {
+		const hash = link.indexOf('#');
+		if (hash >= 0) return decodeURIComponent(link.slice(hash + 1)).trim();
+		if (/^vmess:\/\//.test(link))
+			return String(JSON.parse(decodeURIComponent(escape(atob(link.slice(8).replace(/-/g, '+').replace(/_/g, '/'))))).ps || '').trim();
+	} catch (e) {}
+	return '';
+}
+
+/* 把现有的订阅和节点块接到没有它们的新配置后面。旧版自动加的 node_xxx 标签会盖住
+   节点原名，让地区组匹配不到，所以能去就去。 */
+function keepNodes(next, current) {
+	let text = next;
+	const isSource = function(b) { return b.name === 'subscription' || b.name === 'node'; };
+	parseBlocks(next).filter(isSource).reverse().forEach(function(b) {
+		text = text.slice(0, b.start) + text.slice(b.end);
 	});
-	const grpText = block('group');
-	const grpRe = /^\s+([A-Za-z0-9_-]+)\s*\{/gm;
-	let gm;
-	while ((gm = grpRe.exec(grpText)) !== null)
-		groups.push(gm[1]);
-	block('routing').split('\n').forEach(function(line) {
-		const t = line.replace(/#.*$/, '').trim();
-		if (t && t.indexOf('->') > 0)
-			rules++;
+	const taken = [ 'direct', 'block' ].concat(summarizeConfig(next).groups);
+	const kept = parseBlocks(current).filter(isSource).map(function(b) {
+		return current.slice(b.start, b.end).replace(/^([ \t]*)(node_[0-9a-f]{8}_[0-9]{3})[ \t]*:[ \t]*('([^'\n]*)')/gm, function(all, pad, tag, quoted, link) {
+			const name = linkName(link);
+			return !name || taken.indexOf(name) >= 0 || next.indexOf(tag) >= 0 ? all : pad + quoted;
+		});
 	});
-	return { subs: subs, nodes: nodes, groups: groups, rules: rules };
+	return text.replace(/\s*$/, '\n') + '\n' + kept.join('\n\n') + '\n';
 }
 
 function utf8Length(value) {
@@ -953,15 +1007,31 @@ return view.extend({
 		   editor. `target` is the status line the caller wants the outcome in. */
 		function applyContent(content, target) {
 			target.textContent = _('Checking the configuration…');
-			return honk.configValidate(content).then(function(result) {
+			let warning = '';
+			return honk.configRead().catch(function() { return null; }).then(function(result) {
+				const current = result && result.content || '';
+				const old = summarizeConfig(current), now = summarizeConfig(content);
+				if (!(old.subs + old.nodes) || now.subs + now.nodes >= old.subs + old.nodes)
+					return;
+				if (!(now.subs + now.nodes) && confirm(_('The new configuration has no subscriptions or nodes.\n\nKeep the current %d subscriptions and %d nodes? OK keeps them, Cancel drops them.').format(old.subs, old.nodes))) {
+					content = keepNodes(content, current);
+					setEditorContent(content, _('Kept the current subscriptions and nodes.'));
+					return;
+				}
+				warning = _('Subscriptions: %d → %d, nodes: %d → %d.').format(old.subs, now.subs, old.nodes, now.nodes) + '\n\n';
+			}).then(function() {
+				return honk.configValidate(content);
+			}).then(function(result) {
 				if (!isOk(result)) {
 					target.textContent = validationText(result);
 					return;
 				}
 				return Promise.resolve().then(function() {
 					const question = _('Write this configuration to /etc/honk/config.dae and start Honk? The previous file is restored if startup fails.');
-					if (!confirm(question))
+					if (!confirm(warning + question)) {
+						target.textContent = _('Save cancelled.');
 						return;
+					}
 					return commitContent(content, target);
 				});
 			}).catch(function(error) {

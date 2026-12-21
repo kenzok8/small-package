@@ -8,6 +8,7 @@
 
 import * as fs from 'fs';
 import * as sock from 'socket';
+import { blockEntries } from './dae_blocks.uc';
 
 const CONFIG_DAE = '/etc/honk/config.dae';
 const MAX_NODES = 120;
@@ -161,34 +162,6 @@ function extractLines(raw) {
 	return split(replace(trimmed, /\r\n/g, '\n'), '\n');
 }
 
-function parseDaeBlock(content, blockName) {
-	let out = [];
-	if (!content) return out;
-	let inb = false;
-	for (let raw in split(replace(content, /\r\n/g, '\n'), '\n')) {
-		let line = trim(replace(raw, /#.*$/, ''));
-		if (!inb) {
-			if (match(line, regexp('^' + blockName + '\\s*\\{')))
-				inb = true;
-			continue;
-		}
-		if (substr(line, 0, 1) == '}') {
-			inb = false;
-			continue;
-		}
-		if (!line) continue;
-		let tag = '', val = line;
-		let m = match(line, /^([A-Za-z0-9_]+)\s*:\s*(.+)$/);
-		if (m && substr(line, 0, 1) != "'" && substr(line, 0, 1) != '"') {
-			tag = m[1];
-			val = trim(m[2]);
-		}
-		val = replace(val, /^['"]|['"]$/g, '');
-		if (val) push(out, { tag, val });
-	}
-	return out;
-}
-
 let nodes = [];
 let skippedInfo = 0;
 let subErrors = [];
@@ -197,8 +170,8 @@ let srcNodes = [];
 let srcSubs = [];
 let rawCfg = fs.readfile(CONFIG_DAE);
 if (rawCfg) {
-	srcNodes = parseDaeBlock(rawCfg, 'node');
-	srcSubs = parseDaeBlock(rawCfg, 'subscription');
+	srcNodes = blockEntries(rawCfg, 'node');
+	srcSubs = blockEntries(rawCfg, 'subscription');
 }
 
 for (let entry in srcNodes) {

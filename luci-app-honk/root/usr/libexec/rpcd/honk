@@ -9,6 +9,7 @@
 
 CONTROL=/usr/share/honk/control.sh
 CORE=/usr/bin/honk-core
+DAE_EDIT=/usr/share/luci-app-honk/dae-edit.uc
 JOBS=/tmp/honk-jobs
 JOB_RUNNER=/usr/share/honk/job.sh
 UPDATE=/usr/share/honk/update.sh
@@ -17,8 +18,6 @@ REDACT=/usr/share/honk/redact-log.sh
 LOG_LEVEL_FILTER=/usr/share/honk/log-level-filter.sh
 RESTORE_ROOT=/tmp/honk-maintenance
 RESTORE_PATH=$RESTORE_ROOT/restore.tar.gz
-DAE_UPLOAD_ROOT=/tmp/honk-v2-upload
-DAE_UPLOAD_PATH=$DAE_UPLOAD_ROOT/import.dae
 DAE_UPLOAD_LIMIT=2097152
 
 emit_result() {
@@ -449,8 +448,10 @@ promote_default_route() {
 	mv "$candidate.route" "$candidate" || return 1
 }
 
+# With $3, require that many inline nodes to load; $4 receives the loaded count,
+# or "duplicate" when a node repeats another one.
 validate_proxy_nodes() (
-	local candidate=$1 provider_name=${2:-} node_prefix=${3:-} expected_nodes=${4:-0} temp port core_pid= attempt ready node_count group_count result provider
+	local candidate=$1 provider_name=${2:-} expected_nodes=${3:-} report=${4:-/dev/null} temp port core_pid= attempt ready node_count group_count result provider
 	temp=$(mktemp -d /tmp/honk-onboard.XXXXXX) || return 1
 	validator_core_owned() {
 		[ -n "$core_pid" ] && [ -r "/proc/$core_pid/cmdline" ] || return 1
@@ -484,7 +485,8 @@ validate_proxy_nodes() (
 		rm -rf "$temp"
 		return 1
 	fi
-	if ! "$CORE" config validate --config "$temp/candidate-original.dae" >/dev/null 2>&1; then
+	if ! "$CORE" config validate --config "$temp/candidate-original.dae" > "$temp/validate.out" 2>&1; then
+		if grep -q duplicate-node-id "$temp/validate.out"; then echo duplicate > "$report"; fi
 		rm -rf "$temp"
 		return 2
 	fi
@@ -532,13 +534,18 @@ EOF
 		if ! kill -0 "$core_pid" 2>/dev/null; then result=1; break; fi
 		if curl -fsS --noproxy '*' --connect-timeout 1 --max-time 2 "http://127.0.0.1:$port/api/v1/nodes" -o "$temp/nodes.json" 2>/dev/null; then
 			ready=1
+			if [ -n "$expected_nodes" ]; then
+				node_count=$(jsonfilter -i "$temp/nodes.json" -e '@.nodes[@.provider_id="inline"].protocol' 2>/dev/null | awk '$1 != "direct" && $1 != "block" { count++ } END { print count+0 }')
+				echo "$node_count" > "$report"
+				# Inline nodes load at startup, so a short count will not grow for long.
+				[ "$node_count" -eq "$expected_nodes" ] || [ "$attempt" -lt 3 ] || break
+			fi
 			node_count=$(jsonfilter -i "$temp/nodes.json" -e '@.nodes[*].protocol' 2>/dev/null | awk '$1 != "direct" && $1 != "block" { count++ } END { print count+0 }')
 			if curl -fsS --noproxy '*' --connect-timeout 1 --max-time 2 "http://127.0.0.1:$port/api/v1/groups" -o "$temp/groups.json" 2>/dev/null; then
 				group_count=$(jsonfilter -i "$temp/groups.json" -e '@[*].member_count' 2>/dev/null | awk '{ count += $1 } END { print count+0 }')
 				if [ "$node_count" -gt 0 ] && [ "$group_count" -gt 0 ]; then
-					if [ -n "$node_prefix" ]; then
-						node_count=$(jsonfilter -i "$temp/nodes.json" -e '@.nodes[*].name' 2>/dev/null | awk -v prefix="$node_prefix" '$0 ~ "^" prefix "[0-9]+$" { count++ } END { print count+0 }')
-						if [ "$node_count" -eq "$expected_nodes" ]; then result=0; break; fi
+					if [ -n "$expected_nodes" ]; then
+						if [ "$(cat "$report")" = "$expected_nodes" ]; then result=0; break; fi
 					elif [ -z "$provider_name" ]; then result=0; break; fi
 					if curl -fsS --noproxy '*' --connect-timeout 1 --max-time 2 "http://127.0.0.1:$port/api/v1/providers" -o "$temp/providers.json" 2>/dev/null &&
 						jsonfilter -i "$temp/providers.json" -e '@.providers[*]' > "$temp/providers.rows" 2>/dev/null; then
@@ -739,29 +746,11 @@ add_subscription() {
 
 	candidate=$(mktemp /etc/honk/.config.dae.XXXXXX) || { emit_result false config_write_failed; return 1; }
 
-	if ! awk -v name="$sub_tag" -v url="$sub_url" -v interval="$sub_interval" -v ua="$sub_ua" '
-		function entry() {
-			printf "    %s: \047%s\047 {\n", name, url
-			printf "        interval: %ss\n", interval
-			printf "        route: direct\n"
-			if (ua != "") printf "        ua: \047%s\047\n", ua
-			printf "    }\n"
-		}
-		/^subscription[[:space:]]*\{/ {
-			print
-			entry()
-			found = 1
-			next
-		}
-		{ print }
-		END {
-			if (!found) {
-				printf "\nsubscription {\n"
-				entry()
-				printf "}\n"
-			}
-		}
-	' "$cfg" > "$candidate" 2>/dev/null; then
+	if ! {
+		printf "    %s: '%s' {\n        interval: %ss\n        route: direct\n" "$sub_tag" "$sub_url" "$sub_interval"
+		[ -z "$sub_ua" ] || printf "        ua: '%s'\n" "$sub_ua"
+		printf '    }\n'
+	} | "$DAE_EDIT" insert "$cfg" subscription > "$candidate" 2>/dev/null; then
 		rm -f "$candidate"
 		emit_result false config_write_failed
 		return 1
@@ -1031,39 +1020,34 @@ add_nodes() {
 	original_hash=$(sha256sum "$cfg" | awk '{print $1}')
 
 	node_prefix="node_$(hexdump -n 4 -e '4/1 "%02x"' /dev/urandom)_"
-	node_lines=$(printf '%s\n' "$node_links" | awk -v prefix="$node_prefix" '
-		BEGIN { n = 0 }
-		{
-			if ($0 !~ /^(vless|vmess|ss|ssr|tuic|trojan|hysteria2|hy2|socks5|http|https):\/\//) next
-			n++
-			printf "    %s%03d: \047%s\047\n", prefix, n, $0
-		}
-		END { if (n == 0) exit 1 }
-	') || { emit_result false share_links_invalid_or_conflicting; return 1; }
-	added_nodes=$(printf '%s\n' "$node_lines" | awk 'END { print NR }')
-
 	candidate=$(mktemp /etc/honk/.config.dae.XXXXXX) || { emit_result false config_write_failed; return 1; }
 
-	if ! awk -v lines="$node_lines" '
-		/^[[:space:]]*node[[:space:]]*\{/ {
-			print
-			printf "%s\n", lines
-			found = 1
-			next
-		}
-		{ print }
-		END {
-			if (!found) printf "\nnode {\n%s\n}\n", lines
-		}
-	' "$cfg" > "$candidate" 2>/dev/null; then
-		rm -f "$candidate"
-		emit_result false config_write_failed
-		return 1
-	fi
+	printf '%s\n' "$node_links" | "$DAE_EDIT" nodes "$cfg" "$node_prefix" > "$candidate" 2>/dev/null
+	case "$?" in
+		0) ;;
+		2) rm -f "$candidate"; emit_result false share_links_invalid_or_conflicting; return 1 ;;
+		*) rm -f "$candidate"; emit_result false config_write_failed; return 1 ;;
+	esac
+	expected_nodes=$("$DAE_EDIT" count "$candidate")
+	added_nodes=$((expected_nodes - $("$DAE_EDIT" count "$cfg")))
 
 	promote_default_route "$cfg" "$candidate" || { rm -f "$candidate" "$candidate.route"; emit_result false config_write_failed; return 1; }
-	validate_proxy_nodes "$candidate" "" "$node_prefix" "$added_nodes"
-	case "$?" in
+	node_report=$(mktemp /tmp/honk-nodes.XXXXXX) || { rm -f "$candidate"; emit_result false config_write_failed; return 1; }
+	validate_proxy_nodes "$candidate" "" "$expected_nodes" "$node_report"
+	node_status=$?
+	loaded_nodes=$(cat "$node_report" 2>/dev/null)
+	case "$node_status:$loaded_nodes" in
+		2:duplicate) rm -f "$candidate" "$node_report"; emit_result false node_already_exists; return 1 ;;
+		2:[0-9]*)
+			# The core may already be skipping broken entries; only the new ones must load.
+			: > "$node_report"
+			validate_proxy_nodes "$cfg" "" "$expected_nodes" "$node_report" || :
+			base_nodes=$(cat "$node_report" 2>/dev/null)
+			case "$base_nodes" in ''|*[!0-9]*) ;; *) [ $((loaded_nodes - base_nodes)) -ne "$added_nodes" ] || node_status=0 ;; esac
+			;;
+	esac
+	rm -f "$node_report"
+	case "$node_status" in
 		0) ;;
 		2) rm -f "$candidate"; emit_result false share_links_invalid_or_conflicting; return 1 ;;
 		*) rm -f "$candidate"; emit_result false candidate_invalid; return 1 ;;
@@ -1078,111 +1062,6 @@ add_nodes() {
 	esac
 
 	emit_result true nodes_added
-}
-
-extract_dae_block() {
-	# $1 block name, $2 file; prints that top-level block with braces. Only unindented
-	# headers match, so dns routing/request sub-blocks are not taken for routing.
-	awk -v name="$1" '
-		$0 ~ "^" name "[[:space:]]*\\{" {
-			in_block = 1
-			depth = 0
-		}
-		in_block {
-			print
-			depth += gsub(/\{/, "{")
-			depth -= gsub(/\}/, "}")
-			if (depth <= 0 && $0 ~ /\}/) in_block = 0
-		}
-	' "$2"
-}
-
-import_dae() {
-	request=$(cat)
-	json_load "$request" 2>/dev/null || { emit_result false invalid_request; return 1; }
-
-	src=/tmp/honk-v2-upload/import.dae
-	[ -f "$src" ] || { emit_result false dae_upload_unavailable; return 1; }
-
-	cfg=/etc/honk/config.dae
-	[ -f "$cfg" ] || { emit_result false config_missing; return 1; }
-	begin_mutation
-
-	# Extract the node block, dropping ssr/snell which honk-core does not support
-	node_block=$(awk '
-		$0 ~ /^node[[:space:]]*\{/ {
-			in_block = 1
-			depth = 0
-			print
-			next
-		}
-		in_block {
-			if ($0 ~ /node_[A-Za-z0-9_]+:[[:space:]]*\047(ssr|snell):\/\//) next
-			print
-			depth += gsub(/\{/, "{")
-			depth -= gsub(/\}/, "}")
-			if (depth <= 0 && $0 ~ /\}/) in_block = 0
-		}
-	' "$src")
-	group_block=$(extract_dae_block group "$src")
-	routing_block=$(extract_dae_block routing "$src")
-	dns_block=$(extract_dae_block dns "$src")
-
-	[ -n "$node_block" ] || [ -n "$group_block" ] || [ -n "$routing_block" ] || [ -n "$dns_block" ] || { emit_result false dae_invalid_or_unsupported; return 1; }
-
-	cp -p "$cfg" "$cfg.bak" 2>/dev/null || true
-
-	# Replace node/group/routing/dns wholesale; keep includes and subscriptions.
-	if ! awk -v node_block="$node_block" -v group_block="$group_block" -v routing_block="$routing_block" -v dns_block="$dns_block" '
-		function skip_block() {
-			depth = 1
-			while (depth > 0 && (getline line) > 0) {
-				depth += gsub(/\{/, "{", line)
-				depth -= gsub(/\}/, "}", line)
-			}
-		}
-		/^[[:space:]]*node[[:space:]]*\{/ {
-			if (node_block != "") { printf "%s\n", node_block; node_done = 1 }
-			skip_block()
-			next
-		}
-		/^[[:space:]]*group[[:space:]]*\{/ {
-			if (group_block != "") { printf "%s\n", group_block; group_done = 1 }
-			skip_block()
-			next
-		}
-		/^[[:space:]]*routing[[:space:]]*\{/ {
-			if (routing_block != "") { printf "%s\n", routing_block; routing_done = 1 }
-			skip_block()
-			next
-		}
-		/^[[:space:]]*dns[[:space:]]*\{/ {
-			if (dns_block != "") { printf "%s\n", dns_block; dns_done = 1 }
-			skip_block()
-			next
-		}
-		{ print }
-		END {
-			if (node_block != "" && !node_done) printf "\n%s\n", node_block
-			if (group_block != "" && !group_done) printf "\n%s\n", group_block
-			if (routing_block != "" && !routing_done) printf "\n%s\n", routing_block
-			if (dns_block != "" && !dns_done) printf "\n%s\n", dns_block
-		}
-	' "$cfg" > "$cfg.tmp" 2>/dev/null; then
-		rm -f "$cfg.tmp"
-		emit_result false config_write_failed
-		return 1
-	fi
-
-	mv "$cfg.tmp" "$cfg" || { rm -f "$cfg.tmp"; emit_result false config_write_failed; return 1; }
-	chmod 0600 "$cfg" 2>/dev/null || true
-	rm -f "$src" 2>/dev/null || true
-
-	if [ -n "$(honk_lifecycle_managed_pid 2>/dev/null)" ]; then
-		/etc/init.d/honk reload >/dev/null 2>&1 || :
-	fi
-
-	emit_result true dae_imported
 }
 
 set_enabled() {
@@ -1523,7 +1402,7 @@ config_merge_candidate() {
 	# The merged tree inherits system.dae's secret; keep the new main file writable.
 	migrate_config_candidate "$config_candidate" || { rm -f "$config_candidate"; merge_error=config_write_failed; return 1; }
 	if ! validate_config_candidate; then
-		rm -f "$config_candidate"; merge_error=config_merge_validation_failed; return 1
+		rm -f "$config_candidate"; restore_migrated_secrets; merge_error=config_merge_validation_failed; return 1
 	fi
 	merge_candidate_hash=$(sha256sum "$config_candidate" | awk '{print $1}')
 }
@@ -1546,7 +1425,8 @@ config_merge_guard() {
 
 config_merge_preview() {
 	config_candidate=
-	trap 'rm -f "$config_candidate"' 0
+	# A preview must leave secrets.dae as it was.
+	trap 'rm -f "$config_candidate"; restore_migrated_secrets' 0
 	trap 'exit 1' HUP INT TERM
 	config_merge_candidate || { emit_result false "$merge_error"; return 1; }
 	if ! config_merge_guard "$merge_config_hash" "$merge_system_hash" "$merge_candidate_hash" "$config_candidate"; then
@@ -1661,6 +1541,30 @@ abort_apply() {
 	restore_migrated_secrets
 }
 
+# Keep the config that is about to be replaced; $1 holds config.dae and secrets.dae.
+keep_replaced_config() {
+	keep_dir=/etc/honk/backup
+	keep_sum=$(sha256sum "$1/config.dae" | awk '{print $1}')
+	[ ! -L "$keep_dir" ] && mkdir -p "$keep_dir" && chmod 0700 "$keep_dir" || return 1
+	keep_last=$(ls -1 "$keep_dir"/honk-*.dae 2>/dev/null | tail -n 1)
+	[ -z "$keep_last" ] || [ "$(sha256sum "$keep_last" | awk '{print $1}')" != "$keep_sum" ] || return 0
+	keep_base=$keep_dir/honk-$(date +%Y%m%d-%H%M%S)
+	if [ -f "$1/secrets.dae" ]; then
+		cp "$1/secrets.dae" "$keep_base.secrets" && chmod 0600 "$keep_base.secrets" || { rm -f "$keep_base.secrets"; return 1; }
+	fi
+	cp "$1/config.dae" "$keep_base.tmp" && chmod 0600 "$keep_base.tmp" &&
+		[ "$(sha256sum "$keep_base.tmp" | awk '{print $1}')" = "$keep_sum" ] && mv -f "$keep_base.tmp" "$keep_base.dae" || {
+		rm -f "$keep_base.tmp" "$keep_base.secrets"
+		return 1
+	}
+	keep_count=$(ls -1 "$keep_dir"/honk-*.dae | wc -l)
+	ls -1 "$keep_dir"/honk-*.dae | while [ "$keep_count" -gt 3 ] && IFS= read -r keep_old; do
+		rm -f "$keep_old" "${keep_old%.dae}.secrets"
+		keep_count=$((keep_count - 1))
+	done
+	return 0
+}
+
 config_apply_candidate() {
 	draft_path=$1
 	apply_expected_config=$2
@@ -1708,6 +1612,11 @@ config_apply_candidate() {
 	elif pidof honk-core >/dev/null 2>&1; then
 		abort_apply
 		emit_result false unmanaged_core_running
+		return 1
+	fi
+	if [ "$candidate_hash" != "$old_hash" ] && ! keep_replaced_config "$backup_dir"; then
+		abort_apply
+		emit_result false main_config_backup_failed
 		return 1
 	fi
 	if [ "$old_running" = 1 ] && ! honk_lifecycle_stop 30; then
@@ -1775,7 +1684,7 @@ config_apply_candidate() {
 
 case "$1" in
 list)
-		echo '{"status":{},"check":{},"initialize":{"username":"String","password":"String"},"start":{},"stop":{},"restart":{},"settings":{"lan_network":"String","lan_device":"String","listen_host":"String","listen_port":"Integer","boot_enabled":"Boolean","clash_api_enabled":"Boolean","clash_host":"String","clash_api_port":"Integer","clash_api_secret":"String","clash_api_secret_mode":"String","expect_sha256":"String"},"add_subscription":{"name":"String","url":"String","ua":"String","interval":"String"},"probe_subscription":{"url":"String","ua":"String"},"reset_admin":{},"add_nodes":{"links":"String"},"import_dae":{},"config_read":{},"config_draft_read":{},"lan_candidates":{},"config_validate":{"content":"String"},"config_save":{"content":"String"},"config_apply":{},"config_merge_preview":{},"config_merge_apply":{"config_sha256":"String","system_sha256":"String","candidate_sha256":"String"},"config_detach":{"dry_run":"Boolean"},"system_read":{},"system_save":{"content":"String"},"system_panel":{"dry_run":"Boolean","expect":"String","base":"String"},"repair":{},"recover":{},"backup":{},"restore":{},"restore_prepare":{},"reset":{"lan_device":"String","lan_ip":"String"},"job_status":{"job_id":"String"},"logs":{"source":"String","level":"String","limit":"Integer"},"update_check":{},"update_apply":{}}'
+		echo '{"status":{},"check":{},"initialize":{"username":"String","password":"String"},"start":{},"stop":{},"restart":{},"settings":{"lan_network":"String","lan_device":"String","listen_host":"String","listen_port":"Integer","boot_enabled":"Boolean","clash_api_enabled":"Boolean","clash_host":"String","clash_api_port":"Integer","clash_api_secret":"String","clash_api_secret_mode":"String","expect_sha256":"String"},"add_subscription":{"name":"String","url":"String","ua":"String","interval":"String"},"probe_subscription":{"url":"String","ua":"String"},"reset_admin":{},"add_nodes":{"links":"String"},"config_read":{},"config_draft_read":{},"lan_candidates":{},"config_validate":{"content":"String"},"config_save":{"content":"String"},"config_apply":{},"config_merge_preview":{},"config_merge_apply":{"config_sha256":"String","system_sha256":"String","candidate_sha256":"String"},"config_detach":{"dry_run":"Boolean"},"system_read":{},"system_save":{"content":"String"},"system_panel":{"dry_run":"Boolean","expect":"String","base":"String"},"repair":{},"recover":{},"backup":{},"restore":{},"restore_prepare":{},"reset":{"lan_device":"String","lan_ip":"String"},"job_status":{"job_id":"String"},"logs":{"source":"String","level":"String","limit":"Integer"},"update_check":{},"update_apply":{}}'
 		;;
 	call)
 		case "$2" in
@@ -1808,9 +1717,6 @@ list)
 				;;
 			add_nodes)
 				add_nodes
-				;;
-			import_dae)
-				import_dae
 				;;
 			config_read)
 				config_read

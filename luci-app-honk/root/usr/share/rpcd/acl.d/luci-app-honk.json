@@ -78,7 +78,6 @@
 					"probe_subscription",
 					"add_subscription",
 					"add_nodes",
-					"import_dae",
 					"config_validate",
 					"config_save",
 					"reset_admin",
@@ -102,9 +101,6 @@
 			},
 			"file": {
 				"/tmp/honk-maintenance/restore.tar.gz": [
-					"write"
-				],
-				"/tmp/honk-v2-upload/import.dae": [
 					"write"
 				],
 				"/usr/share/luci-app-honk/update-geo.sh geoip": [

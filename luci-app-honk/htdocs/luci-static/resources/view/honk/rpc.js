@@ -52,11 +52,6 @@ const callAddNodes = rpc.declare({
 	params: [ 'links' ],
 	expect: { '': {} }
 });
-const callImportDae = rpc.declare({
-	object: 'honk',
-	method: 'import_dae',
-	expect: { '': {} }
-});
 const callConfigRead = rpc.declare({ object: 'honk', method: 'config_read', expect: { '': {} } });
 const callConfigDraftRead = rpc.declare({
 	object: 'honk',
@@ -361,6 +356,7 @@ function tokenMessage(token) {
 		invalid_request: _('The import request is incomplete or invalid.'),
 		import_failed: _('The core could not prepare this import preview.'),
 		share_links_too_large: _('Share links exceed the 16 KiB per request limit.'),
+		node_already_exists: _('One of these nodes already exists. Remove the duplicate and try again.'),
 		share_links_invalid_or_conflicting: _('A share link is invalid or conflicts with an existing node. Review the input and try again.'),
 		subscription_invalid: _('The subscription could not be added: the name must be 1-64 characters without single quotes, and the URL must be a valid http(s) link.'),
 		subscription_ua_invalid: _('The User-Agent contains characters that cannot be stored. Keep it under 200 printable ASCII characters.'),
@@ -371,17 +367,14 @@ function tokenMessage(token) {
 		nodes_added: _('Nodes saved.'),
 		reload_failed_rolled_back: _('Honk could not restart. The previous configuration and service were restored.'),
 		reload_and_rollback_failed: _('Honk could not restart or restore the previous service. Check its status and backup.'),
-		dae_imported: _('Configuration imported and Honk reloaded.'),
 		config_missing: _('The configuration file is missing.'),
 		config_write_failed: _('Could not write the configuration file.'),
 		dae_too_large: _('The dae file exceeds the 2 MiB limit.'),
-		dae_invalid_or_unsupported: _('The dae file contains invalid sections or unsupported includes.'),
 		candidate_invalid: _('Honk could not load the proposed configuration.'),
 		candidate_rejected: _('The imported configuration failed core validation.'),
 		source_changed: _('Honk or Doona changed the configuration during this operation. Try again.'),
 		preview_expired: _('The preview expired. Create a new preview.'),
 		preview_corrupt: _('The saved preview is damaged. Create a new preview.'),
-		dae_upload_unavailable: _('The dae upload is missing or unavailable. Upload the file again.'),
 		dae_upload_invalid: _('The uploaded dae file is invalid.'),
 		dae_upload_changed: _('The uploaded dae file changed. Upload it again.'),
 		upload_failed: _('Honk could not prepare the upload location. Check the upload directory permissions and try again.'),
@@ -630,7 +623,6 @@ return baseclass.extend({
 	probeSubscription: callProbeSubscription,
 	addSubscription: callAddSubscription,
 	addNodes: callAddNodes,
-	importDae: callImportDae,
 	configRead: callConfigRead,
 	configDraftRead: callConfigDraftRead,
 	lanCandidates: callLanCandidates,

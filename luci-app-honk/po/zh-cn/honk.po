@@ -213,9 +213,6 @@ msgstr "配置已应用。"
 msgid "Configuration file loaded into the editor."
 msgstr "Configuration file loaded into the editor."
 
-msgid "Configuration imported and Honk reloaded."
-msgstr "配置已导入并重载 Honk。"
-
 msgid "Configuration is valid."
 msgstr "配置校验通过。"
 
@@ -971,14 +968,8 @@ msgstr "缺少 curl 命令，请先安装 curl 包（apk add curl 或 opkg insta
 msgid "The current file is backed up. To undo, load it again from the Configuration page and apply it."
 msgstr "原配置已备份。想撤回：到「配置」页点「载入接管前的配置」，再保存并应用。"
 
-msgid "The dae file contains invalid sections or unsupported includes."
-msgstr "dae 文件包含无效配置段或不支持的 include。"
-
 msgid "The dae file exceeds the 2 MiB limit."
 msgstr "dae 文件超过 2 MiB 限制。"
-
-msgid "The dae upload is missing or unavailable. Upload the file again."
-msgstr "dae 上传文件缺失或不可用，请重新上传。"
 
 msgid "The editor changed while checking. Nothing was applied; check again."
 msgstr "检查期间编辑器内容被改动了，没有应用任何修改，请重新检查。"
@@ -1920,3 +1911,15 @@ msgstr "手动"
 
 msgid "timeout"
 msgstr "超时"
+
+msgid "One of these nodes already exists. Remove the duplicate and try again."
+msgstr "有节点已存在，去掉重复的再试。"
+
+msgid "The new configuration has no subscriptions or nodes.\n\nKeep the current %d subscriptions and %d nodes? OK keeps them, Cancel drops them."
+msgstr "新配置里没有订阅和节点。\n\n保留现有的 %d 个订阅和 %d 个节点吗？确定保留，取消则不保留。"
+
+msgid "Kept the current subscriptions and nodes."
+msgstr "已保留现有的订阅和节点。"
+
+msgid "Subscriptions: %d → %d, nodes: %d → %d."
+msgstr "订阅：%d → %d，节点：%d → %d。"
