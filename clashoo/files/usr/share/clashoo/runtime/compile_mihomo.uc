@@ -677,6 +677,13 @@ uci.foreach('clashoo', 'authentication', function(sec) {
 	if (length(user)) push(auth_list, user + ':' + pass);
 });
 if (length(auth_list)) doc.authentication = auth_list;
+// Clashoo's own checks and downloads use the local proxy port without credentials
+if (type(doc.authentication) == 'array' && length(doc.authentication)) {
+	let skip = type(doc['skip-auth-prefixes']) == 'array' ? doc['skip-auth-prefixes'] : [];
+	for (let p in ['127.0.0.1/32', '::1/128'])
+		if (index(skip, p) < 0) push(skip, p);
+	doc['skip-auth-prefixes'] = skip;
+}
 
 // 7. Hosts
 let hosts_map = type(doc.hosts) == 'object' ? doc.hosts : {};
