@@ -40,6 +40,8 @@ fi
 
 nfqueue=0
 if [ -d /sys/module/nft_queue ] || [ -d /sys/module/nfnetlink_queue ] || \
+	grep -Eq '^(nft_queue|nfnetlink_queue) ' /proc/modules 2>/dev/null || \
+	grep -Eq '(^|/)(nft_queue|nft-queue|nfnetlink_queue|nfnetlink-queue)\.ko$' /lib/modules/"$kernel"/modules.builtin 2>/dev/null || \
 	ls /lib/modules/"$kernel"/nft_queue.ko* >/dev/null 2>&1; then
 	nfqueue=1
 fi

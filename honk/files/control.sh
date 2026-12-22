@@ -54,6 +54,13 @@ module_loaded() {
 	[ -d "/sys/module/$1" ] || grep -q "^$1 " /proc/modules
 }
 
+module_builtin() {
+	module_path=$(printf '%s' "$1" | tr '_' '-')
+	module_dir=/lib/modules/$(uname -r)
+	# OpenWrt strips directory prefixes from modules.builtin, leaving bare *.ko lines.
+	[ -r "$module_dir/modules.builtin" ] && grep -Eq "(^|/)(${1}|${module_path})\.ko$" "$module_dir/modules.builtin"
+}
+
 # check_config caches this from the parsed core output; never guess when missing.
 nfqueue_enabled() {
 	[ "${runtime_nfqueue_enable:-}" = true ]
@@ -61,9 +68,9 @@ nfqueue_enabled() {
 
 module_available() {
 	module_loaded "$1" && return 0
+	module_builtin "$1" && return 0
 	module_path=$(printf '%s' "$1" | tr '_' '-')
 	module_dir=/lib/modules/$(uname -r)
-	[ -r "$module_dir/modules.builtin" ] && grep -Eq "/${1}\.ko$|/${module_path}\.ko$" "$module_dir/modules.builtin" && return 0
 	find "$module_dir" -type f \( -name "$1.ko" -o -name "$1.ko.gz" -o -name "$1.ko.xz" -o -name "$1.ko.zst" \
 		-o -name "$module_path.ko" -o -name "$module_path.ko.gz" -o -name "$module_path.ko.xz" -o -name "$module_path.ko.zst" \) -print 2>/dev/null | grep -q .
 }
@@ -557,11 +564,11 @@ prepare_runtime() {
 	preflight || return 1
 	sync_listen_host
 	for module in sch_ingress cls_bpf veth; do
-		module_loaded "$module" || modprobe "$module" || { fail "无法加载内核模块 $module，请确认对应 kmod 包已安装"; return 1; }
+		module_loaded "$module" || module_builtin "$module" || modprobe "$module" || { fail "无法加载内核模块 $module，请确认对应 kmod 包已安装"; return 1; }
 	done
 	if nfqueue_enabled; then
 		for module in nft_queue nfnetlink_queue; do
-			module_loaded "$module" || modprobe "$module" || { fail "无法加载内核模块 $module，请确认对应 kmod 包已安装"; return 1; }
+			module_loaded "$module" || module_builtin "$module" || modprobe "$module" || { fail "无法加载内核模块 $module，请确认对应 kmod 包已安装"; return 1; }
 		done
 	fi
 	mkdir -p /etc/honk/state || { fail "无法创建状态目录（/etc/honk/state），请检查磁盘空间与权限"; return 1; }
