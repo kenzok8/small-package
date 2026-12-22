@@ -11,20 +11,11 @@ export function vmess_outbound(server, tag) {
             protocol: "vmess",
             tag: tag,
             settings: {
-                vnext: map(port_array(server["server_port"]), function (v) {
-                    return {
-                        address: server["server"],
-                        port: v,
-                        users: [
-                            {
-                                email: server["username"],
-                                id: server["password"],
-                                alterId: int(server["alter_id"]),
-                                security: server["vmess_security"]
-                            }
-                        ]
-                    };
-                })
+                address: server["server"],
+                port: port_array(server["server_port"])[0],
+                email: server["username"],
+                id: server["password"],
+                security: server["vmess_security"]
             },
             streamSettings: stream_settings_result
         },

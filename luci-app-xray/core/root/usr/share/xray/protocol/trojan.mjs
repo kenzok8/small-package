@@ -19,14 +19,10 @@ export function trojan_outbound(server, tag) {
             protocol: "trojan",
             tag: tag,
             settings: {
-                servers: map(port_array(server["server_port"]), function (v) {
-                    return {
-                        address: server["server"],
-                        port: v,
-                        email: server["username"],
-                        password: server["password"]
-                    };
-                })
+                address: server["server"],
+                port: port_array(server["server_port"])[0],
+                email: server["username"],
+                password: server["password"]
             },
             streamSettings: stream_settings_result
         },

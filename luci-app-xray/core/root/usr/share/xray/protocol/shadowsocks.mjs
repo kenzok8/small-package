@@ -11,16 +11,11 @@ export function shadowsocks_outbound(server, tag) {
             protocol: "shadowsocks",
             tag: tag,
             settings: {
-                servers: map(port_array(server["server_port"]), function (v) {
-                    return {
-                        address: server["server"],
-                        port: v,
-                        email: server["username"],
-                        password: server["password"],
-                        method: server["shadowsocks_security"],
-                        uot: server["shadowsocks_udp_over_tcp"] == '1'
-                    };
-                })
+                address: server["server"],
+                port: port_array(server["server_port"])[0],
+                email: server["username"],
+                password: server["password"],
+                method: server["shadowsocks_security"]
             },
             streamSettings: stream_settings_result
         },

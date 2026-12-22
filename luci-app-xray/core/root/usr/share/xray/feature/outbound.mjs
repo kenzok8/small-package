@@ -7,6 +7,7 @@ import { trojan_outbound } from "../protocol/trojan.mjs";
 import { vless_outbound } from "../protocol/vless.mjs";
 import { vmess_outbound } from "../protocol/vmess.mjs";
 import { hysteria_outbound } from "../protocol/hysteria.mjs";
+import { port_array } from "../common/stream.mjs";
 
 const direct_mark = 252;
 const outbound_mark = 253;
@@ -19,6 +20,17 @@ function override_custom_config_recursive(x, y) {
         x[k] = override_custom_config_recursive(x[k], y[k]);
     }
     return x;
+}
+
+export function server_outbound_tag(server, tag) {
+    if (server == null) {
+        return tag;
+    }
+    const ports = port_array(server["server_port"]);
+    if (length(ports) > 1) {
+        return `${tag}@port:${ports[0]}`;
+    }
+    return tag;
 }
 
 function server_outbound_recursive(t, server, tag, config) {
@@ -50,7 +62,9 @@ function server_outbound_recursive(t, server, tag, config) {
             outbound[k] = override_custom_config_recursive(outbound[k], custom_config_outbound[k]);
         }
     }
-    outbound["tag"] = tag;
+    const ports = port_array(server["server_port"]);
+    const multiple_ports = length(ports) > 1;
+    outbound["tag"] = multiple_ports ? `${tag}@port:${ports[0]}` : tag;
     if (type(outbound["streamSettings"]) != "object") {
         outbound["streamSettings"] = {};
     }
@@ -60,11 +74,29 @@ function server_outbound_recursive(t, server, tag, config) {
     outbound["streamSettings"]["sockopt"]["mark"] = outbound_mark;
 
     const dialer_proxy = outbound_result["dialer_proxy"];
+    let base_dialer_proxy_tag = null;
+    let dialer_proxy_section = null;
+    if (dialer_proxy != null) {
+        base_dialer_proxy_tag = `${tag}@dialer_proxy:${dialer_proxy}`;
+        dialer_proxy_section = config[dialer_proxy];
+        const actual_dialer_proxy_tag = server_outbound_tag(dialer_proxy_section, base_dialer_proxy_tag);
+        if (outbound["streamSettings"]["sockopt"]["dialerProxy"] == base_dialer_proxy_tag) {
+            outbound["streamSettings"]["sockopt"]["dialerProxy"] = actual_dialer_proxy_tag;
+        }
+    }
+
     const result = [...t, outbound];
+    for (let i = 1; i < length(ports); i++) {
+        const extra = json(sprintf("%J", outbound));
+        extra["tag"] = `${tag}@port:${ports[i]}`;
+        if (type(extra["settings"]) == "object") {
+            extra["settings"]["port"] = ports[i];
+        }
+        push(result, extra);
+    }
 
     if (dialer_proxy != null) {
-        const dialer_proxy_section = config[dialer_proxy];
-        return server_outbound_recursive(result, dialer_proxy_section, `${tag}@dialer_proxy:${dialer_proxy}`, config);
+        return server_outbound_recursive(result, dialer_proxy_section, base_dialer_proxy_tag, config);
     }
     return result;
 }

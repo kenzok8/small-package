@@ -102,7 +102,7 @@ function outbounds(proxy, config, manual_tproxy, bridge, extra_inbound, fakedns)
     return result;
 }
 
-function rules(proxy, bridge, manual_tproxy, extra_inbound, fakedns) {
+function rules(proxy, config, bridge, manual_tproxy, extra_inbound, fakedns) {
     const geoip_existence = access("/usr/share/xray/geoip.dat") || false;
     const tproxy_tcp_inbound_v4_tags = ["tproxy_tcp_inbound_v4"];
     const tproxy_udp_inbound_v4_tags = ["tproxy_udp_inbound_v4"];
@@ -117,10 +117,10 @@ function rules(proxy, bridge, manual_tproxy, extra_inbound, fakedns) {
     const built_in_udp_inbounds = [...tproxy_udp_inbound_v4_tags, ...extra_inbound_global_udp_tags, "dns_conf_inbound"];
     let result = [
         ...fake_dns_rules(fakedns),
-        ...manual_tproxy_rules(manual_tproxy),
+        ...manual_tproxy_rules(manual_tproxy, config),
         ...extra_inbound_rules(extra_inbound),
         ...system_route_rules(proxy),
-        ...bridge_rules(bridge),
+        ...bridge_rules(bridge, config),
         ...dns_rules(proxy, [...tproxy_tcp_inbound_v6_tags, ...tproxy_tcp_inbound_v4_tags, ...extra_inbound_global_tcp_tags], [...tproxy_udp_inbound_v6_tags, ...tproxy_udp_inbound_v4_tags, ...extra_inbound_global_udp_tags]),
         ...function () {
             let direct_rules = [];
@@ -278,7 +278,7 @@ function gen_config() {
         observatory: observatory(general, manual_tproxy),
         routing: {
             domainStrategy: general["routing_domain_strategy"] || "AsIs",
-            rules: rules(general, bridge, manual_tproxy, extra_inbound, fakedns),
+            rules: rules(general, config, bridge, manual_tproxy, extra_inbound, fakedns),
             balancers: balancers(general, extra_inbound, fakedns)
         }
     };

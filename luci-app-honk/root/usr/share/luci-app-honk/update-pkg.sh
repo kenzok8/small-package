@@ -72,6 +72,24 @@ pkg_update() {
 	return 0
 }
 
+# 本地索引已有目标版本时，先让 refresh-index.sh 自己拉起的后台刷新让出包管理器锁，
+# 避免升级为了等慢镜像超时白白卡满 60 秒。
+stop_bg_index_refresh() {
+	_idx_pid=$(cat /tmp/luci-app-honk.idx.pid 2>/dev/null)
+	case "$_idx_pid" in ''|*[!0-9]*) return 0 ;; esac
+	if kill -0 "$_idx_pid" 2>/dev/null &&
+		tr '\0' ' ' < "/proc/$_idx_pid/cmdline" 2>/dev/null | grep -Eq '(^|/)(apk|opkg) update'; then
+		kill -TERM "$_idx_pid" 2>/dev/null || :
+		_w=0
+		while kill -0 "$_idx_pid" 2>/dev/null && [ "$_w" -lt 4 ]; do
+			sleep 1
+			_w=$((_w + 1))
+		done
+		kill -KILL "$_idx_pid" 2>/dev/null || :
+	fi
+	rm -f /tmp/luci-app-honk.idx.pid
+}
+
 restore_service_state() {
 	if [ "$was_running" = 1 ]; then
 		echo "--- 升级前为运行状态，重启加载新内核 ---"
@@ -133,7 +151,13 @@ fi
 	if command -v apk >/dev/null 2>&1; then
 		(
 			flock 9
-			apk list "$PKG" 2>/dev/null | grep -q "^$PKG-" || pkg_update 60 apk update 2>&1
+			# 面板刚打开时 refresh-index.sh 会在后台跑 apk update（60s 超时+5s 强杀），
+			# 没 --wait 的 apk add 会立刻撞锁报 rc=99。
+			if apk list "$PKG" 2>/dev/null | grep -q "^$PKG-"; then
+				stop_bg_index_refresh
+			else
+				pkg_update 60 apk update --wait 65 2>&1
+			fi
 			ver=$(apk list "$PKG" 2>/dev/null | awk -v p="$PKG" '$1 ~ "^" p "-[0-9]" { v=$1; sub("^" p "-", "", v); print v }' | sort -V | tail -1)
 			if [ -n "$ver" ]; then
 				constraint="$PKG=$ver"
@@ -146,8 +170,8 @@ fi
 			if ! apk add -s "$constraint" 2>&1; then
 				echo "note: apk 预检失败，通常是系统上其它软件包的问题，继续尝试升级"
 			fi
-			echo "--- apk add $constraint ---"
-			apk add "$constraint" 2>&1
+			echo "--- apk add --wait 70 $constraint ---"
+			apk add --wait 70 "$constraint" 2>&1
 			exit $?
 		) 9>/tmp/luci-app-honk.apk.lock
 		rc=$?
@@ -169,21 +193,28 @@ fi
 		(
 			flock 9
 			cached_latest=$(package_cache_version "$PKG")
-			[ -n "$cached_latest" ] || pkg_update 60 opkg update 2>&1
+			if [ -n "$cached_latest" ]; then
+				stop_bg_index_refresh
+			else
+				pkg_update 60 opkg update 2>&1
+			fi
 			tries=0
 			install_rc=0
 			while :; do
 				install_out=$(opkg install "$PKG" 2>&1)
 				install_rc=$?
-				printf '%s\n' "$install_out"
 				case "$install_out" in
-					*"Could not lock"*) ;;
-					*) break ;;
+					*"Could not lock"*)
+						tries=$((tries + 1))
+						if [ "$tries" -lt 24 ]; then
+							echo "note: opkg 锁被占用，3 秒后重试（${tries}/24）"
+							sleep 3
+							continue
+						fi
+						;;
 				esac
-				tries=$((tries + 1))
-				[ "$tries" -lt 10 ] || break
-				echo "note: opkg 锁被占用，3 秒后重试（${tries}/10）"
-				sleep 3
+				printf '%s\n' "$install_out"
+				break
 			done
 			exit "$install_rc"
 		) 9>/tmp/luci-app-honk.opkg.lock

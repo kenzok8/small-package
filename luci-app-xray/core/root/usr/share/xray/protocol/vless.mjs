@@ -29,20 +29,12 @@ export function vless_outbound(server, tag) {
             protocol: "vless",
             tag: tag,
             settings: {
-                vnext: map(port_array(server["server_port"]), function (v) {
-                    return {
-                        address: server["server"],
-                        port: v,
-                        users: [
-                            {
-                                email: server["username"],
-                                id: server["password"],
-                                flow: flow,
-                                encryption: server["vless_encryption"] || "none"
-                            }
-                        ]
-                    };
-                })
+                address: server["server"],
+                port: port_array(server["server_port"])[0],
+                email: server["username"],
+                id: server["password"],
+                flow: flow,
+                encryption: server["vless_encryption"] || "none"
             },
             streamSettings: stream_settings_result
         },

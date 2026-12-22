@@ -1,6 +1,6 @@
 "use strict";
 
-import { server_outbound } from "./outbound.mjs";
+import { server_outbound, server_outbound_tag } from "./outbound.mjs";
 
 export function bridges(bridge) {
     let result = [];
@@ -28,14 +28,16 @@ export function bridge_outbounds(config, bridge) {
     return result;
 };
 
-export function bridge_rules(bridge) {
+export function bridge_rules(bridge, config) {
     let result = [];
     for (let v in bridge) {
+        const bridge_upstream_tag = sprintf("bridge_upstream_outbound:%s", v[".name"]);
+        const actual_bridge_upstream_tag = server_outbound_tag(config[v["upstream"]], bridge_upstream_tag);
         push(result, {
             type: "field",
             inboundTag: [sprintf("bridge_inbound:%s", v[".name"])],
             domain: [sprintf("full:%s", v["domain"])],
-            outboundTag: sprintf("bridge_upstream_outbound:%s", v[".name"])
+            outboundTag: actual_bridge_upstream_tag
         }, {
             type: "field",
             inboundTag: [sprintf("bridge_inbound:%s", v[".name"])],

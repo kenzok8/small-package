@@ -156,7 +156,7 @@ function add_flow_and_stream_security_conf(s, tab_name, depends_field_name, prot
             o.depends(`${protocol_name}_tls`, "reality");
             o.modalonly = true;
 
-            o = s.taboption(tab_name, form.Value, `${protocol_name}_spider_x`, _(`[${protocol_name}][reality] SpiderX`));
+            o = s.taboption(tab_name, form.Value, `${protocol_name}_reality_spider_x`, _(`[${protocol_name}][reality] SpiderX`));
             o.depends(`${protocol_name}_tls`, "reality");
             o.modalonly = true;
         }
@@ -178,7 +178,7 @@ function shadowsocks_client(protocol, sub_section, tab_name) {
     shadowsocks_security.rmempty = false;
     shadowsocks_security.modalonly = true;
 
-    let shadowsocks_udp_over_tcp = sub_section.taboption(tab_name, form.Flag, 'shadowsocks_udp_over_tcp', _('[shadowsocks] UDP over TCP'), _('Only available for shadowsocks-2022 ciphers (2022-*)'));
+    let shadowsocks_udp_over_tcp = sub_section.taboption(tab_name, form.Flag, 'shadowsocks_udp_over_tcp', _('[shadowsocks] UDP over TCP'), _('Deprecated and ignored by current Xray flat outbound config.'));
     shadowsocks_udp_over_tcp.depends("shadowsocks_security", /2022/);
     shadowsocks_udp_over_tcp.rmempty = false;
     shadowsocks_udp_over_tcp.modalonly = true;
@@ -198,7 +198,7 @@ function vmess_client(protocol, sub_section, tab_name) {
     vmess_security.rmempty = false;
     vmess_security.modalonly = true;
 
-    let vmess_alter_id = sub_section.taboption(tab_name, form.ListValue, "vmess_alter_id", _("[vmess] AlterId"), _("Deprecated. Make sure you always use VMessAEAD."));
+    let vmess_alter_id = sub_section.taboption(tab_name, form.ListValue, "vmess_alter_id", _("[vmess] AlterId"), _("Deprecated and ignored by current Xray flat outbound config. Make sure you always use VMessAEAD."));
     vmess_alter_id.depends("protocol", "vmess");
     vmess_alter_id.value(0, "0 (this enables VMessAEAD)");
     vmess_alter_id.value(1, "1");

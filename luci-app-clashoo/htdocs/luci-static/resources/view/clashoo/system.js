@@ -919,8 +919,31 @@ return view.extend({
       this._componentPollTimer = null;
     }
 
+    var finishCheckUi = function (comps) {
+      if (self._compRefreshBtn) {
+        self._compRefreshBtn.disabled = false;
+        self._compRefreshBtn.textContent = _("Check Updates");
+      }
+      if (!self._compCheckToastPending) return;
+      self._compCheckToastPending = false;
+      var latest = self._compLatest || {};
+      if (!Object.keys(latest).length) {
+        clashoo.toast(_("Failed to check updates, please check the network"), { kind: 'error' });
+        return;
+      }
+      var n = comps.reduce(function (acc, c) {
+        return acc + (self._compUpdatable(c, latest) ? 1 : 0);
+      }, 0);
+      clashoo.toast(n > 0 ? _("%d updates available").replace('%d', String(n)) : _("All components are up to date"),
+        { kind: n > 0 ? 'info' : 'success' });
+    };
+
     clashoo.componentStatus().then(function (data) {
       var comps = data.components || [];
+      if (!data.checking && data.latest && typeof data.latest === 'object')
+        self._compLatest = data.latest;
+      else if (data.latest && typeof data.latest === 'object' && Object.keys(data.latest).length)
+        self._compLatest = data.latest;
       if (self._compArchWrap)
         self._replaceChildren(self._compArchWrap, [self._renderComponentArchRow(data.arch)]);
 
@@ -938,6 +961,15 @@ return view.extend({
       };
       paint();
       logEl.textContent = data.log || data.last_log || _("No component update logs yet");
+
+      if (data.checking) {
+        if (self._compRefreshBtn) {
+          self._compRefreshBtn.disabled = true;
+          self._compRefreshBtn.textContent = _("Checking…");
+        }
+      } else if (!doCheck) {
+        finishCheckUi(comps);
+      }
 
       if (data.running) {
         /* 有任务运行：展开日志，取消收起计时 */
@@ -958,25 +990,29 @@ return view.extend({
           }, 8000);
         }
         if (doCheck) {
+          self._compCheckToastPending = true;
           clashoo.componentCheckUpdates().then(function (r) {
+            if (r && r.checking) {
+              self._componentPollTimer = setTimeout(function () {
+                self._refreshComponentUpdatePanel(listEl, logEl, false);
+              }, 1000);
+              return;
+            }
             self._compLatest = (r && r.latest) || {};
             paint();
-            var n = comps.reduce(function (acc, c) {
-              return acc + (self._compUpdatable(c, self._compLatest) ? 1 : 0);
-            }, 0);
-            if (self._compRefreshBtn) {
-              self._compRefreshBtn.disabled = false;
-              self._compRefreshBtn.textContent = _("Check Updates");
-            }
-            clashoo.toast(n > 0 ? _("%d updates available").replace('%d', String(n)) : _("All components are up to date"),
-              { kind: n > 0 ? 'info' : 'success' });
+            finishCheckUi(comps);
           }).catch(function () {
+            self._compCheckToastPending = false;
             if (self._compRefreshBtn) {
               self._compRefreshBtn.disabled = false;
               self._compRefreshBtn.textContent = _("Check Updates");
             }
             clashoo.toast(_("Failed to check updates, please check the network"), { kind: 'error' });
           });
+        } else if (data.checking) {
+          self._componentPollTimer = setTimeout(function () {
+            self._refreshComponentUpdatePanel(listEl, logEl, false);
+          }, 1000);
         }
       }
     });

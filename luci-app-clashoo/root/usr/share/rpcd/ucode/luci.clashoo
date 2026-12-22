@@ -137,6 +137,10 @@ const COMPONENT_UPDATE_RUNNER = '/tmp/clashoo_component_update_runner.sh';
 const COMPONENT_UPDATE_RUN_FILE = '/var/run/clashoo_component_update';
 const COMPONENT_UPDATE_LOG_FILE = '/tmp/clashoo_component_update.log';
 const COMPONENT_UPDATE_STATE_FILE = '/tmp/clashoo_component_update_state';
+const COMPONENT_CHECK_RUN_FILE = '/var/run/clashoo_component_check';
+const COMPONENT_CHECK_DIR = '/tmp/clashoo_component_check';
+const COMPONENT_CHECK_CACHE_FILE = '/tmp/clashoo_component_latest.json';
+const COMPONENT_CHECK_CACHE_TTL = 3600;
 const SUBSCRIPTION_UPDATE_SCRIPT = '/usr/share/clashoo/update/subscription_update.sh';
 const SUBSCRIPTION_UPDATE_STATUS_FILE = '/usr/share/clashbackup/subscription_update.status';
 const SUBSCRIPTION_UPDATE_LOCK_DIR = '/tmp/clashoo_subscription_update.lock';
@@ -852,6 +856,31 @@ return out;
 }
 
 function pkg_version(pkg) {
+if (access('/lib/apk/db/installed', 'r')) {
+	let txt = readfile('/lib/apk/db/installed') || '';
+	let found = false;
+	for (let line in split(txt, '\n')) {
+		if (line == 'P:' + pkg) found = true;
+		else if (found && substr(line, 0, 2) == 'V:') return trim(substr(line, 2));
+		else if (found && substr(line, 0, 2) == 'P:') break;
+	}
+	return '';
+}
+if (access('/usr/lib/opkg/status', 'r')) {
+	let txt = readfile('/usr/lib/opkg/status') || '';
+	let cur = '', ver = '', ok = false;
+	for (let line in split(txt, '\n')) {
+		if (substr(line, 0, 9) == 'Package: ') {
+			if (cur == pkg && ok && ver) return ver;
+			cur = trim(substr(line, 9)); ver = ''; ok = false;
+		} else if (cur == pkg) {
+			if (substr(line, 0, 9) == 'Version: ') ver = trim(substr(line, 9));
+			else if (substr(line, 0, 8) == 'Status: ') ok = match(line, / installed$/) != null;
+		}
+	}
+	if (cur == pkg && ok && ver) return ver;
+	return '';
+}
 let q = shell_quote(pkg);
 return shell_read("if command -v opkg >/dev/null 2>&1; then opkg status " + q + " 2>/dev/null | awk -F': ' '/^Version:/{print $2; exit}'; elif command -v apk >/dev/null 2>&1; then apk list -I " + q + " 2>/dev/null | awk '{print $1; exit}' | sed -n 's/^" + pkg + "-//p'; fi");
 }
@@ -1045,67 +1074,46 @@ for (let line in split(html, '\n')) {
 return out;
 }
 
-// 并行抓取全部上游版本 —— 6+ 个 curl 串行会超 ubus 30s 上限，故全部
-// 后台并发，wait 后统一解析（总耗时 ≈ 最慢的单个请求）。
-// DISTRIB_RELEASE 可能是自定义串，不能当 SDK 版本；按包管理器试多个候选。
-function component_latest_versions() {
-let latest = {};
-let core_arch = normalize_mihomo_arch(uci_get('clashoo', 'config', 'download_core') || '');
+function component_check_sdks() {
+let is_apk = !!access('/lib/apk/db/installed', 'r') || !!trim(shell_read('command -v apk 2>/dev/null') || '');
+let rel = readfile('/etc/openwrt_release') || '';
+let rm = match(rel, /DISTRIB_RELEASE=['"]?([0-9]+\.[0-9]+)/);
+let detected = rm ? rm[1] : '';
+if (detected == '25.12' || detected == '24.10')
+	return [detected];
+return is_apk ? ['25.12', '24.10'] : ['24.10'];
+}
+
+function component_pkg_arch() {
+let rel = readfile('/etc/openwrt_release') || '';
+let am = match(rel, /DISTRIB_ARCH=['"]([^'"]+)['"]/);
+if (am && am[1]) return am[1];
 let pkg_arch = trim(shell_read("opkg print-architecture 2>/dev/null | awk '/^arch /{print $2}' | tail -1") || '');
 if (!pkg_arch) pkg_arch = trim(shell_read('apk --print-arch 2>/dev/null') || '');
-let is_apk = !!trim(shell_read('command -v apk 2>/dev/null') || '');
-let sdks = is_apk ? ['25.12', '24.10'] : ['24.10', '23.05', '22.03', '21.02'];
-
-let dir = trim(shell_read('mktemp -d 2>/dev/null') || '');
-if (!dir) return latest;
-
-let GH = 'https://github.com/';
-// geoip 远端版本跟随当前 geoip_source：从生效的 mmdb 源 URL 解析出 GitHub 仓库；
-// source=1 是 MaxMind（无 GitHub release），跳过
-let geoip_src = uci_get('clashoo', 'config', 'geoip_source') || '';
-let geoip_repo = '';
-if (geoip_src != '1') {
-	let mmdb_url = uci_get('clashoo', 'config', 'geoip_mmdb_url') || 'https://raw.githubusercontent.com/Loyalsoldier/geoip/release/Country.mmdb';
-	let gm = match(mmdb_url, /github[a-z]*\.com\/([^\/]+)\/([^\/]+)/);
-	if (gm) geoip_repo = gm[1] + '/' + gm[2];
+return pkg_arch;
 }
-// In kernel-only mode there is no TPROXY, so these github/api/B2 probes would
-// leak out direct and stall at their -m timeout behind the GFW (the "检查更新
-// 半天不出反馈"). Route them through the running core, same as the download
-// scripts (shared logic in proxy_lib.sh). Normal mode -> empty -> TPROXY.
-let cdp = trim(shell_read('. /usr/share/clashoo/update/proxy_lib.sh; clashoo_detect_proxy 2>/dev/null') || '');
-let px = cdp ? ('--proxy ' + shell_quote(cdp) + ' ') : '';
-let cmd = '';
-cmd += "curl -fsS --connect-timeout 4 -o /dev/null -w '%{redirect_url}' -m 8 " + shell_quote(GH + 'MetaCubeX/mihomo/releases/latest')  + ' >' + shell_quote(dir + '/ms') + ' 2>/dev/null &\n';
-cmd += "curl -fsS --connect-timeout 4 -o /dev/null -w '%{redirect_url}' -m 8 " + shell_quote(GH + 'SagerNet/sing-box/releases/latest') + ' >' + shell_quote(dir + '/ss') + ' 2>/dev/null &\n';
-cmd += 'curl -fsSL --connect-timeout 4 -m 8 ' + shell_quote(GH + 'MetaCubeX/mihomo/releases/expanded_assets/Prerelease-Alpha') + ' >' + shell_quote(dir + '/ma') + ' 2>/dev/null &\n';
-cmd += 'curl -fsSL --connect-timeout 4 -m 8 ' + shell_quote(GH + 'vernesong/mihomo/releases/expanded_assets/Prerelease-Alpha') + ' >' + shell_quote(dir + '/sm') + ' 2>/dev/null &\n';
-cmd += 'curl -fsSL --connect-timeout 4 -m 8 ' + shell_quote(GH + 'SagerNet/sing-box/releases.atom') + ' >' + shell_quote(dir + '/sa') + ' 2>/dev/null &\n';
-if (pkg_arch)
-	for (let sdk in sdks)
-		cmd += 'curl -fsSL --connect-timeout 4 -m 8 ' + shell_quote(FEED_BASE + '/' + sdk + '/' + pkg_arch + '/' + FEED_MANIFEST_NAME) + ' >' + shell_quote(dir + '/b_' + sdk) + ' 2>/dev/null &\n';
-// GitHub API 兜底，避免 expanded_assets 在部分网络下超时
-cmd += 'curl -fsSL --connect-timeout 4 -m 8 ' + shell_quote('https://api.github.com/repos/' + GH_CLASHOO_REPO + '/releases/latest') + ' >' + shell_quote(dir + '/gc') + ' 2>/dev/null &\n';
-// lgbm —— remote model sha256 from the release assets page (each asset lists its digest)
-cmd += 'curl -fsSL --connect-timeout 4 -m 8 ' + shell_quote(GH + 'vernesong/mihomo/releases/expanded_assets/LightGBM-Model') + ' >' + shell_quote(dir + '/lg') + ' 2>/dev/null &\n';
-// geoip —— 源仓库 releases/latest 的 302 tag（多为日期串）
-if (geoip_repo)
-	cmd += "curl -fsS --connect-timeout 4 -o /dev/null -w '%{redirect_url}' -m 8 " + shell_quote(GH + geoip_repo + '/releases/latest') + ' >' + shell_quote(dir + '/gi') + ' 2>/dev/null &\n';
-// inject the local-core proxy into every probe above (no-op when px is empty)
-if (px) cmd = replace(cmd, 'curl ', 'curl ' + px);
-cmd += 'wait\n';
-let pp = popen(cmd);
-if (pp) { pp.read('all'); pp.close(); }
 
+function is_component_check_running() {
+let st = stat(COMPONENT_CHECK_RUN_FILE);
+if (!st) return false;
+if ((time() - st.mtime) > 30) {
+	unlink(COMPONENT_CHECK_RUN_FILE);
+	return false;
+}
+return true;
+}
+
+function parse_component_check_dir(dir) {
+let latest = {};
+let core_arch = normalize_mihomo_arch(uci_get('clashoo', 'config', 'download_core') || '');
+let sdks = component_check_sdks();
 let m;
 // 稳定版 tag —— releases/latest 302 重定向
 m = match(readfile(dir + '/ms') || '', /\/tag\/([^\/?#\s]+)/); if (m) latest.mihomo_stable  = m[1];
 m = match(readfile(dir + '/ss') || '', /\/tag\/([^\/?#\s]+)/); if (m) latest.singbox_stable = m[1];
-// sing-box alpha —— atom feed 第一个 prerelease tag（带 -alpha/-beta/-rc）；
-// SagerNet 稳定与 alpha 并行发布，atom 按时间排序，最新 entry 可能是稳定版（如 v1.13.13），
-// 直接取第一个 entry 会让 alpha 通道误显示稳定版本号
+// sing-box alpha —— atom feed 第一个 prerelease tag（带 -alpha/-beta/-rc）
 m = match(readfile(dir + '/sa') || '', /\/releases\/tag\/(v[^"?#\s]*-[^"?#\s]+)/); if (m) latest.singbox_alpha = m[1];
-// lgbm —— locate the configured asset in the assets page, then its sha256 digest
+// lgbm —— remote model sha256 from the release assets page
 let lg_html = readfile(dir + '/lg') || '';
 let lg_url = uci_get('clashoo', 'config', 'smart_lgbm_url') || 'Model.bin';
 let lg_parts = split(lg_url, '/');
@@ -1126,7 +1134,6 @@ let v;
 v = alpha_asset_ver(readfile(dir + '/ma') || '', core_arch, 'alpha'); if (v) latest.mihomo_alpha = v;
 v = alpha_asset_ver(readfile(dir + '/sm') || '', core_arch, 'smart'); if (v) latest.smart = v;
 // clashoo / luci —— R2 feed manifest，按 SDK 候选取第一个命中
-if (pkg_arch)
 for (let sdk in sdks) {
 	let txt = readfile(dir + '/b_' + sdk);
 	if (!txt) continue;
@@ -1151,9 +1158,74 @@ if (!latest.clashoo || !latest.luci) {
 	if (!latest.clashoo && gh.clashoo) latest.clashoo = gh.clashoo;
 	if (!latest.luci && gh.luci) latest.luci = gh.luci;
 }
-
-let rp = popen('rm -rf ' + shell_quote(dir)); if (rp) rp.close();
 return latest;
+}
+
+function read_component_latest_cache() {
+if (access(COMPONENT_CHECK_DIR + '/.done', 'r')) {
+	let latest = parse_component_check_dir(COMPONENT_CHECK_DIR);
+	writefile(COMPONENT_CHECK_CACHE_FILE, sprintf('%J', { checked_at: time(), latest }));
+	system('rm -rf ' + shell_quote(COMPONENT_CHECK_DIR) + ' >/dev/null 2>&1');
+	return latest;
+}
+if (access(COMPONENT_CHECK_CACHE_FILE, 'r')) {
+	let raw = readfile(COMPONENT_CHECK_CACHE_FILE) || '';
+	try {
+		let parsed = json(raw);
+		if (parsed && type(parsed.latest) == 'object') {
+			let age = time() - int(parsed.checked_at || 0);
+			if (age >= 0 && age <= COMPONENT_CHECK_CACHE_TTL)
+				return parsed.latest;
+			unlink(COMPONENT_CHECK_CACHE_FILE);
+		}
+	} catch (e) {}
+}
+return {};
+}
+
+// 后台异步探测全部上游版本：绝不在单线程 rpcd 里同步 wait，避免整页卡死 7-8 秒。
+function start_component_check_async() {
+if (is_component_check_running())
+	return true;
+let pkg_arch = component_pkg_arch();
+let sdks = component_check_sdks();
+let dir = COMPONENT_CHECK_DIR;
+let GH = 'https://github.com/';
+let geoip_src = uci_get('clashoo', 'config', 'geoip_source') || '';
+let geoip_repo = '';
+if (geoip_src != '1') {
+	let mmdb_url = uci_get('clashoo', 'config', 'geoip_mmdb_url') || 'https://raw.githubusercontent.com/Loyalsoldier/geoip/release/Country.mmdb';
+	let gm = match(mmdb_url, /github[a-z]*\.com\/([^\/]+)\/([^\/]+)/);
+	if (gm) geoip_repo = gm[1] + '/' + gm[2];
+}
+let cdp = trim(shell_read('. /usr/share/clashoo/update/proxy_lib.sh; clashoo_detect_proxy 2>/dev/null') || '');
+let px = cdp ? ('--proxy ' + shell_quote(cdp) + ' ') : '';
+
+system('rm -rf ' + shell_quote(dir) + ' && mkdir -p ' + shell_quote(dir));
+let cmd = '#!/bin/sh\n';
+cmd += "curl -fsS --connect-timeout 3 -o /dev/null -w '%{redirect_url}' -m 6 " + shell_quote(GH + 'MetaCubeX/mihomo/releases/latest')  + ' >' + shell_quote(dir + '/ms') + ' 2>/dev/null &\n';
+cmd += "curl -fsS --connect-timeout 3 -o /dev/null -w '%{redirect_url}' -m 6 " + shell_quote(GH + 'SagerNet/sing-box/releases/latest') + ' >' + shell_quote(dir + '/ss') + ' 2>/dev/null &\n';
+cmd += 'curl -fsSL --connect-timeout 3 -m 6 ' + shell_quote(GH + 'MetaCubeX/mihomo/releases/expanded_assets/Prerelease-Alpha') + ' >' + shell_quote(dir + '/ma') + ' 2>/dev/null &\n';
+cmd += 'curl -fsSL --connect-timeout 3 -m 6 ' + shell_quote(GH + 'vernesong/mihomo/releases/expanded_assets/Prerelease-Alpha') + ' >' + shell_quote(dir + '/sm') + ' 2>/dev/null &\n';
+cmd += 'curl -fsSL --connect-timeout 3 -m 6 ' + shell_quote(GH + 'SagerNet/sing-box/releases.atom') + ' >' + shell_quote(dir + '/sa') + ' 2>/dev/null &\n';
+if (pkg_arch)
+	for (let sdk in sdks)
+		cmd += 'curl -fsSL --connect-timeout 3 -m 6 ' + shell_quote(FEED_BASE + '/' + sdk + '/' + pkg_arch + '/' + FEED_MANIFEST_NAME) + ' >' + shell_quote(dir + '/b_' + sdk) + ' 2>/dev/null &\n';
+cmd += 'curl -fsSL --connect-timeout 3 -m 6 ' + shell_quote('https://api.github.com/repos/' + GH_CLASHOO_REPO + '/releases/latest') + ' >' + shell_quote(dir + '/gc') + ' 2>/dev/null &\n';
+cmd += 'curl -fsSL --connect-timeout 3 -m 6 ' + shell_quote(GH + 'vernesong/mihomo/releases/expanded_assets/LightGBM-Model') + ' >' + shell_quote(dir + '/lg') + ' 2>/dev/null &\n';
+if (geoip_repo)
+	cmd += "curl -fsS --connect-timeout 3 -o /dev/null -w '%{redirect_url}' -m 6 " + shell_quote(GH + geoip_repo + '/releases/latest') + ' >' + shell_quote(dir + '/gi') + ' 2>/dev/null &\n';
+if (px) cmd = replace(cmd, 'curl ', 'curl ' + px);
+cmd += 'wait\n';
+cmd += ': >' + shell_quote(dir + '/.done') + '\n';
+cmd += 'rm -f ' + shell_quote(COMPONENT_CHECK_RUN_FILE) + '\n';
+
+let script_path = dir + '/run.sh';
+if (writefile(script_path, cmd) === null) return false;
+if (writefile(COMPONENT_CHECK_RUN_FILE, '' + time() + '\n') === null) return false;
+let rc = system('nohup sh ' + shell_quote(script_path) + ' >/dev/null 2>&1 </dev/null &');
+if (rc != 0) unlink(COMPONENT_CHECK_RUN_FILE);
+return rc == 0;
 }
 
 function component_defs() {
@@ -2197,6 +2269,8 @@ message
 }
 return {
 running,
+checking: is_component_check_running(),
+latest: read_component_latest_cache(),
 current,
 components: comps,
 	arch: {
@@ -2238,12 +2312,11 @@ return { success: rc == 0, started: rc == 0, running: rc == 0 };
 }
 },
 
-// 点「检查更新」时调用：稳定版走 releases/latest 重定向，alpha/smart 走
-// Prerelease-Alpha 资源清单，clashoo/客户端走 R2 feed manifest —— 均不碰
-// GitHub API。返回按变体分键，前端按当前选的 stable/alpha 比对。
+// 点「检查更新」时异步启动探测并立即返回，结果通过 component_status 轮询回收。
 component_check_updates: {
 call: function() {
-return { ok: true, latest: component_latest_versions() };
+let started = start_component_check_async();
+return { ok: started, checking: is_component_check_running(), latest: read_component_latest_cache() };
 }
 },
 

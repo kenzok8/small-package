@@ -27,6 +27,11 @@ log() {
   printf 'component=%s\nstatus=%s\nmessage=%s\n' "${COMPONENT:-}" "${STATUS:-running}" "$*" >"$STATE_FILE"
 }
 
+update_status() {
+  mkdir -p "$(dirname "$STATE_FILE")" >/dev/null 2>&1
+  printf 'component=%s\nstatus=%s\nmessage=%s\n' "${COMPONENT:-}" "${STATUS:-running}" "$*" >"$STATE_FILE"
+}
+
 finish() {
   rc="$1"
   msg="$2"
@@ -179,10 +184,29 @@ download_package_file() {
   url="$1"
   out="$2"
   name="$3"
+  # 大包下载耗时数分钟，定期把已下载体积写进状态行，避免界面看起来像卡死。
+  (
+    while kill -0 "$$" 2>/dev/null; do
+      sleep 3
+      if [ -f "$out" ]; then
+        sz="$(wc -c <"$out" 2>/dev/null | tr -d ' ')"
+        case "$sz" in ''|*[!0-9]*) sz=0 ;; esac
+        if [ "$sz" -gt 0 ]; then
+          mb="$(awk "BEGIN {printf \"%.1f\", $sz / 1048576}")"
+          update_status "正在下载 ${name}（已下载 ${mb} MB）"
+        fi
+      fi
+    done
+  ) &
+  prog_pid=$!
+  dl_rc=0
   case "$url" in
-    https://github.com/*) download_github "$url" "$out" ;;
-    *) download_file "$url" "$out" ;;
-  esac || finish 1 "下载 ${name} 失败"
+    https://github.com/*) download_github "$url" "$out" || dl_rc=$? ;;
+    *) download_file "$url" "$out" || dl_rc=$? ;;
+  esac
+  kill "$prog_pid" 2>/dev/null || true
+  wait "$prog_pid" 2>/dev/null || true
+  [ "$dl_rc" -eq 0 ] || finish 1 "下载 ${name} 失败"
   verify_downloaded_package "$out" || finish 1 "${name} 文件校验失败"
 }
 

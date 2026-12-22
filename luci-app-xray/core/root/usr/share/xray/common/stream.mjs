@@ -97,10 +97,6 @@ function stream_ws(server) {
 
 function stream_kcp(server) {
     if (server["transport"] === "mkcp") {
-        let mkcp_seed = null;
-        if (server["mkcp_seed"] != "") {
-            mkcp_seed = server["mkcp_seed"];
-        }
         return {
             mtu: int(server["mkcp_mtu"] || 1350),
             tti: int(server["mkcp_tti"] || 50),
@@ -109,13 +105,41 @@ function stream_kcp(server) {
             congestion: server["mkcp_congestion"] === "1",
             readBufferSize: int(server["mkcp_read_buffer_size"] || 2),
             writeBufferSize: int(server["mkcp_write_buffer_size"] || 2),
-            seed: mkcp_seed,
-            header: {
-                type: server["mkcp_guise"] || "none"
-            }
         };
     }
     return null;
+}
+
+function stream_kcp_finalmask(server) {
+    if (server["transport"] !== "mkcp") {
+        return null;
+    }
+    let result = [];
+    let mkcp_seed = server["mkcp_seed"] || "";
+    if (mkcp_seed !== "") {
+        push(result, {
+            type: "mkcp-legacy",
+            settings: {
+                value: mkcp_seed
+            }
+        });
+    }
+    let mkcp_guise = server["mkcp_guise"] || "";
+    if (mkcp_guise !== "" && mkcp_guise !== "none") {
+        if (mkcp_guise === "wechat-video") {
+            mkcp_guise = "wechat";
+        }
+        push(result, {
+            type: "mkcp-legacy",
+            settings: {
+                header: mkcp_guise
+            }
+        });
+    }
+    if (length(result) == 0) {
+        return null;
+    }
+    return result;
 }
 
 function stream_quic(server) {
@@ -153,28 +177,50 @@ function stream_httpupgrade(server) {
 
 function stream_hysteria(server) {
     if (server["transport"] === "hysteria") {
-        let result = {
+        return {
             version: 2,
             auth: server["password"],
         };
-        let hysteria_up = server["hysteria_up_mbps"] || "";
-        if (hysteria_up !== "") {
-            result["up"] = `${hysteria_up}mbps`;
-        }
-        let hysteria_down = server["hysteria_down_mbps"] || "";
-        if (hysteria_down !== "") {
-            result["down"] = `${hysteria_down}mbps`;
-        }
-        let udphop_port = server["hysteria_udphop_port"] || "";
-        if (udphop_port !== "") {
-            result["udphop"] = {
-                port: udphop_port,
-                interval: int(server["hysteria_udphop_interval"] || 30)
-            };
-        }
-        return result;
     }
     return null;
+}
+
+function stream_hysteria_finalmask(server) {
+    if (server["transport"] !== "hysteria") {
+        return null;
+    }
+    let quic_params = {};
+    let hysteria_up = server["hysteria_up"] || server["hysteria_up_mbps"] || "";
+    if (hysteria_up !== "") {
+        quic_params["brutalUp"] = `${hysteria_up}mbps`;
+    }
+    let hysteria_down = server["hysteria_down"] || server["hysteria_down_mbps"] || "";
+    if (hysteria_down !== "") {
+        quic_params["brutalDown"] = `${hysteria_down}mbps`;
+    }
+    let udp = [];
+    let udphop_port = server["hysteria_udphop_port"] || "";
+    if (udphop_port !== "") {
+        push(udp, {
+            type: "udphop",
+            settings: {
+                mode: "intervallocal,intervalremote",
+                interval: int(server["hysteria_udphop_interval"] || 30),
+                remotePorts: udphop_port
+            }
+        });
+    }
+    if (length(keys(quic_params)) == 0 && length(udp) == 0) {
+        return null;
+    }
+    let result = {};
+    if (length(udp) > 0) {
+        result["udp"] = udp;
+    }
+    if (length(keys(quic_params)) > 0) {
+        result["quicParams"] = quic_params;
+    }
+    return result;
 }
 
 export function port_array(i) {
@@ -200,9 +246,21 @@ export function stream_settings(server, protocol, tag) {
         dialer_proxy = server["dialer_proxy"];
         dialer_proxy_tag = tag + `@dialer_proxy:${dialer_proxy}`;
     }
+    let finalmask = null;
+    const kcp_finalmask = stream_kcp_finalmask(server);
+    if (kcp_finalmask != null) {
+        finalmask = {
+            udp: kcp_finalmask
+        };
+    }
+    const hysteria_finalmask = stream_hysteria_finalmask(server);
+    if (hysteria_finalmask != null) {
+        finalmask = hysteria_finalmask;
+    }
     return {
         stream_settings: {
             network: server["transport"],
+            finalmask: finalmask,
             sockopt: {
                 domainStrategy: server["domain_strategy"] || "UseIP",
                 dialerProxy: dialer_proxy_tag

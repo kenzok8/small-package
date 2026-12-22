@@ -59,6 +59,11 @@ Some features are deprecated / unstable so they are placed in preview app. To en
 * 2026-06-13 chore: change default FakeDNS IPv6 pool for Dnsmasq 2.93; fix typos
 * 2026-07-14 fix: bypass replies to inbound connections
 * 2026-09-08 fix: adapt for Xray 26.9.8; bump version to 3.7.2
+* 2026-09-12 fix: #515 and #516
+* 2026-09-19 fix: fw4 reload
+* 2026-09-22 chore: simplify manual transparent proxy
+* 2026-12-22 fix: adapt outbound config for Xray 26.12.22
+* 2026-12-13 fix REALITY SpiderX option name; bump version to 3.7.3
 
 ## Changelog since 3.6.0
 
