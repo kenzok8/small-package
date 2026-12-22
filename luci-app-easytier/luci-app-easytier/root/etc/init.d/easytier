@@ -15,6 +15,18 @@ check() {
         echo ' ' >/tmp/easytier_check
         cat > /tmp/easytier_check <<'EOF'
 #!/bin/sh
+# 通过 rpcd 在 easytier 服务之外执行重启。
+# 本脚本作为 easytier 服务的 procd 实例运行，新版 procd 停止服务时会通过 cgroup.kill
+# 结束实例 cgroup 内的所有进程；若在这里直接执行 /etc/init.d/easytier restart，
+# 重启进程会在 stop 阶段被一并杀死，start 无法执行，服务将一直处于停止状态。
+restart_easytier() {
+    if ubus list rc >/dev/null 2>&1; then
+        ubus call rc init '{"name":"easytier","action":"restart"}' >/dev/null 2>&1
+    else
+        /etc/init.d/easytier restart
+    fi
+}
+
 time="$(($(uci -q get easytier.@easytier[0].checktime) * 60))"
 if [ -z "$time" ]; then
     time=120
@@ -33,14 +45,14 @@ while true; do
                     [ ! -z "$ms" ] && echo "$(date '+%Y-%m-%d %H:%M:%S') easytier : 通断检测：${ip} 延迟：${ms}ms " >>/tmp/easytier.log && online=1
                     [ -z "$ms" ] && echo "$(date '+%Y-%m-%d %H:%M:%S') easytier : 通断检测：${ip} 网络中断 " >>/tmp/easytier.log
                 done
-                [ "$online" != "1" ] && echo "$(date '+%Y-%m-%d %H:%M:%S') easytier : 通断检测：$(uci -q get easytier.@easytier[0].checkip) 所有指定IP皆无法ping通,重新启动程序！ " >>/tmp/easytier.log && /etc/init.d/easytier restart
+                [ "$online" != "1" ] && echo "$(date '+%Y-%m-%d %H:%M:%S') easytier : 通断检测：$(uci -q get easytier.@easytier[0].checkip) 所有指定IP皆无法ping通,重新启动程序！ " >>/tmp/easytier.log && restart_easytier
             fi
         else
             echo "$(date '+%Y-%m-%d %H:%M:%S') easytier : 通断检测：检测到互联网未能成功访问，跳过检测 " >>/tmp/easytier.log
         fi
     else
         echo "$(date '+%Y-%m-%d %H:%M:%S') easytier : 通断检测：程序已关闭，退出检测 " >>/tmp/easytier.log
-        /etc/init.d/easytier restart
+        restart_easytier
         break
     fi
     sleep $((time))
@@ -201,6 +213,9 @@ check_config() {
 get_etconfig() {
 		web_config="$(uci -q get easytier.@easytier[0].web_config)"
 		network_name="$(uci -q get easytier.@easytier[0].network_name)"
+		secure_mode="$(uci -q get easytier.@easytier[0].secure_mode || echo 0)"
+		use_credential="$(uci -q get easytier.@easytier[0].use_credential || echo 0)"
+		credential_secret="$(uci -q get easytier.@easytier[0].credential_secret)"
 		network_secret="$(uci -q get easytier.@easytier[0].network_secret)"
 		ip_dhcp="$(uci -q get easytier.@easytier[0].ip_dhcp || echo 0)"
 		ipaddr="$(uci -q get easytier.@easytier[0].ipaddr)"
@@ -470,6 +485,13 @@ start_et() {
 			if [ "$etcmd" = "etcmd" ] ; then
 				#默认方式启动
 				[ -z "$network_name" ] || core_cmd="${core_cmd} --network-name $(shell_quote "$network_name")"
+				if [ "$secure_mode" = "1" ]; then
+					core_cmd="${core_cmd} --secure-mode"
+					[ "$use_credential" = "1" ] && {
+						core_cmd="${core_cmd} --credential $(shell_quote "$credential_secret")"
+						network_secret=""
+					}
+				fi
 				[ -z "$network_secret" ] || core_cmd="${core_cmd} --network-secret $(shell_quote "$network_secret")"
 				[ -z "$ipaddr" ] || core_cmd="${core_cmd} -i $ipaddr"
 				[ -z "$ip6addr" ] || core_cmd="${core_cmd} --ipv6 $ip6addr"
