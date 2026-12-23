@@ -899,16 +899,18 @@ uci.foreach(uciconf, ucipgrp, (cfg) => {
 		// Url-test fields
 		tolerance: (cfg.type === 'url-test') ? strToInt(cfg.tolerance) ?? 150 : null,
 		// Load-balance fields
-		strategy: cfg.strategy,
+		strategy: (cfg.type === 'load-balance') ? cfg.strategy : null,
 		// Override fields
 		"disable-udp": strToBool(cfg.disable_udp) || false,
 		// Health fields
-		url: cfg.url,
-		interval: cfg.url ? durationToSecond(cfg.interval) ?? 600 : null,
-		timeout: cfg.url ? strToInt(cfg.timeout) || 5000 : null,
-		lazy: (cfg.lazy === '0') ? false : true,
-		"expected-status": cfg.url ? cfg.expected_status || '204' : null,
-		"max-failed-times": cfg.url ? strToInt(cfg.max_failed_times) ?? 5 : null,
+		...((cfg.type in ['fallback', 'url-test', 'load-balance']) ? {
+			url: cfg.url,
+			interval: cfg.url ? durationToSecond(cfg.interval) ?? 600 : null,
+			timeout: cfg.url ? strToInt(cfg.timeout) || 5000 : null,
+			lazy: (cfg.lazy === '0') ? false : true,
+			"expected-status": cfg.url ? cfg.expected_status || '204' : null,
+			"max-failed-times": cfg.url ? strToInt(cfg.max_failed_times) ?? 5 : null
+		} : {}),
 		// General fields
 		filter: parse_filter(cfg.filter),
 		"exclude-filter": parse_filter(cfg.exclude_filter),
