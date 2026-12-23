@@ -1,0 +1,529 @@
+<%+header%>
+
+<h2 name="content"><%:夸克网盘挂载%></h2>
+
+<!--
+  布局说明：不套用主题的 .cbi-value / .cbi-value-title。
+  Argon 把那两列固定成 23rem 且右对齐，短标签会留出大块空白，
+  操作按钮和日志会被挤到右侧，看起来像没对齐。
+  这里用自己的 .qm-* 结构，标签列窄且左对齐，左边缘与分区标题一致。
+  另外 <style> 必须放在 fieldset 外面，否则 h3 就不是 :first-child，
+  Argon 的 .cbi-section>h3:first-child 标题样式会失效。
+-->
+<style type="text/css">
+	.qm-body { padding: .2rem 1.25rem .9rem 1.25rem; }
+	.qm-row { display: flex; align-items: baseline; padding: .3rem 0; line-height: 1.8; }
+	.qm-label { flex: 0 0 8.5rem; max-width: 8.5rem; color: #525f7f; font-weight: 600; }
+	.qm-value { flex: 1 1 auto; min-width: 0; word-wrap: break-word; overflow-wrap: anywhere; }
+	.qm-sub { display: block; color: #8898aa; font-size: .85em; line-height: 1.5; margin-top: .1rem; }
+	.qm-block { padding: .3rem 0 .5rem 0; }
+	.qm-block .cbi-button { margin: 0 .4rem .4rem 0; }
+	.qm-pre { margin: .3rem 0 0 0; max-height: 340px; overflow: auto; background: #111;
+		color: #ddd; padding: .6rem .8rem; font-size: 12px; line-height: 1.5;
+		border-radius: 4px; white-space: pre-wrap; word-break: break-all; }
+	.qm-ok { color: #0a0; font-weight: bold; }
+	.qm-bad { color: #c00; font-weight: bold; }
+	@media screen and (max-width: 600px) {
+		.qm-row { display: block; }
+		.qm-label { max-width: none; }
+	}
+</style>
+
+<% if flash and flash ~= "" then %>
+<fieldset class="cbi-section">
+	<div class="qm-body">
+		<div class="alert-message <% if flash_kind == "error" then %>warning<% else %>success<% end %>"
+		     style="margin:0"><%=pcdata(flash)%></div>
+	</div>
+</fieldset>
+<% end %>
+
+<script type="text/javascript">//<![CDATA[
+	// 按层刷新：把两个下拉的值写进主表单，再走统一提交（带 token）
+	function qm_refresh_layers() {
+		var l = document.getElementById('qm_layers');
+		var p = document.getElementById('qm_path');
+		var fl = document.getElementById('qm_f_layers');
+		var fp = document.getElementById('qm_f_path');
+		if (!l || !p || !fl || !fp) return;
+		fl.value = l.value;
+		fp.value = p.value;
+		qm_post('<%=url('admin/nas/quarkopen/refreshlayers')%>');
+	}
+	// 自绘确认框：原生 confirm() 是同步阻塞的，某些环境（远程会话、
+	// 浏览器策略、自动化工具）会直接返回 false 或挂起，导致按钮"点了没反应"。
+	// 这里用非阻塞的 DOM 弹层，点确定才继续。
+	function qm_ask(msg, onOk) {
+		var old = document.getElementById('qm_ask_mask');
+		if (old) old.parentNode.removeChild(old);
+
+		var mask = document.createElement('div');
+		mask.id = 'qm_ask_mask';
+		mask.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;' +
+			'background:rgba(0,0,0,.45);z-index:99999;display:flex;' +
+			'align-items:center;justify-content:center';
+
+		var box = document.createElement('div');
+		box.style.cssText = 'background:#fff;color:#333;max-width:420px;width:90%;' +
+			'padding:20px 22px;border-radius:6px;box-shadow:0 8px 30px rgba(0,0,0,.3);' +
+			'font-size:14px;line-height:1.6';
+
+		var p = document.createElement('div');
+		p.textContent = msg;
+		p.style.cssText = 'margin-bottom:18px;word-break:break-word';
+
+		var bar = document.createElement('div');
+		bar.style.cssText = 'text-align:right';
+
+		var cancel = document.createElement('input');
+		cancel.type = 'button';
+		cancel.className = 'cbi-button';
+		cancel.value = '取消';
+		cancel.style.cssText = 'margin-right:8px';
+		cancel.onclick = function() { mask.parentNode.removeChild(mask); };
+
+		var ok = document.createElement('input');
+		ok.type = 'button';
+		ok.className = 'cbi-button cbi-button-apply';
+		ok.value = '确定';
+		ok.onclick = function() {
+			mask.parentNode.removeChild(mask);
+			if (typeof onOk === 'function') onOk();
+		};
+
+		bar.appendChild(cancel);
+		bar.appendChild(ok);
+		box.appendChild(p);
+		box.appendChild(bar);
+		mask.appendChild(box);
+		document.body.appendChild(mask);
+		ok.focus();
+	}
+
+	// 提交表单。needConfirm 只有「重建全盘目录缓存」用得到：
+	// 每次提交都先重置为 0，避免上一次留下的值让别的动作被当成已确认。
+	function qm_post(url, needConfirm) {
+		var f = document.getElementById('qm_form');
+		if (!f) return;
+		var c = document.getElementById('qm_confirm');
+		if (c) c.value = needConfirm ? '1' : '0';
+		f.action = url;
+		f.submit();
+	}
+
+	// 自动刷新：仿 KSpeeder 用 LuCI 的 XHR.poll 定时拉状态 JSON，
+	// 只更新变化的字段，不重载整页——不打断输入/下拉/确认弹层，无闪烁。
+	// 暂停时必须 XHR.stop()：只停 DOM 更新的话，服务端还是每 5 秒跑一次采集。
+	var qm_auto_on = true;
+	var qm_last_sig = '';
+	var qm_poll = null;            // XHR.poll 的返回值，暂停/恢复要用
+	var qm_reloading = false;      // 重建结束只整页刷新一次
+	var qm_was_running = <%=rebuild_running and "true" or "false"%>;
+
+	function qm_fmt(v) { return (v === undefined || v === null || v === '') ? '-' : String(v); }
+	function qm_set_text(id, v) {
+		var el = document.getElementById(id);
+		if (el) el.textContent = qm_fmt(v);
+	}
+	function qm_show(id, on) {
+		var el = document.getElementById(id);
+		if (el) el.style.display = on ? '' : 'none';
+	}
+
+	function qm_poll_status(x, st) {
+		if (!st || !qm_auto_on) return;
+		var running = (st.rebuild_running === true);
+		var sig = [st.mounted, st.pid, st.runtime, st.mem, st.cache_used_mb,
+		           st.cache_blocks, st.cache_dirs, st.rebuild_running, st.rebuild_op,
+		           st.rebuild_done, st.rebuild_files, st.rebuild_cur, st.rebuild_elapsed].join('|');
+		if (sig === qm_last_sig) return;   // 无变化，不重绘
+		qm_last_sig = sig;
+
+		// 挂载状态：只改 className / textContent，绝不拼 innerHTML
+		// （后端/网盘可控数据一律 textContent，见 log.htm 同类改动）
+		var mf = document.getElementById('qm_mount_flag');
+		if (mf) {
+			mf.className = st.mounted ? 'qm-ok' : 'qm-bad';
+			mf.textContent = st.mounted ? '● <%:已挂载%>' : '● <%:未挂载%>';
+		}
+		var pr = document.getElementById('qm_proc');
+		if (pr) pr.textContent = (st.pid ? 'PID ' + st.pid + ' · ' : '') +
+			(st.alive ? '<%:运行中%>' : '<%:已退出%>') + ' · <%:已运行%> ' + qm_fmt(st.runtime) +
+			' · <%:内存%> ' + qm_fmt(st.mem);
+		qm_set_text('qm_cache_used', qm_fmt(st.cache_used_mb) + ' MB');
+		qm_set_text('qm_cache_blocks', st.cache_blocks);
+		qm_set_text('qm_cache_dirs', st.cache_dirs);
+		var t = document.getElementById('qm_poll_time');
+		if (t) t.textContent = new Date().toLocaleTimeString();
+
+		// 重建进度区块：以前是静态 HTML，重建结束后仍显示"进行中"、按钮一直消失。
+		// 字段名与 controller 的 action_status_json 返回的一一对应。
+		qm_show('qm_rb_running', running);
+		qm_show('qm_rb_finished', !running && st.rebuild_done !== undefined && st.rebuild_done !== null);
+		qm_show('qm_rb_progress_btns', running);
+		qm_show('qm_rb_actions', !running);
+		if (running) {
+			qm_set_text('qm_rb_op', st.rebuild_op || '<%:刷新%>');
+			qm_set_text('qm_rb_done', st.rebuild_done);
+			qm_set_text('qm_rb_files', st.rebuild_files);
+			qm_set_text('qm_rb_elapsed', st.rebuild_elapsed);
+			var cur = st.rebuild_cur || '';
+			qm_set_text('qm_rb_cur', cur);
+			qm_show('qm_rb_cur_row', cur !== '');
+		}
+		// running 由 true 变 false：整页刷新一次，恢复按钮并显示最终结果
+		if (qm_was_running && st.rebuild_running === false && !qm_reloading) {
+			qm_reloading = true;
+			setTimeout(function() { location.reload(); }, 800);
+		}
+		qm_was_running = running;
+	}
+	function qm_auto_toggle(btn) {
+		qm_auto_on = !qm_auto_on;
+		btn.value = qm_auto_on ? '<%:暂停自动刷新%>' : '<%:恢复自动刷新%>';
+		var hint = document.getElementById('qm_auto_hint');
+		if (hint) hint.textContent = qm_auto_on ? '<%:每 5 秒自动刷新%>' : '<%:自动刷新已暂停%>';
+		if (qm_auto_on) {
+			qm_last_sig = '';
+			qm_poll = XHR.poll(5, '<%=url("admin/nas/quarkopen/status_json")%>', null, qm_poll_status);
+		} else if (qm_poll) {
+			// 真正停掉轮询：否则服务端每 5 秒还是跑一次采集
+			XHR.stop(qm_poll);
+			qm_poll = null;
+		}
+	}
+	window.addEventListener('load', function() {
+		qm_poll = XHR.poll(5, '<%=url("admin/nas/quarkopen/status_json")%>', null, qm_poll_status);
+		var btn = document.getElementById('qm_auto_btn');
+		if (btn) btn.onclick = function() { qm_auto_toggle(this); };
+	});
+
+//]]></script>
+
+<form id="qm_form" method="post">
+<input type="hidden" id="qm_token" name="token" value="<%=pcdata(token or '')%>" />
+<input type="hidden" id="qm_confirm" name="confirm" value="0" />
+<input type="hidden" id="qm_f_layers" name="layers" value="" />
+<input type="hidden" id="qm_f_path" name="path" value="" />
+
+<fieldset class="cbi-section">
+	<h3><%:运行状态%> <span style="font-size:12px;font-weight:normal;color:#8898aa">
+		<span id="qm_auto_hint"><%:每 5 秒自动刷新%></span> · 最近 <span id="qm_poll_time">-</span>
+		<input type="button" class="cbi-button" id="qm_auto_btn" style="margin-left:8px;padding:2px 8px;font-size:12px" value="<%:暂停自动刷新%>" />
+	</span></h3>
+	<div class="qm-body">
+
+		<div class="qm-row">
+			<div class="qm-label"><%:挂载状态%></div>
+			<div class="qm-value" id="qm_mount_state">
+				<% if mounted then %>
+					<span class="qm-ok" id="qm_mount_flag">● <%:已挂载%></span>
+					<span class="qm-sub" style="display:inline">
+						<%=pcdata(fstype)%><% if ro then %>，<%:只读%><% else %>，<%:可读写%><% end %>
+					</span>
+				<% else %>
+					<span class="qm-bad" id="qm_mount_flag">● <%:未挂载%></span>
+				<% end %>
+			</div>
+		</div>
+
+		<div class="qm-row">
+			<div class="qm-label"><%:挂载点%></div>
+			<div class="qm-value">
+				<code><%=pcdata(mountpoint)%></code>
+				<span class="qm-sub" style="display:inline" id="qm_entrycount">
+					<% if entrycount and entrycount ~= "" and entrycount ~= "0" then %><%=pcdata(entrycount)%> <%:项%><% end %>
+				</span>
+			</div>
+		</div>
+
+		<% if mount_hung then %>
+		<div class="qm-row">
+			<div class="qm-label"><%:警告%></div>
+			<div class="qm-value">
+				<span class="qm-bad">⚠ <%:挂载点无响应%></span>
+				<span class="qm-sub" style="display:inline">
+					<%:FUSE 进程可能已卡死（读取挂载点超时）。点「重新挂载」即可恢复。%>
+				</span>
+			</div>
+		</div>
+		<% end %>
+
+		<div class="qm-row">
+			<div class="qm-label"><%:顶层目录%></div>
+			<div class="qm-value"><%=pcdata(topdirs)%></div>
+		</div>
+
+		<div class="qm-row">
+			<div class="qm-label"><%:进程%></div>
+			<div class="qm-value" id="qm_proc">
+				<% if pid and pid ~= "" then %>
+					PID <code><%=pcdata(pid)%></code>
+					<% if alive then %><%:运行中%><% else %><%:已退出%><% end %>
+					· <%:已运行%> <%=pcdata(runtime)%>
+					· <%:内存%> <%=pcdata(mem)%>
+				<% else %>
+					<span class="qm-sub" style="display:inline"><%:未运行%></span>
+				<% end %>
+			</div>
+		</div>
+
+		<div class="qm-row">
+			<div class="qm-label"><%:开机自启%></div>
+			<div class="qm-value">
+				<% if enabled == "1" then %><%:已启用%><% else %><%:已关闭%><% end %>
+			</div>
+		</div>
+
+		<div class="qm-row">
+			<div class="qm-label"><%:凭据%></div>
+			<div class="qm-value">
+				Refresh Token: <% if has_token then %>✓<% else %>✗<% end %>
+				· App ID: <% if has_app then %>✓<% else %>✗<% end %>
+				· Sign Key: <% if has_key then %>✓<% else %>✗<% end %>
+				<% if not (has_token and has_app and has_key) then %>
+					<span class="qm-sub" style="display:inline;color:#c00">
+						— <%:请先到「配置」页填写%>
+					</span>
+				<% end %>
+			</div>
+		</div>
+
+		<div class="qm-row">
+			<div class="qm-label"><%:内核 FUSE%></div>
+			<div class="qm-value">
+				<% if fusedev then %>
+					<%:设备 /dev/fuse 正常%>
+				<% else %>
+					<span class="qm-bad"><%:设备 /dev/fuse 不存在，需要加载 fuse 模块（opkg install kmod-fuse）%></span>
+				<% end %>
+			</div>
+		</div>
+
+		<div class="qm-row">
+			<div class="qm-label"><%:程序版本%></div>
+			<div class="qm-value">
+				<% if ver and ver ~= "" then %><%=pcdata(ver)%><% else %>-<% end %>
+			</div>
+		</div>
+
+	</div>
+</fieldset>
+
+<fieldset class="cbi-section">
+	<h3><%:操作%></h3>
+	<div class="qm-body">
+
+		<div class="qm-block">
+			<% if mounted then %>
+				<!-- 已挂载：主操作是卸载，另给重新挂载（进程卡住或改过配置时用） -->
+				<input type="button" class="cbi-button cbi-button-reset" value="<%:卸载%>"
+					onclick="qm_ask('<%:确定卸载？卸载后 Jellyfin 将读取不到网盘内容，数据不受影响。%>', function(){ qm_post('<%=url('admin/nas/quarkopen/umount')%>'); })" />
+				<input type="button" class="cbi-button" value="<%:重新挂载%>"
+					onclick="qm_post('<%=url('admin/nas/quarkopen/restart')%>')" />
+				<span class="qm-sub" style="display:inline">
+					<%:挂载点无响应、或改过配置后，用「重新挂载」重启挂载进程。%>
+				</span>
+			<% else %>
+				<!-- 未挂载：主操作是挂载 -->
+				<input type="button" class="cbi-button cbi-button-apply" value="<%:挂载%>"
+					onclick="qm_post('<%=url('admin/nas/quarkopen/mount')%>')" />
+				<span class="qm-sub" style="display:inline">
+					<%:挂载前请先在「配置」页填好 Refresh Token / App ID / Sign Key。%>
+				</span>
+			<% end %>
+		</div>
+
+		<div class="qm-block">
+			<input type="button" class="cbi-button" value="<%:校验凭据%>"
+				onclick="qm_post('<%=url('admin/nas/quarkopen/check')%>')" />
+			<input type="button" class="cbi-button" value="<%:刷新页面%>"
+				onclick="window.location.reload()" />
+			<span class="qm-sub" style="display:inline">
+				<%:校验凭据会真的连一次夸克接口，确认 Refresh Token 还有效。%>
+			</span>
+		</div>
+
+	</div>
+</fieldset>
+
+<fieldset class="cbi-section">
+	<h3><%:缓存%></h3>
+	<div class="qm-body">
+
+		<% if cache_enabled then %>
+		<div class="qm-row">
+			<div class="qm-label"><%:缓存目录%></div>
+			<div class="qm-value">
+				<code><%=pcdata(cache_dir)%></code>
+				<% if cache_free and cache_free ~= "?" then %>
+					<span class="qm-sub" style="display:inline"><%:剩余%> <%=pcdata(cache_free)%> MB</span>
+				<% end %>
+			</div>
+		</div>
+
+		<div class="qm-row">
+			<div class="qm-label"><%:当前占用%></div>
+			<div class="qm-value">
+				<span id="qm_cache_used"><%=pcdata(cache_used_mb)%> MB</span>
+				<% if cache_max_mb and cache_max_mb ~= "0" then %>
+					<span class="qm-sub" style="display:inline">/ <%=pcdata(cache_max_mb)%> MB <%:上限%></span>
+				<% end %>
+				<span class="qm-sub" style="display:inline">
+					· <span id="qm_cache_blocks"><%=pcdata(cache_blocks)%></span> <%:个数据块%>
+					· <span id="qm_cache_dirs"><%=pcdata(cache_dirs)%></span> <%:个目录%>
+				</span>
+			</div>
+		</div>
+
+		<div class="qm-row">
+			<div class="qm-label"><%:缓存策略%></div>
+			<div class="qm-value">
+				<%:文件缓存%>: <% if file_cache_on == "1" then %><%:开启%><% else %><%:关闭%><% end %>
+				· <%:目录有效期%> <%=pcdata(cache_ttl_h)%> <%:小时%>
+				<% if cache_poll_m and cache_poll_m ~= "0" then %>
+					· <%:轮询%> <%=pcdata(cache_poll_m)%> <%:分钟%>
+				<% else %>
+					· <%:不轮询%>
+				<% end %>
+				<div class="qm-sub">
+					<%:达到容量上限或磁盘剩余低于保留值时，按最久未使用顺序自动删除旧块。%>
+				</div>
+			</div>
+		</div>
+
+		<!--
+			重建进度：服务端首屏渲染；轮询时由 qm_poll_status 用 textContent 同步
+			（rebuild_running / rebuild_op / rebuild_done / rebuild_files /
+			rebuild_cur / rebuild_elapsed，字段名与 status_json 返回的一致）。
+			两个区块常驻 DOM 用 display 切换——以前整块是静态 HTML，重建结束后
+			页面仍显示"进行中"，操作按钮也一直不恢复。
+		-->
+		<div class="qm-row" id="qm_rb_running" style="<% if not rebuild_running then %>display:none<% end %>">
+			<div class="qm-label"><%:重建进度%></div>
+			<div class="qm-value">
+				<span style="color:#e67e22;font-weight:bold">● <span id="qm_rb_op"><%=pcdata(rebuild_op ~= "" and rebuild_op or "刷新")%></span> <%:进行中%></span>
+				<span class="qm-sub" style="display:inline">
+					<%:已缓存%> <span id="qm_rb_done"><%=pcdata(rebuild_done or "0")%></span> <%:个目录%>
+					· <%:已遍历%> <span id="qm_rb_files"><%=pcdata(rebuild_files or "0")%></span> <%:项%>
+					· <%:已用时%> <span id="qm_rb_elapsed"><%=pcdata(rebuild_elapsed or "0")%></span> <%:秒%>
+				</span>
+				<div class="qm-sub" id="qm_rb_cur_row" style="word-break:break-all;<% if not (rebuild_cur and rebuild_cur ~= "") then %>display:none<% end %>">
+					<%:当前%>: <span id="qm_rb_cur"><%=pcdata(rebuild_cur or "")%></span>
+				</div>
+			</div>
+		</div>
+
+		<div class="qm-row" id="qm_rb_finished" style="<% if rebuild_running or not rebuild_done then %>display:none<% end %>">
+			<div class="qm-label"><%:上次操作%></div>
+			<div class="qm-value">
+				<span style="color:#0a0;font-weight:bold">✓ <%=pcdata(rebuild_op ~= "" and rebuild_op or "刷新")%> <%:已完成%></span>
+				<% if rebuild_path and rebuild_path ~= "" then %>
+					<span class="qm-sub" style="display:inline">
+						<%=pcdata(rebuild_path)%><% if rebuild_depth and rebuild_depth ~= "" then %> · <%=pcdata(rebuild_depth)%><% end %>
+					</span>
+				<% end %>
+				<span class="qm-sub" style="display:inline">
+					<%=pcdata(rebuild_done or "0")%> <%:个目录%>
+					<% if rebuild_updated and rebuild_updated ~= "0" then %>
+						（<%:更新%> <%=pcdata(rebuild_updated)%><% if rebuild_unchanged and rebuild_unchanged ~= "0" then %>，<%:未变%> <%=pcdata(rebuild_unchanged)%><% end %>）
+					<% elseif rebuild_unchanged and rebuild_unchanged ~= "0" then %>
+						（<%:全部未变%>）
+					<% end %>
+					· <%=pcdata(rebuild_files or "0")%> <%:个文件项%>
+					<% if rebuild_failed and rebuild_failed ~= "0" then %>
+						· <span style="color:#c00"><%=pcdata(rebuild_failed)%> <%:个失败%></span>
+					<% end %>
+					· <%:耗时%> <%=pcdata(rebuild_elapsed or "0")%> <%:秒%>
+				</span>
+			</div>
+		</div>
+
+		<div class="qm-block" id="qm_rb_progress_btns" style="<% if not rebuild_running then %>display:none<% end %>">
+			<input type="button" class="cbi-button" value="<%:刷新进度%>"
+				onclick="window.location.reload()" />
+		</div>
+		<div id="qm_rb_actions" style="<% if rebuild_running then %>display:none<% end %>">
+
+		<div class="qm-row">
+			<div class="qm-label"><%:按层级刷新%></div>
+			<div class="qm-value">
+				<!--
+					不能用嵌套 form：HTML 不允许，浏览器会把外层表单提前闭合，
+					导致 qm_token 不在提交的表单里，服务端报"表单令牌不匹配"。
+					这里改成普通控件 + qm_post 提交，值放进主表单的隐藏字段。
+				-->
+				<%:层数%>
+				<select id="qm_layers" style="width:auto;max-width:6em">
+					<% for _, n in ipairs({1,2,3,4,5,6,0}) do %>
+						<option value="<%=n%>"<% if tostring(n) == tostring(refresh_layers) then %> selected<% end %>><%= n == 0 and "全部" or n %></option>
+					<% end %>
+				</select>
+				<%:路径%>
+				<select id="qm_path" style="width:auto;max-width:18em">
+					<option value="/">/ <%:（根目录）%></option>
+					<!--
+						value 必须是纯路径：配置里存的是 "<路径> <层数>"，整串当路径传给
+						后端 refreshlayers 会 100% 失败。显示仍带层数，拆分在 controller
+						的 split_path_layers 里做（与后端 refreshsaved 的规则一致）。
+					-->
+					<% if saved_path_opts then for _, p in ipairs(saved_path_opts) do %>
+						<option value="<%=pcdata(p.value)%>"><%=pcdata(p.label)%></option>
+					<% end end %>
+				</select>
+				<input type="button" class="cbi-button cbi-button-apply" value="<%:开始刷新%>"
+					onclick="qm_refresh_layers()" />
+				<div class="qm-sub">
+					<%:只刷新选定目录往下 N 层，比全盘重建快很多。层数选「全部」等同该目录下的全量重建。%>
+					<% if saved_paths and #saved_paths > 0 then %>
+						<br/><%:已保存%> <%=#saved_paths%> <%:个路径，可在「配置」页增删。%>
+					<% else %>
+						<br/><%:还没有保存的路径。到「配置」页的「按层刷新」里添加，之后这里可以直接选。%>
+					<% end %>
+				</div>
+			</div>
+		</div>
+
+		<div class="qm-row">
+			<div class="qm-label"><%:刷新保存的路径%></div>
+			<div class="qm-value">
+				<input type="button" class="cbi-button cbi-button-apply" value="<%:一键刷新全部保存路径%>"
+					onclick="qm_ask('<%:将依次刷新配置里保存的所有路径。确定开始？%>', function(){ qm_post('<%=url('admin/nas/quarkopen/refreshsaved')%>'); })" />
+				<div class="qm-sub">
+					<%:按各路径自己配置的层数依次刷新，适合设好常用目录后定期点一下。%>
+				</div>
+			</div>
+		</div>
+
+		<div class="qm-row">
+			<div class="qm-label"><%:全盘操作%></div>
+			<div class="qm-value">
+				<input type="button" class="cbi-button" value="<%:重建全盘目录缓存%>"
+					onclick="qm_ask('<%:将递归遍历整个网盘的所有目录并缓存，几百个目录需要几分钟，请求量大可能触发网盘限流。确定开始？%>', function(){ qm_post('<%=url('admin/nas/quarkopen/cacherefresh')%>', true); })" />
+				<input type="button" class="cbi-button cbi-button-reset" value="<%:清空缓存%>"
+					onclick="qm_ask('<%:确定清空全部缓存？已缓存的视频块会被删除。%>', function(){ qm_post('<%=url('admin/nas/quarkopen/cachepurge')%>'); })" />
+				<input type="button" class="cbi-button cbi-button-reset" value="<%:释放文件块缓存%>"
+					onclick="qm_ask('<%:确定释放全部文件块缓存？已缓存的视频块会被删除（目录缓存保留），之后播放会重新从网盘下载。%>', function(){ qm_post('<%=url('admin/nas/quarkopen/cachepurge_blocks')%>'); })" />
+				<div class="qm-sub">
+					<%:全盘重建会遍历所有目录，耗时较长且请求量大（可能触发网盘限流）；日常用上面的按层刷新即可。%><br />
+					<%:「释放文件块缓存」只删已下载的视频块、保留目录列表缓存；「清空缓存」连目录缓存一起清掉。%>
+				</div>
+			</div>
+		</div>
+		</div>
+		<% else %>
+		<div class="qm-row">
+			<div class="qm-value">
+				<span class="qm-sub" style="display:inline">
+					<%:未配置缓存目录，当前直连网盘。到「配置」页设置「缓存目录」可显著减少网盘请求。%>
+				</span>
+			</div>
+		</div>
+		<% end %>
+
+	</div>
+</fieldset>
+
+</form>
+
+<%+footer%>

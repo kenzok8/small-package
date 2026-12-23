@@ -1,3 +1,4 @@
+/* SYNCED FROM portal-engine-core v0.2.1 — DO NOT EDIT DIRECTLY */
 #ifdef __linux__
 #define _GNU_SOURCE
 #endif
@@ -28,30 +29,15 @@
 #include <net/if_dl.h>
 #include <libproc.h>
 #elif defined(__linux__)
-#include <poll.h>
 #include "platform_linux.h"
+#ifdef PORTAL_ENABLE_NFQUEUE
+#include <poll.h>
 #include "nfqueue_linux.h"
 #endif
-#include "nat_flow.h"
-#include <ctype.h>
-
-#ifdef __linux__
-#define SYS_SUPPORT_DIR "/var/run/syspulse-portal"
-#define PRIVILEGED_ENGINE_PREFIX "/usr/local/bin/"
-#define PID_FILE "/var/run/syspulse-portal/syspulse_psportal.pid"
-#define STATE_FILE "/var/run/syspulse-portal/syspulse_psportal_state.txt"
-#define CLAMSHELL_STATE_FILE "/var/run/syspulse-portal/syspulse_psportal_clamshell.state"
-#define HOST_NODE_LABEL "路由器节点"
-#define ENGINE_BACKEND_LABEL "SysPulse Native C Engine (Linux AF_PACKET)"
-#else
-#define SYS_SUPPORT_DIR "/Library/Application Support/SysPulse"
-#define PRIVILEGED_ENGINE_PREFIX "/Library/Application Support/SysPulse/"
-#define PID_FILE "/Library/Application Support/SysPulse/syspulse_psportal.pid"
-#define STATE_FILE "/Library/Application Support/SysPulse/syspulse_psportal_state.txt"
-#define CLAMSHELL_STATE_FILE "/Library/Application Support/SysPulse/syspulse_psportal_clamshell.state"
-#define HOST_NODE_LABEL "Mac"
-#define ENGINE_BACKEND_LABEL "SysPulse Native C BPF Engine"
 #endif
+#include "nat_flow.h"
+#include "portal_config.h"
+#include <ctype.h>
 #define BPF_BUF_LEN 131072
 #define OFFSET 334
 #define MAX_SEEN_SEQS 128
@@ -151,28 +137,47 @@ static int g_orig_redirect = -1;
 static int g_orig_forwarding = -1;
 static int g_mode_oneway = 1;
 static int g_mode_nat = 0;
+#if defined(PORTAL_ROLE_GATEWAY) || (defined(__linux__) && defined(PORTAL_ENABLE_NFQUEUE))
 static int g_mode_l3 = 0;
+#endif
 static NatFlowTable g_nat_table;
 static uint32_t g_dbg_ps5_cq_logged = 0;
 static int g_spoof_active = 0;
+static int g_direct_ps5_heal_needed = 0;
 static int g_watch_mode = 0;
 static int g_debug_mode = 0;
 static int g_no_stream_track = 0;
 static double g_engine_t0 = 0.0;
 static pid_t g_parent_pid = 0;
+#ifdef PORTAL_ROLE_GATEWAY
 static volatile sig_atomic_t g_refresh_guard_pending = 0;
-static char g_status_file[256] = "";
-static char g_log_file[256] = "";
-static char g_learn_cmd[256] = "";
-static char g_cur_state[32] = "stopped";
-static char g_cur_detail[128] = "";
-static char g_cur_notice[32] = "";
-static char g_cur_profile[16] = "100";
+static void on_sigusr1(int sig) {
+    (void)sig;
+    g_refresh_guard_pending = 1;
+}
+#endif
 
 static void format_mac_str(const uint8_t mac[6], char out[18]);
 static void format_ip_str(uint32_t ip_net, char out[16]);
 static const char *platform_guard_status_str(void);
 static double monotonic_seconds(void);
+static void emit_event(const char *fmt, ...);
+
+#ifdef PORTAL_ROLE_GATEWAY
+#include "router_daemon.h"
+#else
+static inline void router_daemon_on_event(const char *ev_buf) { (void)ev_buf; }
+static inline void router_daemon_set_profile(const char *p) { (void)p; }
+static inline void router_daemon_set_state(const char *st, const char *detail) { (void)st; (void)detail; }
+static inline void router_daemon_report_error(const char *detail) { (void)detail; }
+static inline void router_daemon_mark_stopped(void) {}
+__attribute__((unused)) static inline void router_daemon_append_log(const char *msg) { (void)msg; }
+__attribute__((unused)) static inline void router_daemon_write_status(void) {}
+__attribute__((unused)) static inline void router_daemon_learn_flush(double now) { (void)now; }
+__attribute__((unused)) static inline void router_daemon_set_hint_baseline(const char *role, uint32_t ip, const uint8_t mac[6]) { (void)role; (void)ip; (void)mac; }
+__attribute__((unused)) static inline int router_daemon_is_locally_administered(const uint8_t m[6]) { return (m[0] & 0x02) != 0; }
+__attribute__((unused)) static inline void router_daemon_report_ip_conflict(const char *role, uint32_t ip, const uint8_t cur[6], const uint8_t other[6], double now) { (void)role; (void)ip; (void)cur; (void)other; (void)now; }
+#endif
 
 static int engine_is_nat_port_idx_reserved(int idx) {
 #ifdef __linux__
@@ -180,292 +185,6 @@ static int engine_is_nat_port_idx_reserved(int idx) {
 #else
     return (idx >= 0 && idx < NAT_PORT_COUNT) ? 1 : 0;
 #endif
-}
-
-static void json_escape_str(const char *src, char *dst, size_t cap) {
-    if (!dst || cap == 0) return;
-    if (!src) {
-        dst[0] = '\0';
-        return;
-    }
-    size_t di = 0;
-    for (size_t si = 0; src[si] && di + 2 < cap; si++) {
-        unsigned char c = (unsigned char)src[si];
-        if (c == '"' || c == '\\') {
-            if (di + 3 >= cap) break;
-            dst[di++] = '\\';
-            dst[di++] = (char)c;
-        } else if (c == '\n') {
-            if (di + 3 >= cap) break;
-            dst[di++] = '\\';
-            dst[di++] = 'n';
-        } else if (c == '\r') {
-            if (di + 3 >= cap) break;
-            dst[di++] = '\\';
-            dst[di++] = 'r';
-        } else if (c == '\t') {
-            if (di + 3 >= cap) break;
-            dst[di++] = '\\';
-            dst[di++] = 't';
-        } else if (c < 0x20) {
-            dst[di++] = ' ';
-        } else {
-            dst[di++] = (char)c;
-        }
-    }
-    dst[di] = '\0';
-}
-
-static void extract_json_str(const char *json, const char *key, char *out, size_t cap) {
-    if (!out || cap == 0) return;
-    out[0] = '\0';
-    if (!json || !key) return;
-    char pat[64];
-    snprintf(pat, sizeof(pat), "\"%s\":\"", key);
-    const char *p = strstr(json, pat);
-    if (!p) return;
-    p += strlen(pat);
-    size_t i = 0;
-    while (*p && *p != '"' && i + 1 < cap) {
-        if (*p == '\\' && p[1]) {
-            p++;
-        }
-        out[i++] = *p++;
-    }
-    out[i] = '\0';
-}
-
-static unsigned extract_json_uint(const char *json, const char *key) {
-    if (!json || !key) return 0;
-    char pat[64];
-    snprintf(pat, sizeof(pat), "\"%s\":", key);
-    const char *p = strstr(json, pat);
-    if (!p) return 0;
-    p += strlen(pat);
-    while (*p == ' ' || *p == '\t' || *p == '"') p++;
-    return (unsigned)strtoul(p, NULL, 10);
-}
-
-static int is_locally_administered(const uint8_t m[6]) {
-    return (m[0] & 0x02) != 0;
-}
-
-typedef struct {
-    uint8_t other[6];
-    int has_other;
-    unsigned count;
-    double last_report_at;
-} ConflictState;
-
-static ConflictState g_conflict_ps5 = { {0}, 0, 0, -1000.0 };
-static ConflictState g_conflict_portal = { {0}, 0, 0, -1000.0 };
-
-typedef struct {
-    char ip[16];
-    char mac[18];
-    char last_ip[16];
-    char last_mac[18];
-    int pending;
-    int ip_changed;
-    double last_write_at;
-} LearnState;
-
-static LearnState g_learn_ps5 = { "", "", "", "", 0, 0, -1000.0 };
-static LearnState g_learn_portal = { "", "", "", "", 0, 0, -1000.0 };
-
-static void learn_schedule(const char *role) {
-    if (!g_learn_cmd[0] || !role) return;
-    LearnState *st = NULL;
-    char cur_ip[16] = "", cur_mac[18] = "";
-    if (strcmp(role, "ps5") == 0) {
-        if (!g_has_ps5_mac || !g_ps5_ip) return;
-        format_ip_str(g_ps5_ip, cur_ip);
-        format_mac_str(g_ps5_mac, cur_mac);
-        st = &g_learn_ps5;
-    } else if (strcmp(role, "portal") == 0) {
-        if (!g_has_portal_mac || !g_portal_ip) return;
-        format_ip_str(g_portal_ip, cur_ip);
-        format_mac_str(g_portal_mac, cur_mac);
-        st = &g_learn_portal;
-    } else {
-        return;
-    }
-    if (strcmp(cur_ip, st->last_ip) == 0 && strcmp(cur_mac, st->last_mac) == 0) {
-        st->pending = 0;
-        st->ip_changed = 0;
-        return;
-    }
-    if (st->last_ip[0] && strcmp(cur_ip, st->last_ip) != 0) {
-        st->ip_changed = 1;
-    }
-    snprintf(st->ip, sizeof(st->ip), "%s", cur_ip);
-    snprintf(st->mac, sizeof(st->mac), "%s", cur_mac);
-    st->pending = 1;
-}
-
-static char s_last_verify[96] = "";
-
-static void spawn_helper(const char *a1, const char *a2, const char *a3,
-                         const char *a4, const char *a5) {
-    if (!g_learn_cmd[0] || !a1 || !a1[0]) return;
-    pid_t pid = fork();
-    if (pid < 0) return;
-    if (pid == 0) {
-        setsid();
-        pid_t pid2 = fork();
-        if (pid2 < 0) _exit(127);
-        if (pid2 > 0) _exit(0);
-        int devnull = open("/dev/null", O_RDWR);
-        if (devnull >= 0) {
-            dup2(devnull, STDIN_FILENO);
-            dup2(devnull, STDOUT_FILENO);
-            dup2(devnull, STDERR_FILENO);
-            if (devnull > STDERR_FILENO) close(devnull);
-        }
-        for (int fd = 3; fd < 256; fd++) {
-            close(fd);
-        }
-        const char *args[5] = { a1, a2, a3, a4, a5 };
-        char *argv[7];
-        int argc = 0;
-        argv[argc++] = g_learn_cmd;
-        for (int i = 0; i < 5 && args[i] != NULL; i++) {
-            argv[argc++] = (char *)args[i];
-        }
-        argv[argc] = NULL;
-        execv(g_learn_cmd, argv);
-        _exit(127);
-    }
-    int status = 0;
-    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
-}
-
-static void spawn_learn(const char *role, const char *ip, const char *mac) {
-    if (!g_learn_cmd[0] || !role || !ip || !ip[0] || !mac || !mac[0]) return;
-    spawn_helper("learn", role, ip, mac, NULL);
-}
-
-static void verify_schedule(void) {
-    if (!g_learn_cmd[0] || !g_ps5_ip || !g_portal_ip) return;
-    char ps5_ip[16] = "", portal_ip[16] = "";
-    char ps5_mac[18] = "-", portal_mac[18] = "-";
-    format_ip_str(g_ps5_ip, ps5_ip);
-    format_ip_str(g_portal_ip, portal_ip);
-    if (g_has_ps5_mac) format_mac_str(g_ps5_mac, ps5_mac);
-    if (g_has_portal_mac) format_mac_str(g_portal_mac, portal_mac);
-    char key[96];
-    snprintf(key, sizeof(key), "%s|%s|%s|%s", ps5_ip, ps5_mac, portal_ip, portal_mac);
-    if (strcmp(key, s_last_verify) == 0) return;
-    snprintf(s_last_verify, sizeof(s_last_verify), "%s", key);
-    spawn_helper("verify", ps5_ip, ps5_mac, portal_ip, portal_mac);
-}
-
-static void learn_flush(double now) {
-    if (!g_learn_cmd[0]) return;
-    LearnState *states[2] = { &g_learn_ps5, &g_learn_portal };
-    const char *roles[2] = { "ps5", "portal" };
-    for (int i = 0; i < 2; i++) {
-        LearnState *st = states[i];
-        if (!st->pending) continue;
-        if (!st->ip_changed && st->last_write_at > -500.0 && (now - st->last_write_at < 60.0)) continue;
-        spawn_learn(roles[i], st->ip, st->mac);
-        snprintf(st->last_ip, sizeof(st->last_ip), "%s", st->ip);
-        snprintf(st->last_mac, sizeof(st->last_mac), "%s", st->mac);
-        st->last_write_at = now;
-        st->pending = 0;
-        st->ip_changed = 0;
-    }
-}
-
-static void append_log_file(const char *msg) {
-    if (!g_log_file[0] || !msg || !msg[0]) return;
-
-    struct stat st;
-    if (stat(g_log_file, &st) == 0 && st.st_size > 65536) {
-        static char tail_buf[33000];
-        int rfd = open(g_log_file, O_RDONLY | O_NOFOLLOW);
-        if (rfd >= 0) {
-            off_t keep_start = st.st_size - 32768;
-            if (keep_start > 0 && lseek(rfd, keep_start, SEEK_SET) >= 0) {
-                ssize_t nr = read(rfd, tail_buf, sizeof(tail_buf) - 1);
-                close(rfd);
-                if (nr > 0) {
-                    tail_buf[nr] = '\0';
-                    char *nl = strchr(tail_buf, '\n');
-                    const char *write_ptr = (nl && nl + 1 < tail_buf + nr) ? (nl + 1) : tail_buf;
-                    char tmp_log[272];
-                    snprintf(tmp_log, sizeof(tmp_log), "%s.tmp", g_log_file);
-                    int wfd = open(tmp_log, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0644);
-                    if (wfd >= 0) {
-                        size_t wlen = strlen(write_ptr);
-                        ssize_t ignored = write(wfd, write_ptr, wlen);
-                        (void)ignored;
-                        close(wfd);
-                        rename(tmp_log, g_log_file);
-                    }
-                }
-            } else {
-                close(rfd);
-            }
-        }
-    }
-
-    time_t now_t = time(NULL);
-    struct tm tm_now;
-    char tbuf[24] = "00-00 00:00:00";
-    if (localtime_r(&now_t, &tm_now) != NULL) {
-        strftime(tbuf, sizeof(tbuf), "%m-%d %H:%M:%S", &tm_now);
-    }
-    int fd = open(g_log_file, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, 0644);
-    if (fd >= 0) {
-        FILE *f = fdopen(fd, "a");
-        if (f) {
-            fprintf(f, "[%s] %s\n", tbuf, msg);
-            fclose(f);
-        } else {
-            close(fd);
-        }
-    }
-}
-
-static void write_status_file(void) {
-    if (!g_status_file[0]) return;
-    char tmp_path[272];
-    snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", g_status_file);
-    int fd = open(tmp_path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0644);
-    if (fd < 0) return;
-    FILE *f = fdopen(fd, "w");
-    if (!f) {
-        close(fd);
-        return;
-    }
-
-    char ps5_ip_s[16] = "", portal_ip_s[16] = "";
-    char ps5_mac_s[18] = "", portal_mac_s[18] = "";
-    if (g_ps5_ip) format_ip_str(g_ps5_ip, ps5_ip_s);
-    if (g_portal_ip) format_ip_str(g_portal_ip, portal_ip_s);
-    if (g_has_ps5_mac) format_mac_str(g_ps5_mac, ps5_mac_s);
-    if (g_has_portal_mac) format_mac_str(g_portal_mac, portal_mac_s);
-
-    char esc_state[64], esc_detail[256], esc_iface[64], esc_guard[224], esc_notice[64];
-    json_escape_str(g_cur_state, esc_state, sizeof(esc_state));
-    json_escape_str(g_cur_detail, esc_detail, sizeof(esc_detail));
-    json_escape_str(g_iface, esc_iface, sizeof(esc_iface));
-    json_escape_str(platform_guard_status_str(), esc_guard, sizeof(esc_guard));
-    json_escape_str(g_cur_notice, esc_notice, sizeof(esc_notice));
-
-    int active_pid = (strcmp(g_cur_state, "stopped") == 0) ? 0 : (int)getpid();
-    const char *mode_s = g_mode_l3 ? "l3" : (g_mode_nat ? "compat" : (g_mode_oneway ? "direct" : "twoway"));
-
-    fprintf(f,
-            "{\"pid\":%d,\"state\":\"%s\",\"detail\":\"%s\",\"iface\":\"%s\","
-            "\"mode\":\"%s\",\"bitrate\":\"%s\",\"ps5_ip\":\"%s\",\"ps5_mac\":\"%s\","
-            "\"portal_ip\":\"%s\",\"portal_mac\":\"%s\",\"guard\":\"%s\",\"notice\":\"%s\",\"updated\":%ld}\n",
-            active_pid, esc_state, esc_detail, esc_iface,
-            mode_s, g_cur_profile, ps5_ip_s, ps5_mac_s,
-            portal_ip_s, portal_mac_s, esc_guard, esc_notice, (long)time(NULL));
-    fclose(f);
-    rename(tmp_path, g_status_file);
 }
 
 static void emit_event(const char *fmt, ...) {
@@ -477,202 +196,7 @@ static void emit_event(const char *fmt, ...) {
 
     printf("[EVENT] %s\n", ev_buf);
     fflush(stdout);
-
-    char type[32] = "";
-    extract_json_str(ev_buf, "type", type, sizeof(type));
-    if (strcmp(type, "state") == 0) {
-        char st[32] = "", res[48] = "", br[16] = "", md[16] = "";
-        extract_json_str(ev_buf, "state", st, sizeof(st));
-        extract_json_str(ev_buf, "result", res, sizeof(res));
-        extract_json_str(ev_buf, "bitrate", br, sizeof(br));
-        extract_json_str(ev_buf, "mode", md, sizeof(md));
-        if (st[0]) snprintf(g_cur_state, sizeof(g_cur_state), "%s", st);
-        if (strcmp(st, "watching") == 0) {
-            if (strcmp(res, "preflight_timeout") == 0) {
-                snprintf(g_cur_detail, sizeof(g_cur_detail), "PS5 未响应在线探测，已退回待命");
-                append_log_file("[待命] PS5 未响应在线探测，返回自动待命");
-            } else if (strcmp(res, "already_streaming") == 0) {
-                snprintf(g_cur_detail, sizeof(g_cur_detail), "检测到串流已在运行，等待下次连接");
-                append_log_file("[待命] 检测到串流已在运行，进入短暂冷却");
-                verify_schedule();
-            } else if (strcmp(res, "timeout") == 0) {
-                snprintf(g_cur_detail, sizeof(g_cur_detail), "握手超时未检测到启动包，已退回待命");
-                append_log_file("[待命] 握手等待超时，已退回自动待命");
-            } else if (strcmp(res, "stream_ended") == 0) {
-                snprintf(g_cur_detail, sizeof(g_cur_detail), "串流已结束，自动返回待命");
-                append_log_file("[待命] 串流已结束，返回自动待命");
-            } else if (strcmp(res, "l3_nfqueue") == 0) {
-                snprintf(g_cur_detail, sizeof(g_cur_detail), "三层转发待命中 (NFQUEUE)");
-                append_log_file("[待命] 已自动启用三层转发模式 (NFQUEUE)，等待跨网段 PS Portal 连接 PS5");
-            } else if (strcmp(res, "direct_released") == 0) {
-                snprintf(g_cur_detail, sizeof(g_cur_detail), "已生效 · %s Mbps (已恢复完全直连，待命监听中)", br[0] ? br : g_cur_profile);
-                char msg[160];
-                snprintf(msg, sizeof(msg), "[生效] 高码率串流已生效: %s Mbps (已恢复完全双向直连)", br[0] ? br : g_cur_profile);
-                append_log_file(msg);
-                verify_schedule();
-            } else {
-                snprintf(g_cur_detail, sizeof(g_cur_detail), "等待 PS Portal 连接 PS5");
-                append_log_file("[待命] 等待 PS Portal 连接 PS5");
-            }
-        } else if (strcmp(st, "bursting") == 0) {
-            g_cur_notice[0] = '\0';
-            snprintf(g_cur_detail, sizeof(g_cur_detail), "正在协商高码率 (120s)");
-            append_log_file("[握手] 检测到设备唤醒，正在协商高码率");
-        } else if (strcmp(st, "streaming") == 0) {
-            g_cur_notice[0] = '\0';
-            const char *m_cn = (strcmp(md, "l3") == 0) ? "三层模式" : ((strcmp(md, "compat") == 0) ? "兼容模式" : "直连模式");
-            snprintf(g_cur_detail, sizeof(g_cur_detail), "已生效 · %s Mbps (%s)", br[0] ? br : g_cur_profile, m_cn);
-            char msg[160];
-            snprintf(msg, sizeof(msg), "[生效] 高码率串流已生效: %s Mbps (%s)", br[0] ? br : g_cur_profile, m_cn);
-            append_log_file(msg);
-            verify_schedule();
-        } else if (strcmp(st, "stopped") == 0) {
-            g_cur_notice[0] = '\0';
-        } else if (strcmp(st, "listening") == 0) {
-            snprintf(g_cur_detail, sizeof(g_cur_detail), "手动模式监听中");
-            append_log_file("[监听] 手动模式等待握手");
-        } else if (strcmp(st, "out_of_lan") == 0) {
-            snprintf(g_cur_detail, sizeof(g_cur_detail), "目标设备路由不在当前网桥子网内");
-            append_log_file("[异常] 目标设备路由不在当前网桥子网内");
-        }
-        write_status_file();
-    } else if (strcmp(type, "preflight") == 0) {
-        snprintf(g_cur_state, sizeof(g_cur_state), "preflight");
-        snprintf(g_cur_detail, sizeof(g_cur_detail), "正在探测 PS5 与 Portal 在线状态");
-        append_log_file("[探测] 检测到 Portal 唤醒信号，正在探测 PS5");
-        write_status_file();
-    } else if (strcmp(type, "stream_enhanced") == 0) {
-        char br[16] = "";
-        extract_json_str(ev_buf, "bitrate", br, sizeof(br));
-        char msg[128];
-        snprintf(msg, sizeof(msg), "[注入] 已修改 LaunchSpec 握手码率为 %s Mbps", br[0] ? br : g_cur_profile);
-        append_log_file(msg);
-    } else if (strcmp(type, "peer_mac") == 0) {
-        char role[16] = "", mac[24] = "";
-        extract_json_str(ev_buf, "role", role, sizeof(role));
-        extract_json_str(ev_buf, "mac", mac, sizeof(mac));
-        char msg[128];
-        snprintf(msg, sizeof(msg), "[设备] 已识别 %s MAC: %s", strcmp(role, "ps5") == 0 ? "PS5" : "Portal", mac);
-        append_log_file(msg);
-        write_status_file();
-        learn_schedule(role);
-        learn_flush(monotonic_seconds());
-    } else if (strcmp(type, "ip_updated") == 0) {
-        char role[16] = "", ip[24] = "", old_ip[24] = "";
-        extract_json_str(ev_buf, "role", role, sizeof(role));
-        extract_json_str(ev_buf, "ip", ip, sizeof(ip));
-        extract_json_str(ev_buf, "old_ip", old_ip, sizeof(old_ip));
-        char msg[128];
-        snprintf(msg, sizeof(msg), "[设备] %s IP 已更新: %s -> %s", strcmp(role, "ps5") == 0 ? "PS5" : "Portal", old_ip, ip);
-        append_log_file(msg);
-        write_status_file();
-        learn_schedule(role);
-        learn_flush(monotonic_seconds());
-    } else if (strcmp(type, "ip_conflict") == 0) {
-        char role[16] = "", ip[24] = "", mac[24] = "", other[24] = "";
-        extract_json_str(ev_buf, "role", role, sizeof(role));
-        extract_json_str(ev_buf, "ip", ip, sizeof(ip));
-        extract_json_str(ev_buf, "mac", mac, sizeof(mac));
-        extract_json_str(ev_buf, "other", other, sizeof(other));
-        int is_rand = (extract_json_uint(ev_buf, "random") != 0);
-        unsigned cnt = extract_json_uint(ev_buf, "count");
-        const char *rlabel = (strcmp(role, "ps5") == 0) ? "PS5" : "Portal";
-        char cnt_part[48] = "";
-        if (cnt > 1) {
-            snprintf(cnt_part, sizeof(cnt_part), "，近 10 分钟 %u 次", cnt);
-        }
-        char msg[320];
-        snprintf(msg, sizeof(msg),
-                 "[警告] IP 冲突: %s (%s) 当前 MAC %s，另一设备 %s%s也在使用该 IP%s；建议在路由器为 %s 绑定静态 DHCP",
-                 rlabel, ip, mac, other,
-                 is_rand ? "（随机 MAC）" : "",
-                 cnt_part, rlabel);
-        append_log_file(msg);
-        if (g_learn_cmd[0] && (strcmp(role, "ps5") == 0 || strcmp(role, "portal") == 0)) {
-            s_last_verify[0] = '\0';
-            spawn_helper("unverify", role, NULL, NULL, NULL);
-        }
-    } else if (strcmp(type, "mac_mismatch") == 0) {
-        char role[16] = "", ip[24] = "", mac[24] = "";
-        extract_json_str(ev_buf, "role", role, sizeof(role));
-        extract_json_str(ev_buf, "ip", ip, sizeof(ip));
-        extract_json_str(ev_buf, "mac", mac, sizeof(mac));
-        char msg[128];
-        snprintf(msg, sizeof(msg), "[警告] %s (%s) MAC 发生变更: %s", strcmp(role, "ps5") == 0 ? "PS5" : "Portal", ip, mac);
-        append_log_file(msg);
-    } else if (strcmp(type, "firmware_layout_changed") == 0) {
-        snprintf(g_cur_detail, sizeof(g_cur_detail), "检测到索尼固件握手结构变更，已放行直连");
-        append_log_file("[警告] 检测到索尼固件握手结构变更，已保留原包直连");
-        write_status_file();
-    } else if (strcmp(type, "notice") == 0) {
-        char code[48] = "";
-        extract_json_str(ev_buf, "code", code, sizeof(code));
-        if (strcmp(code, "no_firewall_tool") == 0) {
-            append_log_file("[警告] 系统缺少可用的 iptables/nftables 防旁路规则工具");
-            write_status_file();
-        } else if (strcmp(code, "compat_fallback_direct") == 0) {
-            append_log_file("[警告] 兼容模式端口池不足，已回退为直连模式");
-            write_status_file();
-        } else if (strcmp(code, "ipv6_detected") == 0) {
-            snprintf(g_cur_notice, sizeof(g_cur_notice), "ipv6_detected");
-            append_log_file("[提示] 检测到 IPv6 串流流量");
-            write_status_file();
-        } else if (strcmp(code, "arp_blocked") == 0) {
-            snprintf(g_cur_notice, sizeof(g_cur_notice), "arp_blocked");
-            append_log_file("[警告] 疑似跨 AP 或交换机拦截了 ARP 引导，请将 PS Portal 连接至本路由器或关闭副路由 ARP 代理/隔离");
-            write_status_file();
-        } else if (strcmp(code, "udp_offload") == 0) {
-            snprintf(g_cur_notice, sizeof(g_cur_notice), "udp_offload");
-            append_log_file("[警告] 检测到 UDP/9296 可能被路由器硬件加速提前卸载，建议关闭硬件加速后重试");
-            write_status_file();
-        }
-    } else if (strcmp(type, "error") == 0) {
-        char code[48] = "";
-        extract_json_str(ev_buf, "code", code, sizeof(code));
-        snprintf(g_cur_state, sizeof(g_cur_state), "error");
-        if (strcmp(code, "mac_conflict") == 0) {
-            snprintf(g_cur_detail, sizeof(g_cur_detail), "检测到设备 MAC 地址冲突");
-            append_log_file("[错误] 检测到设备 MAC 冲突，已中止");
-        } else if (strcmp(code, "perm_denied") == 0) {
-            snprintf(g_cur_detail, sizeof(g_cur_detail), "无法打开二层原始套接字 (需 root 权限)");
-            append_log_file("[错误] 无法打开 AF_PACKET 原始套接字");
-        } else {
-            snprintf(g_cur_detail, sizeof(g_cur_detail), "引擎运行错误 (%s)", code);
-            append_log_file("[错误] 引擎运行发生异常");
-        }
-        write_status_file();
-    }
-}
-
-static void report_ip_conflict(const char *role, uint32_t ip, const uint8_t cur[6],
-                               const uint8_t other[6], double now) {
-    ConflictState *st = (strcmp(role, "ps5") == 0) ? &g_conflict_ps5 : &g_conflict_portal;
-    int is_new = !st->has_other || memcmp(st->other, other, 6) != 0 || st->last_report_at < -500.0;
-    if (is_new) {
-        memcpy(st->other, other, 6);
-        st->has_other = 1;
-        st->count = 0;
-        st->last_report_at = now;
-        char ip_s[16], cur_s[18], oth_s[18];
-        format_ip_str(ip, ip_s);
-        format_mac_str(cur, cur_s);
-        format_mac_str(other, oth_s);
-        emit_event("{\"type\":\"ip_conflict\",\"role\":\"%s\",\"ip\":\"%s\",\"mac\":\"%s\",\"other\":\"%s\",\"random\":%d,\"count\":%u}",
-                   role, ip_s, cur_s, oth_s, is_locally_administered(other), 1U);
-        return;
-    }
-    st->count++;
-    if (now - st->last_report_at >= 600.0) {
-        unsigned cnt = st->count;
-        st->count = 0;
-        st->last_report_at = now;
-        char ip_s[16], cur_s[18], oth_s[18];
-        format_ip_str(ip, ip_s);
-        format_mac_str(cur, cur_s);
-        format_mac_str(other, oth_s);
-        emit_event("{\"type\":\"ip_conflict\",\"role\":\"%s\",\"ip\":\"%s\",\"mac\":\"%s\",\"other\":\"%s\",\"random\":%d,\"count\":%u}",
-                   role, ip_s, cur_s, oth_s, is_locally_administered(other), cnt);
-    }
+    router_daemon_on_event(ev_buf);
 }
 
 static void debug_log(const char *fmt, ...) {
@@ -683,14 +207,11 @@ static void debug_log(const char *fmt, ...) {
     va_start(ap, fmt);
     vsnprintf(msg, sizeof(msg), fmt, ap);
     va_end(ap);
-
-    printf("[DEBUG +%.3fs] %s\n", elapsed, msg);
+    char line[560];
+    snprintf(line, sizeof(line), "[DEBUG +%.3fs] %s", elapsed, msg);
+    printf("%s\n", line);
     fflush(stdout);
-    if (g_log_file[0]) {
-        char line[560];
-        snprintf(line, sizeof(line), "[DEBUG +%.3fs] %s", elapsed, msg);
-        append_log_file(line);
-    }
+    router_daemon_append_log(line);
 }
 
 static void debug_hex_prefix(const uint8_t *buf, size_t len, char *out, size_t out_cap) {
@@ -793,11 +314,6 @@ static void on_signal(int sig) {
     g_running = 0;
 }
 
-static void on_sigusr1(int sig) {
-    (void)sig;
-    g_refresh_guard_pending = 1;
-}
-
 static int b64_val(char c) {
     if (c >= 'A' && c <= 'Z') return c - 'A';
     if (c >= 'a' && c <= 'z') return c - 'a' + 26;
@@ -852,9 +368,8 @@ static void b64_encode_8(const uint8_t in6[6], char out8[8]) {
     out8[7] = b64_table[in6[5] & 0x3F];
 }
 
-static uint16_t calc_checksum(const void *buf, size_t len) {
+static uint32_t checksum_accum(uint32_t sum, const void *buf, size_t len) {
     const uint8_t *p = (const uint8_t *)buf;
-    uint32_t sum = 0;
     while (len > 1) {
         sum += ((uint32_t)p[0] << 8) | p[1];
         p += 2;
@@ -863,26 +378,52 @@ static uint16_t calc_checksum(const void *buf, size_t len) {
     if (len == 1) {
         sum += ((uint32_t)p[0] << 8);
     }
-    while (sum >> 16) {
-        sum = (sum & 0xFFFF) + (sum >> 16);
-    }
-    return (uint16_t)(~sum & 0xFFFF);
+    return sum;
 }
 
-static uint16_t udp_checksum(struct ip_header *ip, struct udp_header *udp, size_t udp_len) {
+static uint16_t checksum_fold(uint32_t sum) {
+    while (sum >> 16) {
+        sum = (sum & 0xFFFFU) + (sum >> 16);
+    }
+    return (uint16_t)(~sum & 0xFFFFU);
+}
+
+static uint16_t calc_checksum(const void *buf, size_t len) {
+    return checksum_fold(checksum_accum(0, buf, len));
+}
+
+static uint16_t udp_checksum_raw(uint32_t saddr, uint32_t daddr, const uint8_t *udp_bytes, size_t udp_len) {
+    if (!udp_bytes || udp_len > 65535U) return 0;
     struct udp_pseudo pseudo;
-    pseudo.src = ip->saddr;
-    pseudo.dst = ip->daddr;
+    pseudo.src = saddr;
+    pseudo.dst = daddr;
     pseudo.zero = 0;
     pseudo.proto = IPPROTO_UDP;
     pseudo.len = htons((uint16_t)udp_len);
 
-    uint8_t buf[65536];
-    memcpy(buf, &pseudo, sizeof(pseudo));
-    memcpy(buf + sizeof(pseudo), udp, udp_len);
+    uint32_t sum = checksum_accum(0, &pseudo, sizeof(pseudo));
+    sum = checksum_accum(sum, udp_bytes, udp_len);
+    uint16_t cs = checksum_fold(sum);
+    return (cs == 0) ? 0xFFFFU : cs;
+}
 
-    uint16_t cs = calc_checksum(buf, sizeof(pseudo) + udp_len);
-    return (cs == 0) ? 0xFFFF : cs;
+static uint16_t udp_checksum(struct ip_header *ip, struct udp_header *udp, size_t udp_len) {
+    if (!ip || !udp) return 0;
+    return udp_checksum_raw(ip->saddr, ip->daddr, (const uint8_t *)udp, udp_len);
+}
+
+static uint16_t tcp_checksum_raw(uint32_t saddr, uint32_t daddr, const uint8_t *tcp_bytes, size_t tcp_len) {
+    if (!tcp_bytes || tcp_len > 65535U) return 0;
+    struct udp_pseudo pseudo;
+    pseudo.src = saddr;
+    pseudo.dst = daddr;
+    pseudo.zero = 0;
+    pseudo.proto = IPPROTO_TCP;
+    pseudo.len = htons((uint16_t)tcp_len);
+
+    uint32_t sum = checksum_accum(0, &pseudo, sizeof(pseudo));
+    sum = checksum_accum(sum, tcp_bytes, tcp_len);
+    return checksum_fold(sum);
 }
 
 static int get_interface_mac_and_ip(const char *ifname, uint8_t mac[6], uint32_t *ip, uint32_t *mask) {
@@ -1109,28 +650,131 @@ static void send_arp_spoof_portal(int fd, int include_probe) {
     }
 }
 
-static void send_arp_heal_portal(int fd, int include_ps5) {
+static void send_arp_heal_portal(int fd, int include_ps5, int include_spoof_src) {
     if (fd < 0 || !g_ps5_ip || !g_portal_ip) return;
     static const uint8_t BROADCAST_MAC[6] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
     static const uint8_t ZERO_MAC[6] = { 0, 0, 0, 0, 0, 0 };
 
     /*
      * 部分路由器/Wi-Fi 驱动会丢弃 eth_src != arp.sha 的恢复包；
-     * 先发本机源 MAC 兜底严格端口安全交换机，再补发 eth_src == g_ps5_mac 穿透校验，
-     * 并紧跟广播 Who-Has 触发 PS5 毫秒级回包，立即把交换机 MAC 转发表拉回 PS5 真实端口。
+     * 仅在首轮或检测到残留发往本机时补发一次 eth_src == g_ps5_mac 穿透校验，
+     * 延时 15ms 后再以本机源 MAC 发广播 Who-Has 拉回交换机 FDB，避免 LACP/bond0 反复触发 MAC 漂移保护。
      */
     send_arp_raw(fd, g_portal_mac, g_own_mac, 1, g_ps5_mac, g_ps5_ip, g_ps5_mac, g_ps5_ip);
     send_arp_raw(fd, g_portal_mac, g_own_mac, 2, g_ps5_mac, g_ps5_ip, g_portal_mac, g_portal_ip);
-    send_arp_raw(fd, g_portal_mac, g_ps5_mac, 1, g_ps5_mac, g_ps5_ip, g_ps5_mac, g_ps5_ip);
-    send_arp_raw(fd, g_portal_mac, g_ps5_mac, 2, g_ps5_mac, g_ps5_ip, g_portal_mac, g_portal_ip);
-    send_arp_raw(fd, BROADCAST_MAC, g_own_mac, 1, g_own_mac, g_own_ip, ZERO_MAC, g_ps5_ip);
+    if (include_spoof_src) {
+        send_arp_raw(fd, g_portal_mac, g_ps5_mac, 1, g_ps5_mac, g_ps5_ip, g_ps5_mac, g_ps5_ip);
+        send_arp_raw(fd, g_portal_mac, g_ps5_mac, 2, g_ps5_mac, g_ps5_ip, g_portal_mac, g_portal_ip);
+        usleep(15000);
+        send_arp_raw(fd, BROADCAST_MAC, g_own_mac, 1, g_own_mac, g_own_ip, ZERO_MAC, g_ps5_ip);
+    }
     if (include_ps5) {
         send_arp_raw(fd, g_ps5_mac, g_own_mac, 1, g_portal_mac, g_portal_ip, g_portal_mac, g_portal_ip);
         send_arp_raw(fd, g_ps5_mac, g_own_mac, 2, g_portal_mac, g_portal_ip, g_ps5_mac, g_ps5_ip);
-        send_arp_raw(fd, g_ps5_mac, g_portal_mac, 1, g_portal_mac, g_portal_ip, g_portal_mac, g_portal_ip);
-        send_arp_raw(fd, g_ps5_mac, g_portal_mac, 2, g_portal_mac, g_portal_ip, g_ps5_mac, g_ps5_ip);
-        send_arp_raw(fd, BROADCAST_MAC, g_own_mac, 1, g_own_mac, g_own_ip, ZERO_MAC, g_portal_ip);
+        if (include_spoof_src) {
+            send_arp_raw(fd, g_ps5_mac, g_portal_mac, 1, g_portal_mac, g_portal_ip, g_portal_mac, g_portal_ip);
+            send_arp_raw(fd, g_ps5_mac, g_portal_mac, 2, g_portal_mac, g_portal_ip, g_ps5_mac, g_ps5_ip);
+            send_arp_raw(fd, BROADCAST_MAC, g_own_mac, 1, g_own_mac, g_own_ip, ZERO_MAC, g_portal_ip);
+        }
     }
+}
+
+static void send_arp_heal_ps5_only(int fd) {
+    if (fd < 0 || !g_has_ps5_mac || !g_has_portal_mac || !g_ps5_ip || !g_portal_ip) return;
+    /* 热路径非阻塞纠偏：不带 usleep，且保持 eth_src = g_own_mac 避免触发 bond0/LACP 漂移 */
+    send_arp_raw(fd, g_ps5_mac, g_own_mac, 1, g_portal_mac, g_portal_ip, g_portal_mac, g_portal_ip);
+    send_arp_raw(fd, g_ps5_mac, g_own_mac, 2, g_portal_mac, g_portal_ip, g_ps5_mac, g_ps5_ip);
+}
+
+typedef struct {
+    int active;
+    uint16_t portal_sport;
+    uint16_t nat_sport;
+    uint32_t portal_next_seq;
+    uint32_t ps5_seq;
+    double req_at;
+} WtrpPendingFlow;
+
+static void send_compat_wtrp_fast_403(int fd, const WtrpPendingFlow *wf) {
+    if (fd < 0 || !wf || !wf->active || !g_has_portal_mac || !g_has_ps5_mac ||
+        !g_ps5_ip || !g_portal_ip || !g_own_ip) {
+        return;
+    }
+    static const char resp_body[] =
+        "HTTP/1.1 403 Forbidden\r\n"
+        "Connection: close\r\n"
+        "Pragma: no-cache\r\n"
+        "Content-Length: 0\r\n"
+        "RP-Version: 1.0\r\n"
+        "RP-Application-Reason: 80108b1a\r\n"
+        "\r\n";
+    const size_t body_len = sizeof(resp_body) - 1;
+    uint8_t f1[512];
+    memset(f1, 0, sizeof(f1));
+
+    struct eth_header *eth1 = (struct eth_header *)f1;
+    memcpy(eth1->dst, g_portal_mac, 6);
+    memcpy(eth1->src, g_own_mac, 6);
+    eth1->ethertype = htons(0x0800);
+
+    struct ip_header *ip1 = (struct ip_header *)(f1 + sizeof(struct eth_header));
+    ip1->ihl_ver = 0x45;
+    ip1->tos = 0;
+    ip1->tot_len = htons((uint16_t)(20 + 20 + body_len));
+    ip1->id = htons(0x4301);
+    ip1->frag_off = htons(0x4000);
+    ip1->ttl = 64;
+    ip1->proto = IPPROTO_TCP;
+    ip1->saddr = g_ps5_ip;
+    ip1->daddr = g_portal_ip;
+    ip1->check = 0;
+    ip1->check = htons(calc_checksum(ip1, 20));
+
+    uint8_t *tcp1 = f1 + sizeof(struct eth_header) + 20;
+    nat_write_be16(tcp1, 9295);
+    nat_write_be16(tcp1 + 2, wf->portal_sport);
+    uint32_t seq1 = htonl(wf->ps5_seq);
+    uint32_t ack1 = htonl(wf->portal_next_seq);
+    memcpy(tcp1 + 4, &seq1, 4);
+    memcpy(tcp1 + 8, &ack1, 4);
+    tcp1[12] = 0x50;
+    tcp1[13] = 0x19; /* FIN | PSH | ACK */
+    nat_write_be16(tcp1 + 14, 65535);
+    memcpy(tcp1 + 20, resp_body, body_len);
+    nat_write_be16(tcp1 + 16, tcp_checksum_raw(g_ps5_ip, g_portal_ip, tcp1, 20 + body_len));
+    (void)platform_write_frame(fd, f1, sizeof(struct eth_header) + 20 + 20 + body_len);
+
+    uint8_t f2[64];
+    memset(f2, 0, sizeof(f2));
+    struct eth_header *eth2 = (struct eth_header *)f2;
+    memcpy(eth2->dst, g_ps5_mac, 6);
+    memcpy(eth2->src, g_own_mac, 6);
+    eth2->ethertype = htons(0x0800);
+
+    struct ip_header *ip2 = (struct ip_header *)(f2 + sizeof(struct eth_header));
+    ip2->ihl_ver = 0x45;
+    ip2->tos = 0;
+    ip2->tot_len = htons(40);
+    ip2->id = htons(0x4302);
+    ip2->frag_off = htons(0x4000);
+    ip2->ttl = 64;
+    ip2->proto = IPPROTO_TCP;
+    ip2->saddr = g_own_ip;
+    ip2->daddr = g_ps5_ip;
+    ip2->check = 0;
+    ip2->check = htons(calc_checksum(ip2, 20));
+
+    uint8_t *tcp2 = f2 + sizeof(struct eth_header) + 20;
+    nat_write_be16(tcp2, wf->nat_sport);
+    nat_write_be16(tcp2 + 2, 9295);
+    uint32_t seq2 = htonl(wf->portal_next_seq);
+    uint32_t ack2 = htonl(wf->ps5_seq);
+    memcpy(tcp2 + 4, &seq2, 4);
+    memcpy(tcp2 + 8, &ack2, 4);
+    tcp2[12] = 0x50;
+    tcp2[13] = 0x14; /* RST | ACK */
+    nat_write_be16(tcp2 + 16, tcp_checksum_raw(g_own_ip, g_ps5_ip, tcp2, 20));
+    (void)platform_write_frame(fd, f2, sizeof(struct eth_header) + 40);
 }
 
 static void send_arp_heal_peer_for_ps5(int fd, const uint8_t peer_mac[6], uint32_t peer_ip_net) {
@@ -1176,15 +820,40 @@ typedef struct {
     double next_diag_at;
     uint16_t other_udp_ports[8];
     int other_udp_port_cnt;
-    int ipv6_rp_warned;
-    int portal_arp_reply_cnt;
-    int portal_who_has_ps5_cnt;
+    uint64_t bcast_ddp_cnt;
+    double last_udp9296_at;
+    int portal_arp_seen;
+    uint64_t portal_arp_reply_cnt;
+    uint64_t portal_who_has_ps5_cnt;
     int arp_blocked_warned;
+    int ipv6_rp_warned;
+    int no_data_early_warned;
+    int udp_offload_early_warned;
     uint32_t dbg_tcp9295_logged;
     uint32_t dbg_udp9296_short_logged;
     uint32_t dbg_udp_other_logged;
     uint32_t dbg_ipv6_logged;
 } BurstDiagStats;
+
+static int is_ddp_9302_payload(const uint8_t *buf, size_t len) {
+    if (!buf) return 0;
+    if (len >= 4 && memcmp(buf, "SRCH", 4) == 0 &&
+        (len == 4 || buf[4] == ' ' || buf[4] == '\t' || buf[4] == '\r' || buf[4] == '\n' || buf[4] == '\0')) {
+        return 1;
+    }
+    if (len >= 6 && memcmp(buf, "WAKEUP", 6) == 0 &&
+        (len == 6 || buf[6] == ' ' || buf[6] == '\t' || buf[6] == '\r' || buf[6] == '\n' || buf[6] == '\0')) {
+        return 1;
+    }
+    return 0;
+}
+
+static void reset_burst_diag_stats(BurstDiagStats *bstat, double now) {
+    if (!bstat) return;
+    memset(bstat, 0, sizeof(*bstat));
+    bstat->started_at = now;
+    bstat->next_diag_at = now + 10.0;
+}
 
 static void record_other_udp_port(BurstDiagStats *st, uint16_t dport) {
     if (!st || dport == 0) return;
@@ -1705,12 +1374,7 @@ static void restore_network_state(int force_arp) {
         g_bpf_fd = -1;
     }
     unlink(PID_FILE);
-    if (g_status_file[0]) {
-        snprintf(g_cur_state, sizeof(g_cur_state), "stopped");
-        snprintf(g_cur_detail, sizeof(g_cur_detail), "已停止");
-        write_status_file();
-        append_log_file("[停止] 引擎已停止并恢复网络直连");
-    }
+    router_daemon_mark_stopped();
 }
 
 static int read_varint(const uint8_t *buf, size_t len, size_t *pos, uint64_t *val) {
@@ -2143,7 +1807,7 @@ static int install_sudoers_rule(const char *self_exe, const char *uid_arg) {
     escaped[j] = '\0';
 
     mkdir("/etc/sudoers.d", 0755);
-    const char *tmp_path = "/etc/sudoers.d/.syspulse_portal.tmp";
+    const char *tmp_path = PORTAL_SUDOERS_TMP;
     unlink(tmp_path);
     int fd = open(tmp_path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
     if (fd < 0) return 1;
@@ -2167,7 +1831,7 @@ static int install_sudoers_rule(const char *self_exe, const char *uid_arg) {
     }
     chmod(tmp_path, 0440);
     chown(tmp_path, 0, 0);
-    if (rename(tmp_path, "/etc/sudoers.d/syspulse_portal") != 0) {
+    if (rename(tmp_path, PORTAL_SUDOERS_FILE) != 0) {
         unlink(tmp_path);
         return 1;
     }
@@ -2180,6 +1844,66 @@ static const char *platform_guard_status_str(void) {
     return linux_guard_status_str();
 #else
     return "sysctl(macOS)";
+#endif
+}
+
+static void emit_guard_notice_if_warn(void) {
+    const char *guard_s = platform_guard_status_str();
+    if (strncmp(guard_s, "WARN:guard_degraded", 19) == 0) {
+        emit_event("{\"type\":\"notice\",\"code\":\"guard_degraded\"}");
+    } else if (strncmp(guard_s, "WARN:", 5) == 0) {
+        emit_event("{\"type\":\"notice\",\"code\":\"no_firewall_tool\"}");
+    }
+}
+
+static void promote_weak_burst(int *burst_is_weak, double *burst_deadline,
+                               BurstDiagStats *bstat, double now, const char *reason) {
+#ifdef PORTAL_ROLE_BYPASS
+    if (!burst_is_weak || !*burst_is_weak) return;
+    *burst_is_weak = 0;
+    if (*burst_deadline < now + 120.0) {
+        *burst_deadline = now + 120.0;
+    }
+    if (bstat) {
+        bstat->started_at = now;
+        bstat->next_diag_at = now + 10.0;
+        bstat->portal_arp_seen = 0;
+        bstat->no_data_early_warned = 0;
+    }
+    emit_event("{\"type\":\"state\",\"state\":\"bursting\",\"seconds\":120}");
+    debug_log("弱触发升级为正式 120s 协商窗口 (原因: %s)", reason ? reason : "unknown");
+    emit_guard_notice_if_warn();
+    if (g_parent_pid < 1) {
+        printf("[握手] 正在协商码率，请在 Portal 点击连接 (120s)\n");
+        fflush(stdout);
+    }
+#else
+    (void)burst_is_weak;
+    (void)burst_deadline;
+    (void)bstat;
+    (void)now;
+    (void)reason;
+#endif
+}
+
+static void note_burst_fwd_out(int *first_out_seen, BurstDiagStats *bstat,
+                               int *burst_is_weak, double *burst_deadline,
+                               double now, const char *promote_reason) {
+    if (first_out_seen && !*first_out_seen) {
+        *first_out_seen = 1;
+    }
+#ifdef PORTAL_ROLE_BYPASS
+    promote_weak_burst(burst_is_weak, burst_deadline, bstat, now, promote_reason);
+    if (bstat && bstat->no_data_early_warned) {
+        bstat->no_data_early_warned = 0;
+        emit_event("{\"type\":\"notice\",\"code\":\"clear_no_data\"}");
+    }
+#else
+    (void)bstat;
+    (void)burst_is_weak;
+    (void)burst_deadline;
+    (void)now;
+    (void)promote_reason;
 #endif
 }
 
@@ -2240,10 +1964,10 @@ static void refresh_kernel_ip_bypass(void) {
 static void restore_arp_to_direct_ex(int force_arp, int sync_wait) {
     int do_arp = (g_bpf_fd >= 0 && g_has_ps5_mac && g_has_portal_mac &&
                   g_ps5_ip && g_portal_ip && (g_spoof_active || force_arp));
-    int heal_ps5 = ((!g_mode_oneway && !g_mode_nat) || force_arp) ? 1 : 0;
+    int heal_ps5 = ((!g_mode_oneway && !g_mode_nat) || force_arp || g_direct_ps5_heal_needed) ? 1 : 0;
 
     if (do_arp) {
-        send_arp_heal_portal(g_bpf_fd, heal_ps5);
+        send_arp_heal_portal(g_bpf_fd, heal_ps5, 1);
         if (g_has_collateral_peer) {
             send_arp_heal_peer_for_ps5(g_bpf_fd, g_collateral_peer_mac, g_collateral_peer_ip);
         }
@@ -2274,22 +1998,25 @@ static void restore_arp_to_direct_ex(int force_arp, int sync_wait) {
             /* 同步退出/恢复路径：总跨度 4 * 270ms = 1.08s > Linux/Android 1.0s ARP locktime */
             for (int i = 1; i < 5; i++) {
                 usleep(270000);
-                send_arp_heal_portal(g_bpf_fd, heal_ps5);
+                send_arp_heal_portal(g_bpf_fd, heal_ps5, 0);
                 if (g_has_collateral_peer) {
                     send_arp_heal_peer_for_ps5(g_bpf_fd, g_collateral_peer_mac, g_collateral_peer_ip);
                 }
             }
             g_has_collateral_peer = 0;
+            g_direct_ps5_heal_needed = 0;
             debug_log("ARP 直连同步恢复完成 (5 轮 GARP+Reply, span=1.08s, heal_ps5=%d)", heal_ps5);
         } else {
             /* 常驻切回 WATCH_IDLE 路径：立即双发 GARP+Reply，不清空接收队列以免误丢在途包，后续由 WATCH_IDLE 异步补发跨越 1s locktime */
             usleep(25000);
-            send_arp_heal_portal(g_bpf_fd, heal_ps5);
+            send_arp_heal_portal(g_bpf_fd, heal_ps5, 0);
             if (g_has_collateral_peer) {
                 send_arp_heal_peer_for_ps5(g_bpf_fd, g_collateral_peer_mac, g_collateral_peer_ip);
             }
             debug_log("ARP 直连首阶段恢复已发送 (2 轮 GARP+Reply, 进入 WATCH_IDLE 异步补发)");
         }
+    } else {
+        g_direct_ps5_heal_needed = 0;
     }
 
     g_spoof_active = 0;
@@ -2300,23 +2027,7 @@ static void restore_arp_to_direct(int force_arp) {
     restore_arp_to_direct_ex(force_arp, 1);
 }
 
-static uint16_t udp_checksum_raw(uint32_t saddr, uint32_t daddr, const uint8_t *udp_bytes, size_t udp_len) {
-    struct udp_pseudo pseudo;
-    pseudo.src = saddr;
-    pseudo.dst = daddr;
-    pseudo.zero = 0;
-    pseudo.proto = IPPROTO_UDP;
-    pseudo.len = htons((uint16_t)udp_len);
-
-    uint8_t buf[sizeof(pseudo) + FRAG_ASSEMBLE_CAP];
-    if (udp_len > FRAG_ASSEMBLE_CAP) return 0;
-    memcpy(buf, &pseudo, sizeof(pseudo));
-    memcpy(buf + sizeof(pseudo), udp_bytes, udp_len);
-    uint16_t cs = calc_checksum(buf, sizeof(pseudo) + udp_len);
-    return (cs == 0) ? 0xFFFF : cs;
-}
-
-static void forward_out_frame_ex(uint8_t *frame, size_t frame_len, int use_nat, uint64_t *fwd_out,
+static void forward_out_frame_ex(uint8_t *frame, size_t frame_len, int use_nat, double now, uint64_t *fwd_out,
                                  uint64_t *write_err_cnt, int *last_write_errno) {
     if (!g_has_ps5_mac || frame_len < sizeof(struct eth_header)) return;
     struct eth_header *eth = (struct eth_header *)frame;
@@ -2334,6 +2045,7 @@ static void forward_out_frame_ex(uint8_t *frame, size_t frame_len, int use_nat, 
             int more_frags = (frag_raw & 0x2000U) != 0;
             uint16_t sport_h = 0, dport_h = 0;
             int is_syn = 0;
+            uint8_t tcp_flags = 0;
             uint32_t tcp_seq_net = 0;
 
             if (!frag_off_nz) {
@@ -2343,28 +2055,40 @@ static void forward_out_frame_ex(uint8_t *frame, size_t frame_len, int use_nat, 
                 sport_h = nat_read_be16(l4);
                 dport_h = nat_read_be16(l4 + 2);
                 if (ip->proto == IPPROTO_TCP) {
-                    uint8_t fl = l4[13];
-                    is_syn = ((fl & 0x02U) != 0) && ((fl & 0x10U) == 0);
+                    tcp_flags = l4[13];
+                    is_syn = ((tcp_flags & 0x02U) != 0) && ((tcp_flags & 0x10U) == 0);
                     memcpy(&tcp_seq_net, l4 + 4, 4);
-                    /* 兼容模式切入前已建立的直连 TCP 会话（非 SYN 且尚未建槽）直接二层透传，避免错误分配 NAT 端口锁死 PS5 原会话 */
-                    if (!is_syn && !nat_has_active_outbound_slot(&g_nat_table, IPPROTO_TCP, sport_h, dport_h)) {
-                        goto l2_direct_forward;
-                    }
                 }
             }
 
-            int flow_port = nat_alloc_or_lookup_outbound(
+            /* 非 SYN TCP 若未命中活跃 NAT 槽直接二层透传，避免给旧会话误建新映射导致 PS5 挂死 */
+            int allow_alloc = (ip->proto == IPPROTO_TCP && !frag_off_nz && !is_syn) ? 0 : 1;
+            int flow_port = nat_alloc_or_lookup_outbound_ex(
                 &g_nat_table, ip->proto, sport_h, dport_h,
                 is_syn, tcp_seq_net, ip->id, frag_off_nz, more_frags,
-                monotonic_seconds(), engine_is_nat_port_idx_reserved
+                now, engine_is_nat_port_idx_reserved, allow_alloc
             );
-            if (flow_port < 0) return;
+            if (flow_port < 0) {
+                if (!allow_alloc) {
+                    goto l2_direct_forward;
+                }
+                static uint32_t dbg_nat_full_cnt = 0;
+                if (g_debug_mode && dbg_nat_full_cnt < 8U) {
+                    dbg_nat_full_cnt++;
+                    debug_log("兼容模式 NAT 端口池分配失败，丢弃出站包 (proto=%u %u->%u)",
+                              ip->proto, sport_h, dport_h);
+                }
+                return;
+            }
             if (nat_rewrite_ipv4_frame(frame, sizeof(struct eth_header) + ip_tot,
                                        g_own_mac, g_ps5_mac, g_own_ip, g_ps5_ip,
                                        1, (uint16_t)flow_port, 0, 0) != 0) {
                 return;
             }
             ssize_t nw_nat = platform_write_frame(g_bpf_fd, frame, sizeof(struct eth_header) + ip_tot);
+            if (ip->proto == IPPROTO_TCP && !frag_off_nz && (tcp_flags & 0x05U) != 0) {
+                nat_note_tcp_flags(&g_nat_table, 0, sport_h, dport_h, tcp_flags, now);
+            }
             if (nw_nat > 0) {
                 if (fwd_out) (*fwd_out)++;
             } else {
@@ -2387,17 +2111,17 @@ l2_direct_forward:
     }
 }
 
-static void forward_out_frame(uint8_t *frame, size_t frame_len, uint64_t *fwd_out,
+static void forward_out_frame(uint8_t *frame, size_t frame_len, double now, uint64_t *fwd_out,
                               uint64_t *write_err_cnt, int *last_write_errno) {
     forward_out_frame_ex(frame, frame_len, g_mode_nat && (!g_watch_mode || g_spoof_active),
-                         fwd_out, write_err_cnt, last_write_errno);
+                         now, fwd_out, write_err_cnt, last_write_errno);
 }
 
-static void flush_frag_slot_raw(FragReassemblySlot *slot, uint64_t *fwd_out,
+static void flush_frag_slot_raw(FragReassemblySlot *slot, double now, uint64_t *fwd_out,
                                 uint64_t *write_err_cnt, int *last_write_errno) {
     if (!slot || !slot->in_use) return;
     for (int i = 0; i < slot->frag_count; i++) {
-        forward_out_frame(slot->frags[i].frame, slot->frags[i].frame_len, fwd_out, write_err_cnt, last_write_errno);
+        forward_out_frame(slot->frags[i].frame, slot->frags[i].frame_len, now, fwd_out, write_err_cnt, last_write_errno);
     }
     slot->in_use = 0;
 }
@@ -2405,7 +2129,7 @@ static void flush_frag_slot_raw(FragReassemblySlot *slot, uint64_t *fwd_out,
 static void expire_frag_slots(double now, uint64_t *fwd_out, uint64_t *write_err_cnt, int *last_write_errno) {
     for (int i = 0; i < FRAG_SLOTS; i++) {
         if (g_frag_slots[i].in_use && (now - g_frag_slots[i].created_at >= FRAG_TIMEOUT_SEC)) {
-            flush_frag_slot_raw(&g_frag_slots[i], fwd_out, write_err_cnt, last_write_errno);
+            flush_frag_slot_raw(&g_frag_slots[i], now, fwd_out, write_err_cnt, last_write_errno);
         }
     }
 }
@@ -2430,7 +2154,7 @@ static void handle_fragmented_udp_out(
     size_t payload_len = ip_tot - ip_hl;
 
     if (frame_len > FRAG_MAX_FRAME_LEN || frag_off_bytes + payload_len > FRAG_ASSEMBLE_CAP) {
-        forward_out_frame(pkt, frame_len, fwd_out, write_err_cnt, last_write_errno);
+        forward_out_frame(pkt, frame_len, now, fwd_out, write_err_cnt, last_write_errno);
         return;
     }
 
@@ -2457,7 +2181,7 @@ static void handle_fragmented_udp_out(
     if (!slot) {
         int idx = (free_idx >= 0) ? free_idx : oldest_idx;
         if (g_frag_slots[idx].in_use) {
-            flush_frag_slot_raw(&g_frag_slots[idx], fwd_out, write_err_cnt, last_write_errno);
+            flush_frag_slot_raw(&g_frag_slots[idx], now, fwd_out, write_err_cnt, last_write_errno);
         }
         slot = &g_frag_slots[idx];
         memset(slot, 0, sizeof(*slot));
@@ -2470,7 +2194,7 @@ static void handle_fragmented_udp_out(
     }
 
     if (slot->non_9296) {
-        forward_out_frame(pkt, frame_len, fwd_out, write_err_cnt, last_write_errno);
+        forward_out_frame(pkt, frame_len, now, fwd_out, write_err_cnt, last_write_errno);
         return;
     }
 
@@ -2480,15 +2204,15 @@ static void handle_fragmented_udp_out(
             slot->is_udp_9296 = 1;
         } else {
             slot->non_9296 = 1;
-            flush_frag_slot_raw(slot, fwd_out, write_err_cnt, last_write_errno);
-            forward_out_frame(pkt, frame_len, fwd_out, write_err_cnt, last_write_errno);
+            flush_frag_slot_raw(slot, now, fwd_out, write_err_cnt, last_write_errno);
+            forward_out_frame(pkt, frame_len, now, fwd_out, write_err_cnt, last_write_errno);
             return;
         }
     }
 
     if (slot->frag_count >= MAX_FRAGS_PER_PKT) {
-        flush_frag_slot_raw(slot, fwd_out, write_err_cnt, last_write_errno);
-        forward_out_frame(pkt, frame_len, fwd_out, write_err_cnt, last_write_errno);
+        flush_frag_slot_raw(slot, now, fwd_out, write_err_cnt, last_write_errno);
+        forward_out_frame(pkt, frame_len, now, fwd_out, write_err_cnt, last_write_errno);
         return;
     }
 
@@ -2608,7 +2332,7 @@ static void handle_fragmented_udp_out(
         }
     }
 
-    flush_frag_slot_raw(slot, fwd_out, write_err_cnt, last_write_errno);
+    flush_frag_slot_raw(slot, now, fwd_out, write_err_cnt, last_write_errno);
 }
 
 static int is_pid_portal_engine(pid_t pid) {
@@ -2693,7 +2417,7 @@ static void self_heal_stale_state_if_needed(void) {
     g_has_portal_mac = saved_has_portal;
 }
 
-#ifdef __linux__
+#if defined(__linux__) && defined(PORTAL_ENABLE_NFQUEUE)
 static int run_l3_nfqueue_mode(const char *profile_num) {
     int nfq_fd = linux_nfq_open(LINUX_NFQ_QUEUE_NUM);
     if (nfq_fd < 0) {
@@ -2727,21 +2451,23 @@ static int run_l3_nfqueue_mode(const char *profile_num) {
         if (g_parent_pid > 1 && kill(g_parent_pid, 0) != 0 && errno == ESRCH) {
             char pmsg[96];
             snprintf(pmsg, sizeof(pmsg), "主进程 (PID %d) 已退出，正在退出引擎", (int)g_parent_pid);
-            append_log_file(pmsg);
+            router_daemon_append_log(pmsg);
             g_running = 0;
             break;
         }
 
+#ifdef PORTAL_ROLE_GATEWAY
         if (g_refresh_guard_pending) {
             g_refresh_guard_pending = 0;
             if (linux_install_nfqueue_rules(g_portal_ip, g_ps5_ip, LINUX_NFQ_QUEUE_NUM) == 0) {
-                append_log_file("[护栏] 检测到系统防火墙重载，已自动补全三层转发规则");
-                write_status_file();
+                router_daemon_append_log("[护栏] 检测到系统防火墙重载，已自动补全三层转发规则");
+                router_daemon_write_status();
             } else {
-                append_log_file("[警告] 防火墙重载后重装防旁路规则失败");
+                router_daemon_append_log("[警告] 防火墙重载后重装防旁路规则失败");
                 emit_event("{\"type\":\"notice\",\"code\":\"no_firewall_tool\"}");
             }
         }
+#endif
 
         double now_s = monotonic_seconds();
         if (streaming_active && last_pkt_at > 0.0 && (now_s - last_pkt_at) >= 10.0) {
@@ -2864,14 +2590,15 @@ static int run_l3_nfqueue_mode(const char *profile_num) {
 
 int main(int argc, char *argv[]) {
     setvbuf(stdout, NULL, _IOLBF, 0);
-    ensure_sys_support_dir();
 
     char ps5_ip_str[64] = "";
     char portal_ip_str[64] = "";
     char ps5_mac_arg[32] = "";
     char portal_mac_arg[32] = "";
+#ifdef PORTAL_ROLE_GATEWAY
     char ps5_mac_hint_arg[32] = "";
     char portal_mac_hint_arg[32] = "";
+#endif
     char bitrate_arg[32] = "100M";
     const char *sudoers_uid_arg = NULL;
     int restore_only = 0;
@@ -2896,6 +2623,7 @@ int main(int argc, char *argv[]) {
         } else if (strcmp(argv[i], "--portal-mac") == 0 && i + 1 < argc) {
             strncpy(portal_mac_arg, argv[++i], sizeof(portal_mac_arg) - 1);
             portal_mac_arg[sizeof(portal_mac_arg) - 1] = '\0';
+#ifdef PORTAL_ROLE_GATEWAY
         } else if (strcmp(argv[i], "--ps5-mac-hint") == 0 && i + 1 < argc) {
             strncpy(ps5_mac_hint_arg, argv[++i], sizeof(ps5_mac_hint_arg) - 1);
             ps5_mac_hint_arg[sizeof(ps5_mac_hint_arg) - 1] = '\0';
@@ -2907,6 +2635,11 @@ int main(int argc, char *argv[]) {
             if (lcmd[0] == '/' && strlen(lcmd) < sizeof(g_learn_cmd)) {
                 snprintf(g_learn_cmd, sizeof(g_learn_cmd), "%s", lcmd);
             }
+        } else if (strcmp(argv[i], "--status-file") == 0 && i + 1 < argc) {
+            snprintf(g_status_file, sizeof(g_status_file), "%s", argv[++i]);
+        } else if (strcmp(argv[i], "--log-file") == 0 && i + 1 < argc) {
+            snprintf(g_log_file, sizeof(g_log_file), "%s", argv[++i]);
+#endif
         } else if (strcmp(argv[i], "--bitrate") == 0 && i + 1 < argc) {
             strncpy(bitrate_arg, argv[++i], sizeof(bitrate_arg) - 1);
             bitrate_arg[sizeof(bitrate_arg) - 1] = '\0';
@@ -2934,10 +2667,6 @@ int main(int argc, char *argv[]) {
         } else if (strcmp(argv[i], "--parent-pid") == 0 && i + 1 < argc) {
             long p = strtol(argv[++i], NULL, 10);
             if (p >= 1) g_parent_pid = (pid_t)p;
-        } else if (strcmp(argv[i], "--status-file") == 0 && i + 1 < argc) {
-            snprintf(g_status_file, sizeof(g_status_file), "%s", argv[++i]);
-        } else if (strcmp(argv[i], "--log-file") == 0 && i + 1 < argc) {
-            snprintf(g_log_file, sizeof(g_log_file), "%s", argv[++i]);
         } else if (strcmp(argv[i], "--restore") == 0) {
             restore_only = 1;
         } else if (strcmp(argv[i], "--check-privilege") == 0) {
@@ -3040,40 +2769,40 @@ int main(int argc, char *argv[]) {
     if (ps5_ip_str[0] && !is_valid_unicast_ipv4(ps5_ip_str, &g_ps5_ip)) {
         printf("[错误] 无效的 PS5 IPv4 地址: %s\n", ps5_ip_str);
         fflush(stdout);
-        snprintf(g_cur_state, sizeof(g_cur_state), "error");
-        snprintf(g_cur_detail, sizeof(g_cur_detail), "无效的 PS5 IPv4 地址: %s", ps5_ip_str);
-        append_log_file(g_cur_detail);
-        write_status_file();
+        char emsg[128];
+        snprintf(emsg, sizeof(emsg), "无效的 PS5 IPv4 地址: %s", ps5_ip_str);
+        router_daemon_report_error(emsg);
         return 1;
     }
     if (portal_ip_str[0] && !is_valid_unicast_ipv4(portal_ip_str, &g_portal_ip)) {
         printf("[错误] 无效的 PS Portal IPv4 地址: %s\n", portal_ip_str);
         fflush(stdout);
-        snprintf(g_cur_state, sizeof(g_cur_state), "error");
-        snprintf(g_cur_detail, sizeof(g_cur_detail), "无效的 PS Portal IPv4 地址: %s", portal_ip_str);
-        append_log_file(g_cur_detail);
-        write_status_file();
+        char emsg[128];
+        snprintf(emsg, sizeof(emsg), "无效的 PS Portal IPv4 地址: %s", portal_ip_str);
+        router_daemon_report_error(emsg);
         return 1;
     }
     if (ps5_mac_arg[0] && parse_mac_str(ps5_mac_arg, g_ps5_mac) == 0) {
         g_has_ps5_mac = 1;
         g_bound_ps5_mac = 1;
+#ifdef PORTAL_ROLE_GATEWAY
     } else if (ps5_mac_hint_arg[0] && parse_mac_str(ps5_mac_hint_arg, g_ps5_mac) == 0) {
         g_has_ps5_mac = 1;
         if (g_ps5_ip) {
-            format_ip_str(g_ps5_ip, g_learn_ps5.last_ip);
-            format_mac_str(g_ps5_mac, g_learn_ps5.last_mac);
+            router_daemon_set_hint_baseline("ps5", g_ps5_ip, g_ps5_mac);
         }
+#endif
     }
     if (portal_mac_arg[0] && parse_mac_str(portal_mac_arg, g_portal_mac) == 0) {
         g_has_portal_mac = 1;
         g_bound_portal_mac = 1;
+#ifdef PORTAL_ROLE_GATEWAY
     } else if (portal_mac_hint_arg[0] && parse_mac_str(portal_mac_hint_arg, g_portal_mac) == 0) {
         g_has_portal_mac = 1;
         if (g_portal_ip) {
-            format_ip_str(g_portal_ip, g_learn_portal.last_ip);
-            format_mac_str(g_portal_mac, g_learn_portal.last_mac);
+            router_daemon_set_hint_baseline("portal", g_portal_ip, g_portal_mac);
         }
+#endif
     }
 
     if (restore_only) {
@@ -3097,7 +2826,7 @@ int main(int argc, char *argv[]) {
         }
         g_bpf_fd = open_bpf_device(g_iface, g_ps5_ip, g_portal_ip);
         restore_network_state(1);
-        printf("[SysPulse] 网络直连已恢复。\n");
+        printf(PORTAL_LOG_TAG " 网络直连已恢复。\n");
         fflush(stdout);
         return 0;
     }
@@ -3107,19 +2836,15 @@ int main(int argc, char *argv[]) {
     if (!is_safe_interface_name(g_iface) || if_nametoindex(g_iface) == 0) {
         printf("[错误] 无效或不可用的网卡名称。\n");
         fflush(stdout);
-        snprintf(g_cur_state, sizeof(g_cur_state), "error");
-        snprintf(g_cur_detail, sizeof(g_cur_detail), "无效或不可用的网卡名称: %s", g_iface);
-        append_log_file(g_cur_detail);
-        write_status_file();
+        char emsg[128];
+        snprintf(emsg, sizeof(emsg), "无效或不可用的网卡名称: %s", g_iface);
+        router_daemon_report_error(emsg);
         return 1;
     }
     if (!g_ps5_ip || !g_portal_ip || g_ps5_ip == g_portal_ip) {
         printf("[错误] 请提供两个不同的有效局域网单播 IPv4 地址。\n");
         fflush(stdout);
-        snprintf(g_cur_state, sizeof(g_cur_state), "error");
-        snprintf(g_cur_detail, sizeof(g_cur_detail), "请提供两个不同的有效局域网 IPv4 地址");
-        append_log_file(g_cur_detail);
-        write_status_file();
+        router_daemon_report_error("请提供两个不同的有效局域网 IPv4 地址");
         return 1;
     }
 
@@ -3135,16 +2860,16 @@ int main(int argc, char *argv[]) {
         hex_bytes = "00501b0005";
         confirm_target = 160000000ULL;
     }
-    snprintf(g_cur_profile, sizeof(g_cur_profile), "%s", profile_num);
+    router_daemon_set_profile(profile_num);
 
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
     signal(SIGHUP, on_signal);
+#ifdef PORTAL_ROLE_GATEWAY
+    /* 路由器防火墙重载/热插拔通过 SIGUSR1 触发护栏热刷新；SIGHUP 严格保留为优雅退出信号 */
     signal(SIGUSR1, on_sigusr1);
-
-    snprintf(g_cur_state, sizeof(g_cur_state), "starting");
-    snprintf(g_cur_detail, sizeof(g_cur_detail), "正在初始化引擎");
-    write_status_file();
+#endif
+    router_daemon_set_state("starting", "正在初始化引擎");
 
     FILE *pf = fopen_write_nofollow(PID_FILE, 0644);
     if (pf) {
@@ -3155,10 +2880,9 @@ int main(int argc, char *argv[]) {
     if (get_interface_mac_and_ip(g_iface, g_own_mac, &g_own_ip, &g_own_netmask) != 0 || g_own_ip == 0) {
         printf("[错误] 无法获取网卡 %s 的本地 MAC / IPv4 地址。\n", g_iface);
         fflush(stdout);
-        snprintf(g_cur_state, sizeof(g_cur_state), "error");
-        snprintf(g_cur_detail, sizeof(g_cur_detail), "无法获取网卡 %s 的 IPv4 地址", g_iface);
-        append_log_file(g_cur_detail);
-        write_status_file();
+        char emsg[128];
+        snprintf(emsg, sizeof(emsg), "无法获取网卡 %s 的 IPv4 地址", g_iface);
+        router_daemon_report_error(emsg);
         unlink(PID_FILE);
         return 1;
     }
@@ -3172,7 +2896,7 @@ int main(int argc, char *argv[]) {
     int ps5_route_err = check_route_for_ip("PS5", ps5_ip_str, g_ps5_ip, g_iface, ps5_route_iface, sizeof(ps5_route_iface), &ps5_has_gw);
     int portal_route_err = check_route_for_ip("PS Portal", portal_ip_str, g_portal_ip, g_iface, portal_route_iface, sizeof(portal_route_iface), &portal_has_gw);
     if (g_watch_mode && (ps5_route_err != 0 || portal_route_err != 0)) {
-#ifdef __linux__
+#if defined(__linux__) && defined(PORTAL_ENABLE_NFQUEUE)
         int ip_fwd = -1;
         (void)linux_read_int_sysctl("/proc/sys/net/ipv4/ip_forward", &ip_fwd);
         int same_upstream_gw = (ps5_route_err != 0 && portal_route_err != 0 &&
@@ -3198,14 +2922,17 @@ int main(int argc, char *argv[]) {
         ping_hosts_parallel(ps5_ip_str, portal_ip_str);
     }
     /* 自动模式也先无声读取系统现有 ARP 缓存，减少启动后首轮探测延迟 */
-    int init_resolved_ps5 = 0, init_resolved_portal = 0;
     if (!g_has_ps5_mac && ps5_ip_str[0] && resolve_mac_via_arp(ps5_ip_str, g_iface, g_ps5_mac, 0) == 0) {
         g_has_ps5_mac = 1;
-        init_resolved_ps5 = 1;
+        char mac_s[18];
+        format_mac_str(g_ps5_mac, mac_s);
+        emit_event("{\"type\":\"peer_mac\",\"role\":\"ps5\",\"mac\":\"%s\"}", mac_s);
     }
     if (!g_has_portal_mac && portal_ip_str[0] && resolve_mac_via_arp(portal_ip_str, g_iface, g_portal_mac, 0) == 0) {
         g_has_portal_mac = 1;
-        init_resolved_portal = 1;
+        char mac_s[18];
+        format_mac_str(g_portal_mac, mac_s);
+        emit_event("{\"type\":\"peer_mac\",\"role\":\"portal\",\"mac\":\"%s\"}", mac_s);
     }
 
     char own_ip_buf[16], own_mac_buf[18], ps5_mac_buf[18], portal_mac_buf[18];
@@ -3235,12 +2962,6 @@ int main(int argc, char *argv[]) {
         unlink(PID_FILE);
         return 1;
     }
-    if (init_resolved_ps5) {
-        emit_event("{\"type\":\"peer_mac\",\"role\":\"ps5\",\"mac\":\"%s\"}", ps5_mac_buf);
-    }
-    if (init_resolved_portal) {
-        emit_event("{\"type\":\"peer_mac\",\"role\":\"portal\",\"mac\":\"%s\"}", portal_mac_buf);
-    }
     if (!g_watch_mode && (!g_has_ps5_mac || !g_has_portal_mac)) {
         printf("[诊断] 尚有设备 MAC 未获取（可能处于待机），将持续发送 ARP 探测并在双方均就绪后启用%s。\n",
                g_mode_nat ? "兼容模式转发" : (g_mode_oneway ? "直连模式引导" : "双向中继"));
@@ -3264,8 +2985,13 @@ int main(int argc, char *argv[]) {
     if (!g_watch_mode) {
         disable_kernel_ip_bypass();
     }
-    debug_log("引擎初始化完成: iface=%s ip=%s mask=%s watch=%d mode=%s bitrate=%s bpf_fd=%d route_ps5=%s(gw=%d) route_portal=%s(gw=%d) guard=%s",
-              g_iface, own_ip_buf, own_mask_buf, g_watch_mode,
+#ifdef __linux__
+    int if_mtu = linux_get_if_mtu();
+#else
+    int if_mtu = 1500;
+#endif
+    debug_log("引擎初始化完成: iface=%s mtu=%d ip=%s mask=%s watch=%d mode=%s bitrate=%s bpf_fd=%d route_ps5=%s(gw=%d) route_portal=%s(gw=%d) guard=%s",
+              g_iface, if_mtu, own_ip_buf, own_mask_buf, g_watch_mode,
               g_mode_nat ? "compat" : (g_mode_oneway ? "direct" : "twoway"),
               profile_num, g_bpf_fd,
               ps5_route_iface[0] ? ps5_route_iface : "?", ps5_has_gw,
@@ -3302,16 +3028,26 @@ int main(int argc, char *argv[]) {
     double next_stream_diag_at = 0.0;
     double watch_cooldown_until = 0.0;
     double post_handoff_until = 0.0;
+#ifdef PORTAL_ROLE_BYPASS
+    double last_portal_seen_at = -1000.0;
+    double last_mac_mismatch_at = -1000.0;
+#else
     double ps5_mac_seen_at = -1000.0;
     double portal_mac_seen_at = -1000.0;
-    double last_parent_check_at = start_ts;
     double next_own_ip_check_at = start_ts + 30.0;
+#endif
+    double last_parent_check_at = start_ts;
     double idle_next_heal_at = 0.0;
     double last_stale_heal_at = -1000.0;
+    double last_stale_in_heal_at = -1000.0;
+    double last_direct_ps5_heal_at = -1000.0;
     double last_collateral_heal_at = -1000.0;
-    double last_roam_steer_at = -1000.0;
+    double last_roam_spoof_at = -1000.0;
     int idle_heal_remaining = 0;
+    int direct_in_warned = 0;
     int ps5_liveness_ok = 0;
+    int preflight_is_explicit = 0;
+    int burst_is_weak = 0;
     int stream_silence_probe_stage = 0;
     int vlan_hint_logged = 0;
     int firmware_layout_mismatch = 0;
@@ -3326,6 +3062,11 @@ int main(int argc, char *argv[]) {
     int first_in_seen = 0;
     int spoof_started_announced = 0;
     int early_direct_handoff = 0;
+    int handoff_draining = 0;
+    double handoff_deadline = 0.0;
+    double handoff_max_deadline = 0.0;
+    double handoff_last_pkt_at = 0.0;
+    double handoff_next_heal_at = 0.0;
     int mac_conflict_aborted = 0;
     int frag_info_announced = 0;
     int ps5_mac_logged = g_has_ps5_mac;
@@ -3354,6 +3095,8 @@ int main(int argc, char *argv[]) {
     memset(&bstat, 0, sizeof(bstat));
     bstat.started_at = start_ts;
     bstat.next_diag_at = start_ts + 10.0;
+    WtrpPendingFlow wtrp;
+    memset(&wtrp, 0, sizeof(wtrp));
 
     static const uint8_t BROADCAST_MAC[6] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
     static const uint8_t ZERO_MAC[6] = { 0, 0, 0, 0, 0, 0 };
@@ -3373,32 +3116,24 @@ int main(int argc, char *argv[]) {
 
     while (g_running) {
         double now = monotonic_seconds();
-        learn_flush(now);
 
+#ifdef PORTAL_ROLE_GATEWAY
+        router_daemon_learn_flush(now);
         if (g_refresh_guard_pending) {
             g_refresh_guard_pending = 0;
 #ifdef __linux__
             if (g_spoof_active) {
                 int rrc = linux_refresh_guard_if_installed(g_iface, g_ps5_ip, g_portal_ip, g_own_ip, g_mode_nat);
                 if (rrc > 0) {
-                    append_log_file("[护栏] 检测到系统防火墙重载，已自动补全防旁路规则");
-                    write_status_file();
+                    router_daemon_append_log("[护栏] 检测到系统防火墙重载，已自动补全防旁路规则");
+                    router_daemon_write_status();
                 } else if (rrc < 0) {
-                    append_log_file("[警告] 防火墙重载后重装防旁路规则失败");
-                    write_status_file();
+                    router_daemon_append_log("[警告] 防火墙重载后重装防旁路规则失败");
+                    router_daemon_write_status();
                 }
             }
 #endif
         }
-
-        if (g_parent_pid >= 1 && (now - last_parent_check_at >= 2.0)) {
-            last_parent_check_at = now;
-            if (getppid() != g_parent_pid && (g_parent_pid == 1 || (kill(g_parent_pid, 0) != 0 && errno == ESRCH))) {
-                debug_log("主进程 (PID %d) 已退出，正在退出引擎", (int)g_parent_pid);
-                break;
-            }
-        }
-
         if (now >= next_own_ip_check_at) {
             next_own_ip_check_at = now + 30.0;
             uint8_t chk_mac[6];
@@ -3421,8 +3156,17 @@ int main(int argc, char *argv[]) {
                     save_restore_state();
                 }
                 snprintf(msg, sizeof(msg), "[网络] 检测到网桥 %s IP 变更: %s -> %s，已自动刷新监听", g_iface, old_s, new_s);
-                append_log_file(msg);
-                write_status_file();
+                router_daemon_append_log(msg);
+                router_daemon_write_status();
+            }
+        }
+#endif
+
+        if (g_parent_pid >= 1 && (now - last_parent_check_at >= 2.0)) {
+            last_parent_check_at = now;
+            if (getppid() != g_parent_pid && (g_parent_pid == 1 || (kill(g_parent_pid, 0) != 0 && errno == ESRCH))) {
+                debug_log("主进程 (PID %d) 已退出，正在退出引擎", (int)g_parent_pid);
+                break;
             }
         }
 
@@ -3434,13 +3178,54 @@ int main(int argc, char *argv[]) {
 
         if (!g_watch_mode) {
             if (!g_mode_nat) {
-                if (now >= end_ts) break;
-                if (g_mode_oneway && first_mutated_announced && first_mutated_at > 0.0 && (now - first_mutated_at >= 3.0)) {
-                    break;
-                }
-                if (!g_mode_oneway && conf.accepted && conf.streaming && streaminfo_at > 0.0 && (now - streaminfo_at >= 5.0)) {
-                    early_direct_handoff = 1;
-                    break;
+                if (handoff_draining) {
+                    if (now >= handoff_next_heal_at) {
+                        if (g_has_ps5_mac && g_has_portal_mac && g_ps5_ip && g_portal_ip) {
+                            send_arp_heal_portal(g_bpf_fd, (!g_mode_oneway || g_direct_ps5_heal_needed) ? 1 : 0, 0);
+                            if (g_has_collateral_peer) {
+                                send_arp_heal_peer_for_ps5(g_bpf_fd, g_collateral_peer_mac, g_collateral_peer_ip);
+                            }
+                        }
+                        handoff_next_heal_at = now + 0.25;
+                    }
+                    int drain_quiet = (handoff_last_pkt_at <= 0.0) || ((now - handoff_last_pkt_at) >= 0.25);
+                    if ((now >= handoff_deadline && drain_quiet) || now >= handoff_max_deadline) {
+                        g_spoof_active = 0;
+                        g_has_collateral_peer = 0;
+                        g_direct_ps5_heal_needed = 0;
+                        break;
+                    }
+                } else {
+                    if (now >= end_ts) break;
+                    if (g_mode_oneway && first_mutated_announced && first_mutated_at > 0.0 && (now - first_mutated_at >= 3.0)) {
+                        handoff_draining = 1;
+                        int heal_ps5 = g_direct_ps5_heal_needed ? 1 : 0;
+                        if (g_has_ps5_mac && g_has_portal_mac && g_ps5_ip && g_portal_ip) {
+                            send_arp_heal_portal(g_bpf_fd, heal_ps5, 1);
+                            if (g_has_collateral_peer) {
+                                send_arp_heal_peer_for_ps5(g_bpf_fd, g_collateral_peer_mac, g_collateral_peer_ip);
+                            }
+                        }
+                        handoff_next_heal_at = now + 0.25;
+                        handoff_deadline = now + 1.05;
+                        handoff_max_deadline = now + (g_mode_oneway ? 1.80 : 3.00);
+                        handoff_last_pkt_at = now;
+                        debug_log("直连模式启动非阻塞 ARP 切回窗口 (1.05s, heal_ps5=%d)", heal_ps5);
+                    } else if (!g_mode_oneway && conf.accepted && conf.streaming && streaminfo_at > 0.0 && (now - streaminfo_at >= 5.0)) {
+                        early_direct_handoff = 1;
+                        handoff_draining = 1;
+                        if (g_has_ps5_mac && g_has_portal_mac && g_ps5_ip && g_portal_ip) {
+                            send_arp_heal_portal(g_bpf_fd, 1, 1);
+                            if (g_has_collateral_peer) {
+                                send_arp_heal_peer_for_ps5(g_bpf_fd, g_collateral_peer_mac, g_collateral_peer_ip);
+                            }
+                        }
+                        handoff_next_heal_at = now + 0.25;
+                        handoff_deadline = now + 1.05;
+                        handoff_max_deadline = now + (g_mode_oneway ? 1.80 : 3.00);
+                        handoff_last_pkt_at = now;
+                        debug_log("双向模式提前交还直连，启动非阻塞 ARP 切回窗口 (1.05s, heal_ps5=1)");
+                    }
                 }
             } else {
                 if (!first_mutated_announced && now >= end_ts) break;
@@ -3453,15 +3238,16 @@ int main(int argc, char *argv[]) {
             if (watch_phase == WATCH_IDLE) {
                 if (idle_heal_remaining > 0 && now >= idle_next_heal_at) {
                     if (g_has_ps5_mac && g_has_portal_mac && g_ps5_ip && g_portal_ip) {
-                        send_arp_heal_portal(g_bpf_fd, 0);
+                        send_arp_heal_portal(g_bpf_fd, g_direct_ps5_heal_needed, 0);
                         if (g_has_collateral_peer) {
                             send_arp_heal_peer_for_ps5(g_bpf_fd, g_collateral_peer_mac, g_collateral_peer_ip);
                         }
-                        debug_log("WATCH_IDLE 异步补发 ARP 直连恢复 (剩余 %d 轮)", idle_heal_remaining - 1);
+                        debug_log("WATCH_IDLE 异步补发 ARP 直连恢复 (剩余 %d 轮, heal_ps5=%d)", idle_heal_remaining - 1, g_direct_ps5_heal_needed);
                     }
                     idle_heal_remaining--;
                     if (idle_heal_remaining == 0) {
                         g_has_collateral_peer = 0;
+                        g_direct_ps5_heal_needed = 0;
                     }
                     idle_next_heal_at = now + 0.35;
                 }
@@ -3477,8 +3263,14 @@ int main(int argc, char *argv[]) {
                 if (ps5_liveness_ok && g_has_ps5_mac && g_has_portal_mac) {
                     watch_phase = WATCH_ACTIVE_BURST;
                     idle_heal_remaining = 0;
-                    burst_deadline = now + 120.0;
+#ifdef PORTAL_ROLE_BYPASS
+                    burst_is_weak = preflight_is_explicit ? 0 : 1;
+#else
+                    burst_is_weak = 0;
+#endif
+                    burst_deadline = now + (burst_is_weak ? 30.0 : 120.0);
                     arp_tick_count = 0;
+                    debug_arp_seen_cnt = 0;
                     first_mutated_announced = 0;
                     first_mutated_at = 0.0;
                     first_out_seen = 0;
@@ -3499,11 +3291,13 @@ int main(int argc, char *argv[]) {
                     stream_pkts_out = 0;
                     stream_pkts_in = 0;
                     g_dbg_ps5_cq_logged = 0;
+                    g_direct_ps5_heal_needed = 0;
+                    last_direct_ps5_heal_at = -1000.0;
+                    direct_in_warned = 0;
                     memset(&conf, 0, sizeof(conf));
                     conf.confirm_threshold = confirm_target;
-                    memset(&bstat, 0, sizeof(bstat));
-                    bstat.started_at = now;
-                    bstat.next_diag_at = now + 10.0;
+                    reset_burst_diag_stats(&bstat, now);
+                    memset(&wtrp, 0, sizeof(wtrp));
                     reset_frag_slots();
 
                     /* 先就绪内核防旁路规则与兼容模式端口池，再向 Portal 发送单播 GARP+Reply 引导流量 */
@@ -3519,26 +3313,36 @@ int main(int argc, char *argv[]) {
                         next_arp = 0.0;
                     }
 
-                    emit_event("{\"type\":\"state\",\"state\":\"bursting\",\"seconds\":120}");
-                    debug_log("WATCH_PREFLIGHT -> WATCH_ACTIVE_BURST (mode=%s ps5_alive=1 ps5_mac=1 portal_mac=1 guard=%s)",
-                              g_mode_nat ? "compat" : "direct", platform_guard_status_str());
-                    if (strncmp(platform_guard_status_str(), "WARN:", 5) == 0) {
-                        emit_event("{\"type\":\"notice\",\"code\":\"no_firewall_tool\"}");
-                    }
-                    if (g_parent_pid < 1) {
-                        printf("[握手] 正在协商码率，请在 Portal 点击连接 (120s)\n");
-                        fflush(stdout);
+                    if (burst_is_weak) {
+                        emit_event("{\"type\":\"state\",\"state\":\"bursting\",\"seconds\":30,\"weak\":1}");
+                        debug_log("WATCH_PREFLIGHT -> WATCH_ACTIVE_BURST (weak=1 win=30s mode=%s ps5_alive=1 ps5_mac=1 portal_mac=1 guard=%s)",
+                                  g_mode_nat ? "compat" : "direct", platform_guard_status_str());
+                    } else {
+                        emit_event("{\"type\":\"state\",\"state\":\"bursting\",\"seconds\":120}");
+                        debug_log("WATCH_PREFLIGHT -> WATCH_ACTIVE_BURST (mode=%s ps5_alive=1 ps5_mac=1 portal_mac=1 guard=%s)",
+                                  g_mode_nat ? "compat" : "direct", platform_guard_status_str());
+                        emit_guard_notice_if_warn();
+                        if (g_parent_pid < 1) {
+                            printf("[握手] 正在协商码率，请在 Portal 点击连接 (120s)\n");
+                            fflush(stdout);
+                        }
                     }
                 } else if (now >= preflight_deadline) {
                     double elapsed_win = now - preflight_started_at;
                     watch_phase = WATCH_IDLE;
-                    watch_cooldown_until = now + 3.0;
-                    debug_log("WATCH_PREFLIGHT 超时(%.1fs): ps5_alive=%d has_ps5_mac=%d has_portal_mac=%d -> 退回 WATCH_IDLE(3s冷却)",
-                              elapsed_win, ps5_liveness_ok, g_has_ps5_mac, g_has_portal_mac);
-                    emit_event("{\"type\":\"state\",\"state\":\"watching\",\"result\":\"preflight_timeout\"}");
-                    if (g_parent_pid < 1) {
-                        printf("[自动] PS5 未响应在线探测，返回待命\n");
-                        fflush(stdout);
+                    if (!preflight_is_explicit) {
+                        debug_log("弱触发 WATCH_PREFLIGHT 静默期结束(%.1fs): ps5_alive=%d -> 无提示退回 WATCH_IDLE",
+                                  elapsed_win, ps5_liveness_ok);
+                        emit_event("{\"type\":\"state\",\"state\":\"watching\",\"result\":\"weak_idle\"}");
+                    } else {
+                        watch_cooldown_until = now + 3.0;
+                        debug_log("WATCH_PREFLIGHT 超时(%.1fs): ps5_alive=%d has_ps5_mac=%d has_portal_mac=%d -> 退回 WATCH_IDLE(3s冷却)",
+                                  elapsed_win, ps5_liveness_ok, g_has_ps5_mac, g_has_portal_mac);
+                        emit_event("{\"type\":\"state\",\"state\":\"watching\",\"result\":\"preflight_timeout\"}");
+                        if (g_parent_pid < 1) {
+                            printf("[自动] PS5 未响应在线探测，返回待命\n");
+                            fflush(stdout);
+                        }
                     }
                 } else if (now >= preflight_next_probe && g_ps5_ip) {
                     const uint8_t *dst_mac = g_has_ps5_mac ? g_ps5_mac : BROADCAST_MAC;
@@ -3552,6 +3356,36 @@ int main(int argc, char *argv[]) {
                     preflight_next_probe = now + probe_interval;
                 }
             } else if (watch_phase == WATCH_ACTIVE_BURST) {
+#ifdef PORTAL_ROLE_BYPASS
+                if (!burst_is_weak && !first_mutated_announced && !firmware_layout_mismatch) {
+                    if (bstat.fwd_out == 0 && spoof_started_announced &&
+                        (bstat.portal_arp_seen || bstat.bcast_ddp_cnt > 0) &&
+                        !bstat.no_data_early_warned &&
+                        (now - bstat.started_at) >= 10.0) {
+                        bstat.no_data_early_warned = 1;
+                        debug_log("握手 10s 内捕获到 Portal ARP 活动但转发计数仍为 0 (guard=%s)",
+                                  platform_guard_status_str());
+                        emit_event("{\"type\":\"notice\",\"code\":\"no_data_early\"}");
+                    }
+                    if (g_mode_oneway && !g_mode_nat && !bstat.udp_offload_early_warned &&
+                        bstat.tcp9295_cnt >= 6 && bstat.udp9296_mid_cnt >= 2 &&
+                        bstat.udp9296_large_cnt == 0 && bstat.last_udp9296_at > 0.0 &&
+                        (now - bstat.last_udp9296_at) >= 5.0) {
+                        bstat.udp_offload_early_warned = 1;
+                        debug_log("握手期检测到 UDP/9296 初始包后静默 %.1fs 而 TCP/9295 活跃 (%llu 包)，疑似路由器硬件加速/流卸载",
+                                  now - bstat.last_udp9296_at,
+                                  (unsigned long long)bstat.tcp9295_cnt);
+                        emit_event("{\"type\":\"notice\",\"code\":\"udp_offload_early\"}");
+                    }
+                }
+#endif
+                if (g_mode_nat && wtrp.active && (now - wtrp.req_at >= 4.0)) {
+                    send_compat_wtrp_fast_403(g_bpf_fd, &wtrp);
+                    nat_note_tcp_flags(&g_nat_table, 1, 9295, wtrp.nat_sport, 0x04U, now);
+                    debug_log("wtrp/sess/init 超过 4.0s 未收到 PS5 响应，已代发 403 (80108b1a) 引导 Portal 回退至 rp/sess/init (sport=%u nat=%u)",
+                              wtrp.portal_sport, wtrp.nat_sport);
+                    memset(&wtrp, 0, sizeof(wtrp));
+                }
                 int burst_done = 0;
                 const char *burst_res = "timeout";
                 if (first_mutated_announced && first_mutated_at > 0.0 && (now - first_mutated_at >= 2.2)) {
@@ -3559,6 +3393,7 @@ int main(int argc, char *argv[]) {
                         /* 关闭串流状态追踪：握手完成后立即释放 ARP 与护栏，恢复完全双向直连以消除旁路转发延迟 */
                         restore_arp_to_direct_ex(0, 0);
                         reset_frag_slots();
+                        memset(&wtrp, 0, sizeof(wtrp));
                         watch_phase = WATCH_IDLE;
                         double done_now = monotonic_seconds();
                         idle_heal_remaining = 4;
@@ -3579,6 +3414,7 @@ int main(int argc, char *argv[]) {
                     } else {
                         /* 握手注入已完成：无缝转入 WATCH_STREAMING 保持上行轻转以实现断流秒级检测（直连模式下行视频仍 100% 直达 Portal） */
                         reset_frag_slots();
+                        memset(&wtrp, 0, sizeof(wtrp));
                         watch_phase = WATCH_STREAMING;
                         stream_started_at = now;
                         if (last_stream_udp9296_at < now - 1.0) {
@@ -3615,18 +3451,26 @@ int main(int argc, char *argv[]) {
                     burst_res = "already_streaming";
                 } else if (now >= burst_deadline) {
                     burst_done = 1;
-                    burst_res = "timeout";
+                    burst_res = (burst_is_weak && bstat.fwd_out == 0 && bstat.bcast_ddp_cnt == 0) ? "weak_idle" : "timeout";
                 }
                 if (burst_done) {
+                    int was_weak_idle = (strcmp(burst_res, "weak_idle") == 0);
+                    burst_is_weak = 0;
                     restore_arp_to_direct_ex(0, 0);
                     reset_frag_slots();
+                    memset(&wtrp, 0, sizeof(wtrp));
                     watch_phase = WATCH_IDLE;
+                    debug_arp_seen_cnt = 0;
                     double done_now = monotonic_seconds();
                     idle_heal_remaining = 4;
                     idle_next_heal_at = done_now + 0.30;
-                    post_handoff_until = done_now + 8.0;
+                    post_handoff_until = done_now + 1.5;
 
-                    if (strcmp(burst_res, "already_streaming") == 0) {
+                    if (was_weak_idle) {
+                        cooldown_notify_pending = 0;
+                        debug_log("弱触发 30s 静默期结束且无真实连接流量，无提示退回 WATCH_IDLE");
+                        emit_event("{\"type\":\"state\",\"state\":\"watching\",\"result\":\"weak_idle\"}");
+                    } else if (strcmp(burst_res, "already_streaming") == 0) {
                         watch_cooldown_until = done_now + 10.0;
                         cooldown_notify_pending = 1;
                         debug_log("ACTIVE_BURST 快退(already_streaming): udp9296=%llu(short=%llu,mid=%llu,large=%llu) tcp9295=%llu(syn=%llu) span=%.2fs",
@@ -3654,13 +3498,22 @@ int main(int argc, char *argv[]) {
                         format_other_udp_ports(&bstat, ports_s, sizeof(ports_s));
                         watch_cooldown_until = done_now + 20.0;
                         cooldown_notify_pending = 1;
+                        int is_udp_offload = (g_mode_oneway && !g_mode_nat &&
+                                              bstat.udp9296_mid_cnt >= 2 && bstat.udp9296_large_cnt == 0 &&
+                                              bstat.tcp9295_cnt >= 10);
                         const char *hint_code = "none";
                         if (bstat.fwd_out == 0 && spoof_started_announced) {
-                            hint_code = "no_data";
+                            if (strncmp(platform_guard_status_str(), "WARN:guard_degraded", 19) == 0) {
+                                hint_code = "guard_degraded";
+                            } else {
+                                hint_code = "no_data";
+                            }
+                        } else if (is_udp_offload) {
+                            hint_code = "udp_offload";
                         } else if (bstat.tcp9295_cnt > 0 && bstat.udp9296_cnt == 0 && bstat.ipv6_rp_cnt > 0) {
                             hint_code = "ipv6";
                         }
-                        debug_log("BURST 超时统计: fwd_out=%llu tcp9295=%llu(syn=%llu) udp9296=%llu(short=%llu,mid=%llu,large=%llu,unmatched=%llu:%s) udp_other=%llu(ports=%s) collateral_ps5=%llu ipv6=%llu(rp=%llu) guard=%s",
+                        debug_log("BURST 超时统计: fwd_out=%llu tcp9295=%llu(syn=%llu) udp9296=%llu(short=%llu,mid=%llu,large=%llu,unmatched=%llu:%s) udp_other=%llu(ports=%s) bcast9302=%llu other_proto=%llu collateral_ps5=%llu ipv6=%llu(rp=%llu) guard=%s",
                                   (unsigned long long)bstat.fwd_out,
                                   (unsigned long long)bstat.tcp9295_cnt,
                                   (unsigned long long)bstat.tcp9295_syn_cnt,
@@ -3672,24 +3525,28 @@ int main(int argc, char *argv[]) {
                                   first_unmatched_diag[0] ? first_unmatched_diag : "-",
                                   (unsigned long long)bstat.udp_other_cnt,
                                   ports_s,
+                                  (unsigned long long)bstat.bcast_ddp_cnt,
+                                  (unsigned long long)bstat.other_proto_cnt,
                                   (unsigned long long)bstat.collateral_ps5_cnt,
                                   (unsigned long long)(bstat.ipv6_portal_cnt + bstat.ipv6_ps5_cnt + bstat.ipv6_rp_cnt),
                                   (unsigned long long)bstat.ipv6_rp_cnt,
                                   platform_guard_status_str());
-                        if (g_mode_oneway && !g_mode_nat &&
-                            bstat.udp9296_mid_cnt >= 2 && bstat.udp9296_large_cnt == 0 &&
-                            bstat.tcp9295_cnt >= 10) {
+                        if (is_udp_offload) {
                             debug_log("检测到直连模式仅收到 %llu 包 UDP/9296 初始握手后归零而 TCP/9295 持续活跃 (%llu 包)，路由器可能对单向 UDP 触发了硬件流卸载/快转，请切换至兼容模式或关闭路由器硬件加速",
                                       (unsigned long long)bstat.udp9296_cnt,
                                       (unsigned long long)bstat.tcp9295_cnt);
+#ifdef PORTAL_ROLE_GATEWAY
                             emit_event("{\"type\":\"notice\",\"code\":\"udp_offload\"}");
+#endif
                         }
+#ifdef PORTAL_ROLE_GATEWAY
                         if (!bstat.arp_blocked_warned && spoof_started_announced &&
                             bstat.portal_arp_reply_cnt >= 2 && bstat.fwd_out == 0 &&
                             bstat.tcp9295_cnt == 0 && bstat.ipv6_rp_cnt == 0) {
                             bstat.arp_blocked_warned = 1;
                             emit_event("{\"type\":\"notice\",\"code\":\"arp_blocked\"}");
                         }
+#endif
                         emit_event("{\"type\":\"state\",\"state\":\"watching\",\"result\":\"timeout\",\"cooldown\":20,\"hint\":\"%s\"}", hint_code);
                         if (g_parent_pid < 1) {
                             printf("[提示] 连接超时未完成协商，20 秒后恢复待命\n");
@@ -3699,11 +3556,11 @@ int main(int argc, char *argv[]) {
                 }
             } else if (watch_phase == WATCH_STREAMING) {
                 double silence = (last_stream_udp9296_at > 0.0) ? (now - last_stream_udp9296_at) : (now - stream_started_at);
-                /* 静默早期主动补发单播 GARP+Reply 核验，确保绝不因短暂 ARP 漂移或 Wi-Fi 漫游误判串流结束 */
-                if (silence >= 0.8 && stream_silence_probe_stage == 0 && g_has_portal_mac) {
+                /* 静默早期主动补发单播 GARP+Reply 核验（1.8s / 3.2s，避开 Portal 空闲 ~1.0s 保活节拍） */
+                if (silence >= 1.8 && stream_silence_probe_stage == 0 && g_has_portal_mac) {
                     stream_silence_probe_stage = 1;
                     send_arp_spoof_portal(g_bpf_fd, 1);
-                } else if (silence >= 2.0 && stream_silence_probe_stage == 1 && g_has_portal_mac) {
+                } else if (silence >= 3.2 && stream_silence_probe_stage == 1 && g_has_portal_mac) {
                     stream_silence_probe_stage = 2;
                     send_arp_spoof_portal(g_bpf_fd, 1);
                 }
@@ -3711,7 +3568,7 @@ int main(int argc, char *argv[]) {
                 const char *end_reason = NULL;
                 if (stream_ctrl_fin_at > 0.0 && (now - stream_ctrl_fin_at >= 1.2) && silence >= 1.3) {
                     end_reason = "tcp_close";
-                } else if ((now - stream_started_at >= 5.0) && silence >= 4.0) {
+                } else if ((now - stream_started_at >= 5.0) && silence >= 4.5) {
                     end_reason = "udp_idle";
                 }
                 if (end_reason != NULL) {
@@ -3719,12 +3576,17 @@ int main(int argc, char *argv[]) {
                     double stream_dur = (done_now > stream_started_at) ? (done_now - stream_started_at) : 0.0;
                     restore_arp_to_direct_ex(0, 0);
                     reset_frag_slots();
+                    memset(&wtrp, 0, sizeof(wtrp));
                     watch_phase = WATCH_IDLE;
+                    debug_arp_seen_cnt = 0;
                     idle_heal_remaining = 4;
                     idle_next_heal_at = done_now + 0.30;
                     post_handoff_until = done_now + 2.0;
                     watch_cooldown_until = done_now + 2.0;
                     cooldown_notify_pending = 0;
+#ifdef PORTAL_ROLE_BYPASS
+                    last_portal_seen_at = done_now;
+#endif
 
                     debug_log("WATCH_STREAMING 结束(reason=%s dur=%.1fs silence=%.2fs pkts_out=%llu pkts_in=%llu) -> WATCH_IDLE",
                               end_reason, stream_dur, silence,
@@ -3744,20 +3606,25 @@ int main(int argc, char *argv[]) {
             }
         }
 
+#ifdef PORTAL_ROLE_GATEWAY
         if (watch_phase == WATCH_ACTIVE_BURST && !bstat.arp_blocked_warned &&
             spoof_started_announced && (now - bstat.started_at >= 15.0) &&
             bstat.portal_who_has_ps5_cnt >= 2 && bstat.fwd_out == 0 && bstat.tcp9295_cnt == 0) {
             bstat.arp_blocked_warned = 1;
             emit_event("{\"type\":\"notice\",\"code\":\"arp_blocked\"}");
         }
+#endif
 
         if (g_debug_mode && watch_phase == WATCH_ACTIVE_BURST && now >= bstat.next_diag_at) {
             char ports_s[64];
             format_other_udp_ports(&bstat, ports_s, sizeof(ports_s));
 #ifdef __linux__
+            uint64_t trunc_drops = linux_rx_trunc_drops();
             linux_poll_packet_stats(g_bpf_fd, NULL, &pkt_sock_drops);
+#else
+            uint64_t trunc_drops = 0;
 #endif
-            debug_log("BURST 周期统计(+%.0fs): fwd_out=%llu fwd_in=%llu tcp9295=%llu(syn=%llu,in=%llu) udp9296=%llu(short=%llu,mid=%llu,large=%llu,mut_seqs=%d) udp_other=%llu(ports=%s) other_proto=%llu collateral_ps5=%llu ipv6=%llu/%llu(rp=%llu) drops=%llu guard=%s",
+            debug_log("BURST 周期统计(+%.0fs): fwd_out=%llu fwd_in=%llu tcp9295=%llu(syn=%llu,in=%llu) udp9296=%llu(short=%llu,mid=%llu,large=%llu,mut_seqs=%d) udp_other=%llu(ports=%s) bcast9302=%llu other_proto=%llu collateral_ps5=%llu ipv6=%llu/%llu(rp=%llu) drops=%llu trunc=%llu guard=%s",
                       now - bstat.started_at,
                       (unsigned long long)bstat.fwd_out,
                       (unsigned long long)fwd_in,
@@ -3771,28 +3638,34 @@ int main(int argc, char *argv[]) {
                       unique_seqs,
                       (unsigned long long)bstat.udp_other_cnt,
                       ports_s,
+                      (unsigned long long)bstat.bcast_ddp_cnt,
                       (unsigned long long)bstat.other_proto_cnt,
                       (unsigned long long)bstat.collateral_ps5_cnt,
                       (unsigned long long)bstat.ipv6_portal_cnt,
                       (unsigned long long)bstat.ipv6_ps5_cnt,
                       (unsigned long long)bstat.ipv6_rp_cnt,
                       (unsigned long long)pkt_sock_drops,
+                      (unsigned long long)trunc_drops,
                       platform_guard_status_str());
             bstat.next_diag_at = now + 10.0;
         } else if (g_debug_mode && watch_phase == WATCH_STREAMING && now >= next_stream_diag_at) {
 #ifdef __linux__
+            uint64_t trunc_drops = linux_rx_trunc_drops();
             linux_poll_packet_stats(g_bpf_fd, NULL, &pkt_sock_drops);
+#else
+            uint64_t trunc_drops = 0;
 #endif
-            debug_log("STREAMING 周期统计(+%.0fs): pkts_out=%llu pkts_in=%llu nat_flows=%d drops=%llu",
+            debug_log("STREAMING 周期统计(+%.0fs): pkts_out=%llu pkts_in=%llu nat_flows=%d drops=%llu trunc=%llu",
                       now - stream_started_at,
                       (unsigned long long)stream_pkts_out,
                       (unsigned long long)stream_pkts_in,
                       nat_active_flow_count(&g_nat_table),
-                      (unsigned long long)pkt_sock_drops);
+                      (unsigned long long)pkt_sock_drops,
+                      (unsigned long long)trunc_drops);
             next_stream_diag_at = now + 60.0;
         }
 
-        if (watch_phase == WATCH_ACTIVE_BURST && now >= next_arp) {
+        if (watch_phase == WATCH_ACTIVE_BURST && !handoff_draining && now >= next_arp) {
             if (!g_has_ps5_mac && g_ps5_ip) {
                 send_arp_raw(g_bpf_fd, BROADCAST_MAC, g_own_mac, 1, g_own_mac, g_own_ip, ZERO_MAC, g_ps5_ip);
                 debug_log("ACTIVE_BURST 广播 ARP 探测 PS5 MAC");
@@ -3897,12 +3770,14 @@ int main(int argc, char *argv[]) {
 
             if (memcmp(eth->src, g_own_mac, 6) == 0) continue;
 
+#ifdef PORTAL_ROLE_GATEWAY
             if (g_has_ps5_mac && memcmp(eth->src, g_ps5_mac, 6) == 0) {
                 ps5_mac_seen_at = now;
             }
             if (g_has_portal_mac && memcmp(eth->src, g_portal_mac, 6) == 0) {
                 portal_mac_seen_at = now;
             }
+#endif
 
             uint16_t etype = ntohs(eth->ethertype);
 
@@ -3920,12 +3795,14 @@ int main(int argc, char *argv[]) {
                 uint16_t arp_op = ntohs(arp->op);
 
                 if (g_ps5_ip && arp->spa == g_ps5_ip && memcmp(arp->sha, g_own_mac, 6) != 0) {
+#ifdef PORTAL_ROLE_GATEWAY
                     if (g_has_ps5_mac && memcmp(g_ps5_mac, arp->sha, 6) != 0) {
                         int can_switch = !g_bound_ps5_mac &&
                                          (now - ps5_mac_seen_at > 90.0) &&
-                                         !(is_locally_administered(arp->sha) && !is_locally_administered(g_ps5_mac));
+                                         !(router_daemon_is_locally_administered(arp->sha) &&
+                                           !router_daemon_is_locally_administered(g_ps5_mac));
                         if (!can_switch) {
-                            report_ip_conflict("ps5", arp->spa, g_ps5_mac, arp->sha, now);
+                            router_daemon_report_ip_conflict("ps5", arp->spa, g_ps5_mac, arp->sha, now);
                             if (g_bound_ps5_mac && g_watch_mode && watch_phase == WATCH_PREFLIGHT) {
                                 watch_phase = WATCH_IDLE;
                                 watch_cooldown_until = now + 5.0;
@@ -3934,6 +3811,25 @@ int main(int argc, char *argv[]) {
                             continue;
                         }
                     }
+                    ps5_mac_seen_at = now;
+#else
+                    if (g_bound_ps5_mac && memcmp(g_ps5_mac, arp->sha, 6) != 0) {
+                        char mac_s[18], ip_s[16];
+                        format_mac_str(arp->sha, mac_s);
+                        format_ip_str(arp->spa, ip_s);
+                        if (now - last_mac_mismatch_at >= 10.0) {
+                            last_mac_mismatch_at = now;
+                            debug_log("目标 IP %s 的 MAC (%s) 与已绑定 PS5 不一致", ip_s, mac_s);
+                            emit_event("{\"type\":\"mac_mismatch\",\"role\":\"ps5\",\"ip\":\"%s\",\"mac\":\"%s\"}", ip_s, mac_s);
+                        }
+                        if (g_watch_mode && watch_phase == WATCH_PREFLIGHT) {
+                            watch_phase = WATCH_IDLE;
+                            watch_cooldown_until = now + 5.0;
+                            ps5_liveness_ok = 0;
+                        }
+                        continue;
+                    }
+#endif
                     ps5_liveness_ok = 1;
                     int ps5_mac_changed = 0;
                     if (!g_has_ps5_mac || (!g_bound_ps5_mac && memcmp(g_ps5_mac, arp->sha, 6) != 0)) {
@@ -3942,7 +3838,6 @@ int main(int argc, char *argv[]) {
                         ps5_mac_logged = 0;
                         ps5_mac_changed = 1;
                     }
-                    ps5_mac_seen_at = now;
                     if (!ps5_mac_logged) {
                         char mac_s[18];
                         ps5_mac_logged = 1;
@@ -3973,15 +3868,31 @@ int main(int argc, char *argv[]) {
                 }
 
                 if (g_portal_ip && arp->spa == g_portal_ip && memcmp(arp->sha, g_own_mac, 6) != 0) {
+#ifdef PORTAL_ROLE_GATEWAY
                     if (g_has_portal_mac && memcmp(g_portal_mac, arp->sha, 6) != 0) {
                         int can_switch = !g_bound_portal_mac &&
                                          (now - portal_mac_seen_at > 90.0) &&
-                                         !(is_locally_administered(arp->sha) && !is_locally_administered(g_portal_mac));
+                                         !(router_daemon_is_locally_administered(arp->sha) &&
+                                           !router_daemon_is_locally_administered(g_portal_mac));
                         if (!can_switch) {
-                            report_ip_conflict("portal", arp->spa, g_portal_mac, arp->sha, now);
+                            router_daemon_report_ip_conflict("portal", arp->spa, g_portal_mac, arp->sha, now);
                             continue;
                         }
                     }
+                    portal_mac_seen_at = now;
+#else
+                    if (g_bound_portal_mac && memcmp(g_portal_mac, arp->sha, 6) != 0) {
+                        char mac_s[18], ip_s[16];
+                        format_mac_str(arp->sha, mac_s);
+                        format_ip_str(arp->spa, ip_s);
+                        if (now - last_mac_mismatch_at >= 10.0) {
+                            last_mac_mismatch_at = now;
+                            debug_log("目标 IP %s 的 MAC (%s) 与已绑定 Portal 不一致", ip_s, mac_s);
+                            emit_event("{\"type\":\"mac_mismatch\",\"role\":\"portal\",\"ip\":\"%s\",\"mac\":\"%s\"}", ip_s, mac_s);
+                        }
+                        continue;
+                    }
+#endif
                     int portal_mac_changed = 0;
                     if (!g_has_portal_mac || (!g_bound_portal_mac && memcmp(g_portal_mac, arp->sha, 6) != 0)) {
                         memcpy(g_portal_mac, arp->sha, 6);
@@ -3989,7 +3900,6 @@ int main(int argc, char *argv[]) {
                         portal_mac_logged = 0;
                         portal_mac_changed = 1;
                     }
-                    portal_mac_seen_at = now;
                     if (!portal_mac_logged) {
                         char mac_s[18];
                         portal_mac_logged = 1;
@@ -4032,8 +3942,13 @@ int main(int argc, char *argv[]) {
                 }
 
                 int is_portal_sha = (g_has_portal_mac && memcmp(arp->sha, g_portal_mac, 6) == 0 && memcmp(arp->sha, g_own_mac, 6) != 0);
-                int is_portal_src = ((g_portal_ip && arp->spa == g_portal_ip) || is_portal_sha);
+                int is_portal_src = (memcmp(arp->sha, g_own_mac, 6) != 0 &&
+                                     ((g_portal_ip && arp->spa == g_portal_ip) || is_portal_sha));
                 int is_ps5_src = (g_ps5_ip && arp->spa == g_ps5_ip);
+                int strong_arp = (arp_op == 1 && is_portal_src && g_ps5_ip && arp->tpa == g_ps5_ip);
+                if (watch_phase == WATCH_ACTIVE_BURST && (is_portal_src || is_arp_probe)) {
+                    bstat.portal_arp_seen = 1;
+                }
                 if (g_debug_mode && (is_portal_src || is_ps5_src || is_arp_probe ||
                                      (g_ps5_ip && arp->tpa == g_ps5_ip) || (g_portal_ip && arp->tpa == g_portal_ip)) &&
                     debug_arp_seen_cnt < 120) {
@@ -4048,30 +3963,83 @@ int main(int argc, char *argv[]) {
                 }
 
                 if (g_watch_mode && watch_phase == WATCH_IDLE) {
-                    int strong_arp = (arp_op == 1 && is_portal_src && g_ps5_ip && arp->tpa == g_ps5_ip);
+#ifdef PORTAL_ROLE_BYPASS
+                    int is_gratuitous = (g_portal_ip && arp->spa == g_portal_ip && (arp->tpa == g_portal_ip || arp->tpa == 0));
+                    int wifi_wake = ((is_arp_probe || is_gratuitous || (arp_op == 1 && is_portal_src)) &&
+                                     (last_portal_seen_at < 0.0 || (now - last_portal_seen_at >= 60.0)));
+                    if (is_portal_src || is_arp_probe) last_portal_seen_at = now;
+                    if (now >= post_handoff_until && (strong_arp || (wifi_wake && now >= watch_cooldown_until))) {
+                        double win = strong_arp ? 20.0 : 4.0;
+                        watch_phase = WATCH_PREFLIGHT;
+                        idle_heal_remaining = 0;
+                        ps5_liveness_ok = (strong_arp && g_has_ps5_mac && g_has_portal_mac) ? 1 : 0;
+                        preflight_is_explicit = strong_arp ? 1 : 0;
+                        preflight_started_at = now;
+                        preflight_deadline = now + win;
+                        preflight_next_probe = 0.0;
+                        debug_log("ARP 触发 WATCH_PREFLIGHT (strong_arp=%d fast_ready=%d wifi_wake=%d probe=%d win=%.1fs)",
+                                  strong_arp, ps5_liveness_ok, wifi_wake, is_arp_probe, win);
+                        if (preflight_is_explicit && !ps5_liveness_ok) {
+                            emit_event("{\"type\":\"preflight\",\"seconds\":%d}", (int)win);
+                        } else if (ps5_liveness_ok && validate_distinct_macs() == 0) {
+                            /* 立即跳出收包批，进入 WATCH_ACTIVE_BURST 先装内核防旁路规则与兼容端口池，再发 ARP 引导 */
+                            break;
+                        }
+                    }
+#else
                     if (now >= post_handoff_until && strong_arp) {
                         double win = 20.0;
                         watch_phase = WATCH_PREFLIGHT;
                         idle_heal_remaining = 0;
                         ps5_liveness_ok = (g_has_ps5_mac && g_has_portal_mac) ? 1 : 0;
+                        preflight_is_explicit = 1;
                         preflight_started_at = now;
                         preflight_deadline = now + win;
                         preflight_next_probe = 0.0;
-                        if (ps5_liveness_ok && validate_distinct_macs() == 0) {
-                            g_spoof_active = 1;
-                            save_restore_state();
-                            send_arp_spoof_portal(g_bpf_fd, 0);
-                        }
                         debug_log("ARP 触发 WATCH_PREFLIGHT (strong_arp=1 fast_ready=%d win=%.1fs)",
                                   ps5_liveness_ok, win);
                         if (!ps5_liveness_ok) {
                             emit_event("{\"type\":\"preflight\",\"seconds\":%d}", (int)win);
+                        } else if (validate_distinct_macs() == 0) {
+                            break;
                         }
                     }
+#endif
+                } else if (g_watch_mode && watch_phase == WATCH_PREFLIGHT && !preflight_is_explicit && strong_arp) {
+#ifdef PORTAL_ROLE_BYPASS
+                    last_portal_seen_at = now;
+#endif
+                    preflight_is_explicit = 1;
+                    if (preflight_deadline < preflight_started_at + 20.0) {
+                        preflight_deadline = preflight_started_at + 20.0;
+                    }
+                    if (g_has_ps5_mac && g_has_portal_mac) {
+                        ps5_liveness_ok = 1;
+                        if (validate_distinct_macs() == 0) {
+                            break;
+                        }
+                    } else if (!ps5_liveness_ok) {
+                        emit_event("{\"type\":\"preflight\",\"seconds\":20}");
+                    }
+#ifdef PORTAL_ROLE_BYPASS
+                } else if (is_portal_src || is_arp_probe) {
+                    last_portal_seen_at = now;
+#endif
                 }
 
-                /* 抢占应答：仅对 Portal 的 Who-Has (op=1) 与 PS5 的广播/应答 (op=1/2) 发送 GARP+Reply */
-                if ((watch_phase == WATCH_ACTIVE_BURST || watch_phase == WATCH_STREAMING || !g_watch_mode) &&
+                /* 抢占应答：仅对 Portal 的 Who-Has (op=1)、漫游 ARP 与 PS5 的广播/应答 (op=1/2) 发送 GARP+Reply */
+                int is_portal_garp = (is_portal_src && memcmp(eth->dst, BROADCAST_MAC, 6) == 0 &&
+                                      g_portal_ip && arp->spa == g_portal_ip &&
+                                      (arp->tpa == g_portal_ip || arp->tpa == 0));
+                int is_portal_bcast_whohas = (arp_op == 1 && is_portal_src && memcmp(eth->dst, BROADCAST_MAC, 6) == 0 &&
+                                              (!g_ps5_ip || arp->tpa != g_ps5_ip) && !is_portal_garp);
+                int is_gateway_roam_arp = 0;
+#ifdef PORTAL_ROLE_GATEWAY
+                is_gateway_roam_arp = (arp_op == 1 && is_portal_src &&
+                                       (arp->tpa == g_own_ip || (g_gateway_ip && arp->tpa == g_gateway_ip)));
+#endif
+                if (!handoff_draining &&
+                    (watch_phase == WATCH_ACTIVE_BURST || watch_phase == WATCH_STREAMING || !g_watch_mode) &&
                     g_has_ps5_mac && g_has_portal_mac &&
                     validate_distinct_macs() == 0 && (arp_op == 1 || arp_op == 2)) {
                     if (watch_phase == WATCH_ACTIVE_BURST && arp_op == 2 && is_portal_src) {
@@ -4083,6 +4051,22 @@ int main(int argc, char *argv[]) {
                         }
                         send_arp_spoof_portal(g_bpf_fd, 0);
                         debug_log("ARP 抢占应答 Portal (来源 Portal Who-Has PS5, GARP+Reply)");
+                        if (watch_phase == WATCH_ACTIVE_BURST) {
+                            promote_weak_burst(&burst_is_weak, &burst_deadline, &bstat, now, "Portal ARP Who-Has PS5");
+                            bstat.portal_arp_seen = 1;
+                            if (next_arp < now + 0.50) next_arp = now + 0.50;
+                        }
+                    } else if ((watch_phase == WATCH_ACTIVE_BURST || watch_phase == WATCH_STREAMING) &&
+                               (is_arp_probe || is_portal_garp || is_portal_bcast_whohas || is_gateway_roam_arp)) {
+                        if ((now - last_roam_spoof_at) >= 0.30) {
+                            last_roam_spoof_at = now;
+                            send_arp_spoof_portal(g_bpf_fd, 0);
+                            if (watch_phase == WATCH_ACTIVE_BURST && next_arp < now + 0.50) {
+                                next_arp = now + 0.50;
+                            }
+                            debug_log("捕获 Portal 漫游 ARP (op=%u probe=%d garp=%d bcast=%d)，立即补发 ARP 引导",
+                                      arp_op, is_arp_probe, is_portal_garp, is_portal_bcast_whohas);
+                        }
                     } else if (arp->spa == g_ps5_ip && (arp->tpa == g_portal_ip || arp->tpa == g_ps5_ip || arp->tpa == 0)) {
                         send_arp_spoof_portal(g_bpf_fd, 0);
                         debug_log("ARP 抢占维持 Portal (来源 PS5 op=%u, GARP+Reply)", arp_op);
@@ -4090,14 +4074,6 @@ int main(int argc, char *argv[]) {
                             send_arp_raw(g_bpf_fd, g_ps5_mac, g_own_mac, 1, g_own_mac, g_portal_ip, g_own_mac, g_portal_ip);
                             send_arp_raw(g_bpf_fd, g_ps5_mac, g_own_mac, 2, g_own_mac, g_portal_ip, g_ps5_mac, g_ps5_ip);
                         }
-                    } else if (watch_phase == WATCH_ACTIVE_BURST &&
-                               (now - last_roam_steer_at >= 0.15) &&
-                               (is_arp_probe || (arp_op == 1 && is_portal_src &&
-                                                 (arp->tpa == g_portal_ip || arp->tpa == 0 ||
-                                                  arp->tpa == g_own_ip || (g_gateway_ip && arp->tpa == g_gateway_ip))))) {
-                        last_roam_steer_at = now;
-                        send_arp_spoof_portal(g_bpf_fd, 0);
-                        debug_log("ARP 漫游/刷新即时补发引导 Portal (op=%u probe=%d)", arp_op, is_arp_probe);
                     }
                 }
                 continue;
@@ -4205,7 +4181,7 @@ int main(int argc, char *argv[]) {
                 memcpy(orig_src_mac, eth->src, 6);
                 uint32_t orig_saddr = ip->saddr;
                 uint8_t orig_proto = ip->proto;
-                forward_out_frame_ex(pkt, sizeof(struct eth_header) + ip_tot, 0, NULL, NULL, NULL);
+                forward_out_frame_ex(pkt, sizeof(struct eth_header) + ip_tot, 0, now, NULL, NULL, NULL);
                 collateral_ps5_total++;
                 if (watch_phase == WATCH_ACTIVE_BURST) {
                     bstat.collateral_ps5_cnt++;
@@ -4234,17 +4210,40 @@ int main(int argc, char *argv[]) {
                 int stale_to_self = (memcmp(eth->dst, g_own_mac, 6) == 0 && g_has_ps5_mac &&
                                      g_portal_ip && g_ps5_ip && ip->saddr == g_portal_ip && ip->daddr == g_ps5_ip);
                 if (stale_to_self) {
-                    forward_out_frame_ex(pkt, sizeof(struct eth_header) + ip_tot, 0, NULL, NULL, NULL);
+                    forward_out_frame_ex(pkt, sizeof(struct eth_header) + ip_tot, 0, now, NULL, NULL, NULL);
                     idle_rescued_cnt++;
                     if (watch_phase == WATCH_IDLE && now < post_handoff_until) {
                         continue;
                     }
                     if (watch_phase == WATCH_IDLE && g_has_portal_mac && (now - last_stale_heal_at >= 2.0)) {
                         last_stale_heal_at = now;
-                        send_arp_heal_portal(g_bpf_fd, 0);
+                        send_arp_heal_portal(g_bpf_fd, 0, 1);
                         debug_log("WATCH_IDLE 无损直转残留发往本机 MAC 的 Portal->PS5 包 (proto=%u ip_tot=%zu rescued=%llu)，已补发 GARP+Reply",
                                   ip->proto, ip_tot, (unsigned long long)idle_rescued_cnt);
                     }
+                }
+                int stale_in_to_self = (!g_mode_nat && memcmp(eth->dst, g_own_mac, 6) == 0 && g_has_portal_mac &&
+                                        g_portal_ip && g_ps5_ip && ip->saddr == g_ps5_ip && ip->daddr == g_portal_ip);
+                if (stale_in_to_self) {
+                    memcpy(eth->dst, g_portal_mac, 6);
+                    memcpy(eth->src, g_own_mac, 6);
+                    ssize_t nw = platform_write_frame(g_bpf_fd, pkt, sizeof(struct eth_header) + ip_tot);
+                    if (nw > 0) {
+                        idle_rescued_cnt++;
+                    }
+                    if (watch_phase == WATCH_PREFLIGHT) {
+                        ps5_liveness_ok = 1;
+                    }
+                    if (watch_phase == WATCH_IDLE && now < post_handoff_until) {
+                        continue;
+                    }
+                    if (watch_phase == WATCH_IDLE && (now - last_stale_in_heal_at >= 2.0)) {
+                        last_stale_in_heal_at = now;
+                        send_arp_heal_ps5_only(g_bpf_fd);
+                        debug_log("WATCH_IDLE 无损直转残留发往本机 MAC 的 PS5->Portal 包 (proto=%u ip_tot=%zu rescued=%llu)，已补发 PS5 ARP 纠偏",
+                                  ip->proto, ip_tot, (unsigned long long)idle_rescued_cnt);
+                    }
+                    continue;
                 }
 
                 /* 旁路待命或预检窗口：识别 UDP 9302/9297/67/9296 与 TCP 9295 触发信号 */
@@ -4264,7 +4263,7 @@ int main(int argc, char *argv[]) {
                                       ? (udp_len - sizeof(struct udp_header)) : 0;
 
                     if (watch_phase == WATCH_IDLE) {
-                        int ddp_trigger = (dport == 9302 && src_is_portal);
+                        int ddp_trigger = (dport == 9302 && src_is_portal && is_ddp_9302_payload(udp_payload, udp_plen));
                         int wakeup_trigger = (dport == 9297 && src_is_portal);
                         int dhcp_via_opt50 = 0;
                         const uint8_t *dhcp_chaddr = NULL;
@@ -4281,22 +4280,45 @@ int main(int argc, char *argv[]) {
                             debug_log("从 DHCP 请求捕获 Portal MAC: %s", mac_s);
                             emit_event("{\"type\":\"peer_mac\",\"role\":\"portal\",\"mac\":\"%s\"}", mac_s);
                         }
+                        int dhcp_wake = 0;
+#ifdef PORTAL_ROLE_BYPASS
+                        dhcp_wake = (dhcp_match && (last_portal_seen_at < 0.0 || (now - last_portal_seen_at >= 60.0)));
+                        if (src_is_portal || dhcp_match) last_portal_seen_at = now;
+#else
+                        (void)dhcp_match;
+#endif
                         int takion_trigger = (dport == 9296 && src_is_portal && g_ps5_ip && ip->daddr == g_ps5_ip &&
                                               !stale_to_self && now >= watch_cooldown_until);
 
                         int explicit_sig = (takion_trigger || ddp_trigger || wakeup_trigger);
-                        if (now >= post_handoff_until && explicit_sig) {
-                            double win = 20.0;
+                        if (now >= post_handoff_until && (explicit_sig || (dhcp_wake && now >= watch_cooldown_until))) {
+                            double win = explicit_sig ? 20.0 : 4.0;
                             watch_phase = WATCH_PREFLIGHT;
                             idle_heal_remaining = 0;
                             ps5_liveness_ok = (takion_trigger && g_has_ps5_mac && g_has_portal_mac) ? 1 : 0;
+                            preflight_is_explicit = explicit_sig ? 1 : 0;
                             preflight_started_at = now;
                             preflight_deadline = now + win;
                             preflight_next_probe = 0.0;
-                            debug_log("UDP/%u 触发 WATCH_PREFLIGHT (ddp=%d wakeup=%d takion=%d fast_ready=%d win=%.1fs)",
-                                      dport, ddp_trigger, wakeup_trigger, takion_trigger, ps5_liveness_ok, win);
-                            if (!ps5_liveness_ok) {
+                            debug_log("UDP/%u 触发 WATCH_PREFLIGHT (ddp=%d wakeup=%d dhcp=%d takion=%d fast_ready=%d win=%.1fs)",
+                                      dport, ddp_trigger, wakeup_trigger, dhcp_wake, takion_trigger, ps5_liveness_ok, win);
+                            if (preflight_is_explicit && !ps5_liveness_ok) {
                                 emit_event("{\"type\":\"preflight\",\"seconds\":%d}", (int)win);
+                            }
+                        }
+                    } else {
+#ifdef PORTAL_ROLE_BYPASS
+                        if (src_is_portal) last_portal_seen_at = now;
+#endif
+                        if (watch_phase == WATCH_PREFLIGHT && !preflight_is_explicit &&
+                            ((dport == 9302 && is_ddp_9302_payload(udp_payload, udp_plen)) || dport == 9297 || dport == 9296) &&
+                            src_is_portal) {
+                            preflight_is_explicit = 1;
+                            if (preflight_deadline < preflight_started_at + 20.0) {
+                                preflight_deadline = preflight_started_at + 20.0;
+                            }
+                            if (!ps5_liveness_ok) {
+                                emit_event("{\"type\":\"preflight\",\"seconds\":20}");
                             }
                         }
                     }
@@ -4309,12 +4331,16 @@ int main(int argc, char *argv[]) {
 
                     if (watch_phase == WATCH_IDLE && now >= post_handoff_until &&
                         dport == 9295 && src_is_portal && g_ps5_ip && ip->daddr == g_ps5_ip) {
+#ifdef PORTAL_ROLE_BYPASS
+                        last_portal_seen_at = now;
+#endif
                         if (is_syn || (!stale_to_self && !is_fin_rst && now >= watch_cooldown_until)) {
                             char flg_s[32];
                             format_tcp_flags(tcp_flags, flg_s);
                             watch_phase = WATCH_PREFLIGHT;
                             idle_heal_remaining = 0;
                             ps5_liveness_ok = (g_has_ps5_mac && g_has_portal_mac) ? 1 : 0;
+                            preflight_is_explicit = 1;
                             preflight_started_at = now;
                             preflight_deadline = now + 20.0;
                             preflight_next_probe = 0.0;
@@ -4322,6 +4348,8 @@ int main(int argc, char *argv[]) {
                                       flg_s, is_syn, stale_to_self, ps5_liveness_ok);
                             if (!ps5_liveness_ok) {
                                 emit_event("{\"type\":\"preflight\",\"seconds\":20}");
+                            } else if (validate_distinct_macs() == 0) {
+                                break;
                             }
                         } else if (g_debug_mode && dbg_idle_tcp_ignored < 12U) {
                             char flg_s[32];
@@ -4330,12 +4358,49 @@ int main(int argc, char *argv[]) {
                             debug_log("WATCH_IDLE 忽略非新建 TCP/9295 报文 (flags=%s stale_to_self=%d cooldown_rem=%.1fs)",
                                       flg_s, stale_to_self, watch_cooldown_until > now ? (watch_cooldown_until - now) : 0.0);
                         }
+                    } else if (watch_phase == WATCH_PREFLIGHT && !preflight_is_explicit &&
+                               dport == 9295 && src_is_portal && g_ps5_ip && ip->daddr == g_ps5_ip) {
+#ifdef PORTAL_ROLE_BYPASS
+                        last_portal_seen_at = now;
+#endif
+                        preflight_is_explicit = 1;
+                        if (preflight_deadline < preflight_started_at + 20.0) {
+                            preflight_deadline = preflight_started_at + 20.0;
+                        }
+                        if (!ps5_liveness_ok) {
+                            emit_event("{\"type\":\"preflight\",\"seconds\":20}");
+                        }
+#ifdef PORTAL_ROLE_BYPASS
+                    } else if (src_is_portal) {
+                        last_portal_seen_at = now;
+#endif
                     }
                 }
                 continue;
             }
 
-            if (memcmp(eth->dst, g_own_mac, 6) != 0) continue;
+            if (memcmp(eth->dst, g_own_mac, 6) != 0) {
+                if (watch_phase == WATCH_ACTIVE_BURST && ip->proto == IPPROTO_UDP &&
+                    (ntohs(ip->frag_off) & 0x1FFF) == 0 && ip_tot >= ip_hl + sizeof(struct udp_header)) {
+                    const struct udp_header *budp = (const struct udp_header *)((const uint8_t *)ip + ip_hl);
+                    size_t budp_len = ntohs(budp->len);
+                    const uint8_t *bpayload = (const uint8_t *)budp + sizeof(struct udp_header);
+                    size_t bplen = (budp_len >= sizeof(struct udp_header) && ip_hl + budp_len <= ip_tot)
+                                   ? (budp_len - sizeof(struct udp_header)) : 0;
+                    if (ntohs(budp->dest) == 9302 &&
+                        is_ddp_9302_payload(bpayload, bplen) &&
+                        ((g_portal_ip && ip->saddr == g_portal_ip) ||
+                         (g_has_portal_mac && memcmp(eth->src, g_portal_mac, 6) == 0))) {
+                        bstat.bcast_ddp_cnt++;
+                        promote_weak_burst(&burst_is_weak, &burst_deadline, &bstat, now, "UDP/9302 DDP");
+                        if (g_debug_mode && bstat.bcast_ddp_cnt <= 4U) {
+                            debug_log("RX 广播 UDP/9302 (Portal 搜索 PS5 #%llu)",
+                                      (unsigned long long)bstat.bcast_ddp_cnt);
+                        }
+                    }
+                }
+                continue;
+            }
 
             int is_out = (g_portal_ip && g_ps5_ip &&
                           ip->saddr == g_portal_ip && ip->daddr == g_ps5_ip &&
@@ -4375,13 +4440,18 @@ int main(int argc, char *argv[]) {
                     uint64_t delta_fwd = fwd_out - prev_fwd;
                     last_stream_udp9296_at = now;
                     stream_silence_probe_stage = 0;
+                    if (handoff_draining) {
+                        handoff_last_pkt_at = now;
+                    }
                     if (watch_phase == WATCH_STREAMING) {
                         stream_pkts_out += delta_fwd;
                     } else {
                         bstat.fwd_out += delta_fwd;
                         bstat.udp9296_cnt++;
                         bstat.udp9296_large_cnt++;
+                        bstat.last_udp9296_at = now;
                         if (bstat.first_udp9296_at == 0.0) bstat.first_udp9296_at = now;
+                        note_burst_fwd_out(&first_out_seen, &bstat, &burst_is_weak, &burst_deadline, now, "分片 UDP/9296");
                     }
                 }
                 if (unmatched_9296_large_out > prev_unmatched && strncmp(first_unmatched_diag, "firmware_layout", 15) == 0) {
@@ -4402,15 +4472,31 @@ int main(int argc, char *argv[]) {
                 uint16_t tcp_sport = (uint16_t)(((uint16_t)tcp_b[0] << 8) | tcp_b[1]);
                 uint16_t tcp_dport = (uint16_t)(((uint16_t)tcp_b[2] << 8) | tcp_b[3]);
                 uint8_t tcp_flags = (ip_tot >= ip_hl + 14) ? tcp_b[13] : 0U;
+                size_t tcp_hl = (ip_tot >= ip_hl + 20) ? ((size_t)(tcp_b[12] >> 4) * 4) : 20U;
+                size_t tcp_plen = (tcp_hl >= 20 && ip_tot > ip_hl + tcp_hl) ? (ip_tot - ip_hl - tcp_hl) : 0U;
                 if (is_out && tcp_dport == 9295) {
                     if (watch_phase == WATCH_STREAMING) {
                         if ((tcp_flags & 0x02U) && !(tcp_flags & 0x10U)) {
                             watch_phase = WATCH_ACTIVE_BURST;
+                            burst_is_weak = 0;
                             burst_deadline = now + 120.0;
                             first_mutated_announced = 0;
                             first_mutated_at = 0.0;
+                            first_out_seen = 0;
+                            first_in_seen = 0;
+                            direct_in_warned = 0;
+                            frag_info_announced = 0;
+                            unmatched_9296_large_out = 0;
+                            debug_udp9296_out_cnt = 0;
+                            firmware_layout_mismatch = 0;
+                            firmware_event_emitted = 0;
+                            first_unmatched_diag[0] = '\0';
                             unique_seqs = 0;
                             stream_ctrl_fin_at = 0.0;
+                            memset(&conf, 0, sizeof(conf));
+                            conf.confirm_threshold = confirm_target;
+                            reset_burst_diag_stats(&bstat, now);
+                            memset(&wtrp, 0, sizeof(wtrp));
                             reset_frag_slots();
                             emit_event("{\"type\":\"state\",\"state\":\"bursting\",\"seconds\":120}");
                             debug_log("WATCH_STREAMING 捕获新建 TCP/9295 SYN，无缝重入 WATCH_ACTIVE_BURST");
@@ -4423,13 +4509,38 @@ int main(int argc, char *argv[]) {
                         bstat.last_tcp9295_at = now;
                         if ((tcp_flags & 0x02U) && !(tcp_flags & 0x10U)) {
                             bstat.tcp9295_syn_cnt++;
+                            if (watch_phase == WATCH_ACTIVE_BURST) {
+                                promote_weak_burst(&burst_is_weak, &burst_deadline, &bstat, now, "TCP/9295 SYN");
+                            }
+                        } else if (watch_phase == WATCH_ACTIVE_BURST && tcp_plen > 0) {
+                            promote_weak_burst(&burst_is_weak, &burst_deadline, &bstat, now, "TCP/9295 数据");
+                        }
+                        if (g_mode_nat && watch_phase == WATCH_ACTIVE_BURST) {
+                            if (tcp_plen >= 27 && ip_tot >= ip_hl + 20 &&
+                                memcmp(tcp_b + tcp_hl, "GET /sie/ps5/wtrp/sess/init", 27) == 0) {
+                                int nat_p = nat_alloc_or_lookup_outbound_ex(
+                                    &g_nat_table, IPPROTO_TCP, tcp_sport, tcp_dport,
+                                    0, 0, 0, 0, 0, now, engine_is_nat_port_idx_reserved, 0);
+                                if (nat_p >= NAT_PORT_BASE && (!wtrp.active || wtrp.portal_sport != tcp_sport)) {
+                                    uint32_t seq_h = ((uint32_t)tcp_b[4] << 24) | ((uint32_t)tcp_b[5] << 16) |
+                                                     ((uint32_t)tcp_b[6] << 8) | tcp_b[7];
+                                    uint32_t ack_h = ((uint32_t)tcp_b[8] << 24) | ((uint32_t)tcp_b[9] << 16) |
+                                                     ((uint32_t)tcp_b[10] << 8) | tcp_b[11];
+                                    wtrp.active = 1;
+                                    wtrp.portal_sport = tcp_sport;
+                                    wtrp.nat_sport = (uint16_t)nat_p;
+                                    wtrp.portal_next_seq = seq_h + (uint32_t)tcp_plen;
+                                    wtrp.ps5_seq = ack_h;
+                                    wtrp.req_at = now;
+                                }
+                            } else if (wtrp.active && tcp_sport == wtrp.portal_sport && (tcp_flags & 0x05U) != 0) {
+                                wtrp.active = 0;
+                            }
                         }
                         if (g_debug_mode && bstat.dbg_tcp9295_logged < 40U) {
                             char flg_s[32];
                             format_tcp_flags(tcp_flags, flg_s);
                             bstat.dbg_tcp9295_logged++;
-                            size_t tcp_hl = (ip_tot >= ip_hl + 20) ? ((size_t)(tcp_b[12] >> 4) * 4) : 20U;
-                            size_t tcp_plen = (tcp_hl >= 20 && ip_tot > ip_hl + tcp_hl) ? (ip_tot - ip_hl - tcp_hl) : 0U;
                             if (tcp_plen > 0 && ip_tot >= ip_hl + 20) {
                                 uint32_t seq_h = ((uint32_t)tcp_b[4] << 24) | ((uint32_t)tcp_b[5] << 16) |
                                                  ((uint32_t)tcp_b[6] << 8) | tcp_b[7];
@@ -4453,12 +4564,14 @@ int main(int argc, char *argv[]) {
                         }
                     } else {
                         bstat.tcp9295_in_cnt++;
+                        if (g_mode_nat && watch_phase == WATCH_ACTIVE_BURST && wtrp.active &&
+                            tcp_dport == wtrp.nat_sport && (tcp_plen > 0 || (tcp_flags & 0x05U) != 0)) {
+                            wtrp.active = 0;
+                        }
                         if (g_debug_mode && bstat.dbg_tcp9295_logged < 40U) {
                             char flg_s[32];
                             format_tcp_flags(tcp_flags, flg_s);
                             bstat.dbg_tcp9295_logged++;
-                            size_t tcp_hl = (ip_tot >= ip_hl + 20) ? ((size_t)(tcp_b[12] >> 4) * 4) : 20U;
-                            size_t tcp_plen = (tcp_hl >= 20 && ip_tot > ip_hl + tcp_hl) ? (ip_tot - ip_hl - tcp_hl) : 0U;
                             if (tcp_plen > 0 && ip_tot >= ip_hl + 20) {
                                 uint32_t seq_h = ((uint32_t)tcp_b[4] << 24) | ((uint32_t)tcp_b[5] << 16) |
                                                  ((uint32_t)tcp_b[6] << 8) | tcp_b[7];
@@ -4495,7 +4608,11 @@ int main(int argc, char *argv[]) {
                         stream_silence_probe_stage = 0;
                         if (watch_phase != WATCH_STREAMING) {
                             bstat.udp9296_cnt++;
+                            bstat.last_udp9296_at = now;
                             if (bstat.first_udp9296_at == 0.0) bstat.first_udp9296_at = now;
+                            if (watch_phase == WATCH_ACTIVE_BURST) {
+                                promote_weak_burst(&burst_is_weak, &burst_deadline, &bstat, now, "UDP/9296");
+                            }
                             if (payload_len < 32) {
                                 bstat.udp9296_short_cnt++;
                                 if (g_debug_mode && bstat.dbg_udp9296_short_logged < 10U) {
@@ -4512,14 +4629,21 @@ int main(int argc, char *argv[]) {
                             }
                         }
                     } else if (is_out && watch_phase != WATCH_STREAMING) {
-                        bstat.udp_other_cnt++;
-                        record_other_udp_port(&bstat, dport);
-                        if (g_debug_mode && bstat.dbg_udp_other_logged < 15U) {
-                            char hex_buf[128];
-                            bstat.dbg_udp_other_logged++;
-                            debug_hex_prefix(payload, payload_len, hex_buf, sizeof(hex_buf));
-                            debug_log("RX UDP 其他端口 #%u Portal->PS5 %u->%u plen=%zu hex=[%s]",
-                                      bstat.dbg_udp_other_logged, sport, dport, payload_len, hex_buf);
+                        if (dport == 9302 && is_ddp_9302_payload(payload, payload_len)) {
+                            bstat.bcast_ddp_cnt++;
+                            if (watch_phase == WATCH_ACTIVE_BURST) {
+                                promote_weak_burst(&burst_is_weak, &burst_deadline, &bstat, now, "单播 UDP/9302 DDP");
+                            }
+                        } else {
+                            bstat.udp_other_cnt++;
+                            record_other_udp_port(&bstat, dport);
+                            if (g_debug_mode && bstat.dbg_udp_other_logged < 15U) {
+                                char hex_buf[128];
+                                bstat.dbg_udp_other_logged++;
+                                debug_hex_prefix(payload, payload_len, hex_buf, sizeof(hex_buf));
+                                debug_log("RX UDP 其他端口 #%u Portal->PS5 %u->%u plen=%zu hex=[%s]",
+                                          bstat.dbg_udp_other_logged, sport, dport, payload_len, hex_buf);
+                            }
                         }
                     }
 
@@ -4605,21 +4729,27 @@ int main(int argc, char *argv[]) {
                 size_t frame_len = sizeof(struct eth_header) + ip_tot;
                 uint64_t prev_fwd_out = fwd_out;
                 uint64_t prev_err_cnt = write_err_cnt;
-                forward_out_frame_ex(pkt, frame_len, g_mode_nat, &fwd_out, &write_err_cnt, &last_write_errno);
+                forward_out_frame_ex(pkt, frame_len, g_mode_nat, now, &fwd_out, &write_err_cnt, &last_write_errno);
                 if (fwd_out > prev_fwd_out) {
+                    int was_first_out = !first_out_seen;
+                    if (handoff_draining) {
+                        handoff_last_pkt_at = now;
+                    }
                     if (watch_phase == WATCH_STREAMING) {
                         stream_pkts_out++;
                     } else {
                         bstat.fwd_out++;
+                        note_burst_fwd_out(&first_out_seen, &bstat, &burst_is_weak, &burst_deadline, now, "Portal->PS5 首包");
                     }
-                    if (!first_out_seen) {
+                    if (was_first_out) {
                         first_out_seen = 1;
                         debug_log("已转发 Portal -> PS5 首包 (%sProto %u, %zu 字节)",
                                   g_mode_nat ? "兼容模式 · " : "", ip->proto, frame_len);
                     }
                 } else if (write_err_cnt > prev_err_cnt && write_err_cnt <= 3) {
-                    debug_log("转发写入失败 (Portal->PS5, %zu 字节, errno=%d: %s)",
-                              frame_len, last_write_errno, strerror(last_write_errno));
+                    debug_log("转发写入失败 (Portal->PS5, %zu 字节, errno=%d: %s%s)",
+                              frame_len, last_write_errno, strerror(last_write_errno),
+                              (last_write_errno == EMSGSIZE) ? "；帧长超过网卡 MTU，请检查是否开启巨帧/GRO" : "");
                 }
             } else if (g_mode_nat && is_in && g_has_portal_mac) {
                 uint16_t frag_raw_in = ntohs(ip->frag_off);
@@ -4627,17 +4757,24 @@ int main(int argc, char *argv[]) {
                 int more_frags_in = (frag_raw_in & 0x2000U) != 0;
                 if (ip->proto == IPPROTO_TCP || ip->proto == IPPROTO_UDP) {
                     uint16_t sport_in = 0, dport_in = 0;
+                    uint8_t tcp_flags_in = 0;
                     size_t min_l4 = (ip->proto == IPPROTO_TCP) ? 20U : 8U;
                     if (frag_off_nz_in || ip_tot >= ip_hl + min_l4) {
                         if (!frag_off_nz_in) {
                             const uint8_t *l4_in = (const uint8_t *)ip + ip_hl;
                             sport_in = nat_read_be16(l4_in);
                             dport_in = nat_read_be16(l4_in + 2);
+                            if (ip->proto == IPPROTO_TCP) {
+                                tcp_flags_in = l4_in[13];
+                            }
                         }
                         uint16_t orig_portal_port = 0;
                         if (nat_lookup_inbound(&g_nat_table, ip->proto, sport_in, dport_in,
                                                ip->id, frag_off_nz_in, more_frags_in, now,
                                                &orig_portal_port) == 0) {
+                            if (ip->proto == IPPROTO_TCP && !frag_off_nz_in && (tcp_flags_in & 0x05U) != 0) {
+                                nat_note_tcp_flags(&g_nat_table, 1, sport_in, dport_in, tcp_flags_in, now);
+                            }
                             size_t frame_len = sizeof(struct eth_header) + ip_tot;
                             if (nat_rewrite_ipv4_frame(pkt, frame_len, g_own_mac, g_portal_mac,
                                                        g_ps5_ip, g_portal_ip,
@@ -4645,7 +4782,13 @@ int main(int argc, char *argv[]) {
                                 ssize_t nw = platform_write_frame(g_bpf_fd, pkt, frame_len);
                                 if (nw > 0) {
                                     fwd_in++;
-                                    if (watch_phase == WATCH_STREAMING) stream_pkts_in++;
+                                    if (watch_phase == WATCH_STREAMING) {
+                                        stream_pkts_in++;
+                                        if (ip->proto == IPPROTO_UDP && (sport_in == 9296 || frag_off_nz_in)) {
+                                            last_stream_udp9296_at = now;
+                                            stream_silence_probe_stage = 0;
+                                        }
+                                    }
                                     if (!first_in_seen) {
                                         first_in_seen = 1;
                                         debug_log("已回转 PS5 -> Portal 首包 (兼容模式 · Proto %u, %zu 字节)", ip->proto, frame_len);
@@ -4654,41 +4797,72 @@ int main(int argc, char *argv[]) {
                                     write_err_cnt++;
                                     last_write_errno = errno;
                                     if (write_err_cnt <= 3) {
-                                        debug_log("转发写入失败 (PS5->Portal, %zu 字节, errno=%d: %s)",
-                                                  frame_len, last_write_errno, strerror(last_write_errno));
+                                        debug_log("转发写入失败 (PS5->Portal, %zu 字节, errno=%d: %s%s)",
+                                                  frame_len, last_write_errno, strerror(last_write_errno),
+                                                  (last_write_errno == EMSGSIZE) ? "；帧长超过网卡 MTU，请检查是否开启巨帧/GRO" : "");
                                     }
                                 }
                             }
                         }
                     }
                 }
-            } else if (!g_mode_oneway && !g_mode_nat && is_in && g_has_portal_mac) {
+            } else if (!g_mode_nat && is_in && g_has_portal_mac) {
                 memcpy(eth->dst, g_portal_mac, 6);
                 memcpy(eth->src, g_own_mac, 6);
                 size_t frame_len = sizeof(struct eth_header) + ip_tot;
                 ssize_t nw = platform_write_frame(g_bpf_fd, pkt, frame_len);
                 if (nw > 0) {
                     fwd_in++;
+                    if (watch_phase == WATCH_STREAMING) {
+                        stream_pkts_in++;
+                    }
+                    if (handoff_draining) {
+                        handoff_last_pkt_at = now;
+                    }
                     if (!first_in_seen) {
                         first_in_seen = 1;
-                        printf("[诊断] 已转发 PS5 -> Portal 首包 (Proto %u, %zu 字节)\n", ip->proto, frame_len);
-                        fflush(stdout);
+                        debug_log("已转发 PS5 -> Portal 首包 (Proto %u, %zu 字节)", ip->proto, frame_len);
+                    }
+                    if (g_mode_oneway) {
+                        /* 路由器 ARP 学习或 Proxy ARP 可能把 PS5 回包误导至本机 MAC；先无损兜底转发再节流纠偏 */
+                        g_direct_ps5_heal_needed = 1;
+                        if (!direct_in_warned) {
+                            direct_in_warned = 1;
+                            debug_log("直连模式检测到 PS5 -> Portal 回包误发至本机，已自动兜底转发并纠偏 PS5 ARP");
+                        }
+                        if (now - last_direct_ps5_heal_at >= 1.5) {
+                            last_direct_ps5_heal_at = now;
+                            send_arp_heal_ps5_only(g_bpf_fd);
+                            debug_log("直连模式已向 PS5 补发 ARP 纠偏 (fwd_in=%llu)", (unsigned long long)fwd_in);
+                        }
                     }
                 } else {
                     write_err_cnt++;
                     last_write_errno = errno;
                     if (write_err_cnt <= 3) {
-                        printf("[诊断] BPF 转发写入失败 (PS5->Portal, %zu 字节, errno=%d: %s)\n",
-                               frame_len, last_write_errno, strerror(last_write_errno));
-                        fflush(stdout);
+                        debug_log("转发写入失败 (PS5->Portal, %zu 字节, errno=%d: %s%s)",
+                                  frame_len, last_write_errno, strerror(last_write_errno),
+                                  (last_write_errno == EMSGSIZE) ? "；帧长超过网卡 MTU，请检查是否开启巨帧/GRO" : "");
                     }
                 }
             }
 
-            if (!g_watch_mode && !g_mode_nat && conf.confirmed) break;
+            if (!g_watch_mode && !g_mode_nat && conf.confirmed && !handoff_draining) {
+                handoff_draining = 1;
+                int heal_ps5 = (!g_mode_oneway || g_direct_ps5_heal_needed) ? 1 : 0;
+                if (g_has_ps5_mac && g_has_portal_mac && g_ps5_ip && g_portal_ip) {
+                    send_arp_heal_portal(g_bpf_fd, heal_ps5, 1);
+                    if (g_has_collateral_peer) {
+                        send_arp_heal_peer_for_ps5(g_bpf_fd, g_collateral_peer_mac, g_collateral_peer_ip);
+                    }
+                }
+                handoff_next_heal_at = now + 0.25;
+                handoff_deadline = now + 1.05;
+                handoff_max_deadline = now + (g_mode_oneway ? 1.80 : 3.00);
+                handoff_last_pkt_at = now;
+                debug_log("已确认高码率协商，启动非阻塞 ARP 切回窗口 (1.05s, heal_ps5=%d)", heal_ps5);
+            }
         }
-
-        if (!g_watch_mode && !g_mode_nat && conf.confirmed) break;
     }
 
     free(bpf_buffer);

@@ -32,6 +32,24 @@ function M.discover(current,configs)
   if current and current~=''then add(current)end
   if recommended~=''then add(recommended)end
   for _,path in ipairs(sorted)do add(path)end
-  return paths,recommended
+  -- Metadata is optional. A disappearing disk must not break the page.
+  local details={}
+  for _,path in ipairs(paths)do
+    local ok,storage=pcall(store.validate,path)
+    local info={recommended=path==recommended,reason=path==recommended and
+      (type(configs)=='string'and configs:gsub('/+$','')..'/Runtime'==path and'configured'or'available')or nil}
+    if ok and type(storage)=='table'then
+      info.mount=storage.mount.point;info.filesystem=storage.mount.kind
+      info.free_bytes=storage.free_bytes
+      local measured,stat=pcall(sys.fs.statvfs,storage.mount.point)
+      if measured and type(stat)=='table'and type(stat.blocks)=='number'
+        and type(stat.frsize or stat.bsize)=='number'then
+        info.total_bytes=stat.blocks*(stat.frsize or stat.bsize)
+      end
+      info.available=true
+    else info.available=false;info.reason='unavailable'end
+    details[path]=info
+  end
+  return paths,recommended,details
 end
 return M

@@ -283,7 +283,7 @@ return view.extend({
 				' | ' + tr(this.lang, 'mode') + ': ' + modeStr +
 				' | ' + tr(this.lang, 'bitrate') + ': ' + brStr +
 				' | ' + tr(this.lang, 'guard') + ': ' + guardStr +
-				' | v' + (st.version || '0.0.2');
+				' | v' + (st.version || '0.0.3');
 		}
 		if (this.statusEls.detail) {
 			this.statusEls.detail.textContent = eng.detail || (st.running ? tr(this.lang, 'running') : tr(this.lang, 'stopped'));
@@ -412,7 +412,7 @@ return view.extend({
 					E('span', { style: 'font-size:16px; font-weight:700; line-height:1.3;' }, tr(this.lang, 'title')),
 					E('span', {
 						style: 'display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; font-family:monospace; background:rgba(125,125,125,0.16);'
-					}, 'v' + (initStatus.version || '0.0.2'))
+					}, 'v' + (initStatus.version || '0.0.3'))
 				]),
 				E('div', { style: 'margin-top:2px; opacity:0.82; font-size:12.5px; line-height:1.45;' }, tr(this.lang, 'subtitle'))
 			])

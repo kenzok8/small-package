@@ -1,5 +1,0 @@
-config runtime_installer
-	option path ''
-	option target ''
-	option comps ''
-	option mode 'skip'

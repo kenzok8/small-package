@@ -5,7 +5,7 @@ STATE_DIR="/var/run/portalbitrate"
 STATUS_FILE="$STATE_DIR/status.json"
 LOG_FILE="$STATE_DIR/engine.log"
 GRO_STATE_FILE="$STATE_DIR/gro_orig.state"
-PKG_VERSION="0.0.2"
+PKG_VERSION="0.0.3"
 
 has_cmd() {
 	command -v "$1" >/dev/null 2>&1

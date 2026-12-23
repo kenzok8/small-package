@@ -1,0 +1,201 @@
+#!/bin/sh /etc/rc.common
+# quarkopen - 夸克网盘 Open API 直挂 FUSE
+# 服务控制脚本（procd 管理），供 LuCI 与命令行共用
+
+USE_PROCD=1
+START=95
+STOP=10
+
+PROG=/usr/bin/quarkopen
+CONF=quarkopen
+CONF_FILE=/etc/config/$CONF
+PIDFILE=/var/run/quarkopen.pid
+DEFAULT_MOUNTPOINT=/mnt/quark
+
+# 读取 UCI 字符串，取不到就用默认值
+cfg_get() {
+	local val
+	val="$(uci -q get "$CONF.$1" 2>/dev/null)"
+	if [ -z "$val" ]; then
+		echo "$2"
+	else
+		echo "$val"
+	fi
+}
+
+mountpoint_path() {
+	cfg_get 'quarkopen.mountpoint' "$DEFAULT_MOUNTPOINT"
+}
+
+# 判断 $1 是否已挂载。
+#
+# 内核在 /proc/mounts 里把挂载点中的空格写成 \040，拿原字符串去比，
+# 含空格的挂载点会永远判成"未挂载"。这里先做同款转义再比。
+#
+# 不把 stat -f -c %T 当主判断：它会真的访问挂载点，FUSE 卡死时会永久阻塞，
+# stop/start 会被一起拖住（而"卡死时还能卸载"正是这个脚本要保证的事）。
+is_mounted() {
+	[ -n "$1" ] || return 1
+	local mp esc
+	mp="$1"
+	# 内核把挂载点里的空格写成 \040（反斜杠写成 \134）
+	esc=$(printf '%s' "$mp" | sed -e 's/\\/\\134/g' -e 's/ /\\040/g')
+	# 用 ENVIRON 传值：awk -v 会把 \040 当八进制转义解析成空格，
+	# 转义后的字面量反而比不上了（踩过这个坑）。
+	if MP="$esc" awk '$2==ENVIRON["MP"]{found=1} END{exit !found}' /proc/mounts 2>/dev/null; then
+		return 0
+	fi
+	# 兜底：挂载点路径是软链时 /proc/mounts 记的是真实路径，awk 比不出来。
+	# stat -f 会访问挂载点，所以只在有 timeout 命令时才用（最多等 2 秒）。
+	if command -v timeout >/dev/null 2>&1; then
+		timeout 2 stat -f -c %T "$mp" 2>/dev/null | grep -q '^fuse' && return 0
+	fi
+	return 1
+}
+
+# 只认本插件的挂载来源和类型，不卸载其他磁盘或其他 FUSE。
+# 挂载点别名无法确认归属时拒绝操作，请配置 /proc/mounts 中的真实路径。
+is_our_mount() {
+	local esc
+	esc=$(printf '%s' "$1" | sed -e 's/\\/\\134/g' -e 's/ /\\040/g')
+	MP="$esc" awk '
+		$2 == ENVIRON["MP"] {
+			found=1
+			if ($1 != "quark-open" || ($3 != "fuse" && $3 != "fuse.quarkopen")) foreign=1
+		}
+		END { exit !(found && !foreign) }
+	' /proc/mounts 2>/dev/null
+}
+
+# 读 pidfile，返回纯数字 pid；没有或不是数字就失败
+read_pid() {
+	local pid
+	[ -f "$PIDFILE" ] || return 1
+	pid=$(cat "$PIDFILE" 2>/dev/null | tr -d ' \t\r\n')
+	case "$pid" in
+		''|*[!0-9]*) return 1 ;;
+	esac
+	echo "$pid"
+}
+
+# pid 是否还活着，且确实是 quarkopen（防 pid 复用后误杀别的进程）
+pid_alive() {
+	[ -n "$1" ] || return 1
+	[ -d "/proc/$1" ] || return 1
+	case "$(readlink "/proc/$1/exe" 2>/dev/null)" in
+		"$PROG"|"$PROG (deleted)") return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
+# 内核 fuse 模块没加载时，/dev/fuse 不存在，先尝试加载
+ensure_fuse() {
+	if [ ! -e /dev/fuse ]; then
+		modprobe fuse 2>/dev/null
+	fi
+	if [ ! -e /dev/fuse ]; then
+		logger -t quarkopen "内核缺少 fuse 模块，无法挂载（opkg install kmod-fuse）"
+		return 1
+	fi
+	return 0
+}
+
+start_service() {
+	local mp i
+
+	# 是否开机自启交给 enable/disable 的 rc.d 软链决定。
+	# 以前这里判断 enabled != 1 就直接 return，后果是：关掉「开机自动挂载」
+	# 后保存配置 -> procd 触发 reload -> stop 卸载 + kill -> start 直接 return，
+	# 挂载消失且不再拉起；全新安装（出厂 enabled '0'）点「挂载」也毫无反应。
+	mp="$(mountpoint_path)"
+
+	# 上一个实例可能还挂着（崩溃、procd 重拉、配置改动触发 reload），
+	# 先卸掉并等它真正消失，否则后端 run 会因为"已挂载"直接退出。
+	if is_mounted "$mp"; then
+		if ! is_our_mount "$mp"; then
+			logger -t quarkopen "拒绝卸载其他文件系统：$mp"
+			return 1
+		fi
+		logger -t quarkopen "$mp 已挂载，先卸载旧实例"
+		umount "$mp" 2>/dev/null || umount -l "$mp" 2>/dev/null
+		i=0
+		while is_mounted "$mp" && [ "$i" -lt 20 ]; do
+			sleep 0.5 2>/dev/null || sleep 1
+			i=$((i + 1))
+		done
+	fi
+	# 残留 pidfile 会让 procd 误判成"已在运行"，启动前清掉
+	rm -f "$PIDFILE"
+
+	ensure_fuse || return 1
+	mkdir -p "$mp"
+
+	procd_open_instance quarkopen
+	procd_set_param command "$PROG" run
+	# 不把 pidfile 交给 procd：procd 自己 fork 出来的前台进程，pid 它本来就知道；
+	# 而守护进程退出时会自己 unlink pidfile，procd 再删一次只会让每次重启都报
+	# "Failed to remove pidfile"。pidfile 只留给 stop_service 做兜底 kill。
+	procd_set_param respawn 3600 5 5
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_set_param limits core="0"
+	procd_close_instance
+
+	logger -t quarkopen "启动，挂载点 $mp"
+}
+
+stop_service() {
+	local mp pid i
+
+	mp="$(mountpoint_path)"
+	if is_mounted "$mp"; then
+		if ! is_our_mount "$mp"; then
+			logger -t quarkopen "拒绝卸载其他文件系统：$mp"
+			return 1
+		fi
+		umount "$mp" 2>/dev/null || umount -l "$mp" 2>/dev/null
+	fi
+
+	# 兜底 kill：rc.common 的 stop() 是先跑 stop_service、再跑 procd_kill，
+	# 所以这里不收尾的话，下面的等待循环会白等 10 秒。
+	# 必须先确认 /proc/<pid>/cmdline 是 quarkopen，避免 pid 复用误杀。
+	pid="$(read_pid)"
+	if [ -n "$pid" ] && pid_alive "$pid"; then
+		kill "$pid" 2>/dev/null
+	fi
+
+	# 等挂载点从 /proc/mounts 消失、且 pidfile 对应的进程也退出（最多 10 秒），
+	# 否则 reload 会紧接着起第二个实例，后端因为"已挂载"直接失败。
+	i=0
+	while [ "$i" -lt 20 ]; do
+		if ! is_mounted "$mp"; then
+			pid="$(read_pid)"
+			if [ -z "$pid" ] || ! pid_alive "$pid"; then
+				break
+			fi
+		fi
+		sleep 0.5 2>/dev/null || sleep 1
+		i=$((i + 1))
+	done
+
+	# 还没走干净就强制收尾
+	if is_our_mount "$mp"; then
+		umount -l "$mp" 2>/dev/null
+	fi
+	pid="$(read_pid)"
+	if [ -n "$pid" ] && pid_alive "$pid"; then
+		kill -9 "$pid" 2>/dev/null
+	fi
+	rm -f "$PIDFILE"
+	logger -t quarkopen "已停止"
+}
+
+service_triggers() {
+	procd_add_reload_trigger "$CONF"
+}
+
+reload_service() {
+	# start_service 不再判断 enabled，所以 reload 能真正把服务拉起来
+	stop
+	start
+}

@@ -1,0 +1,11 @@
+{
+	"luci-app-picoclaw-ng": {
+		"description": "Grant UCI access for luci-app-picoclaw-ng",
+		"read": {
+			"uci": [ "picoclaw" ]
+		},
+		"write": {
+			"uci": [ "picoclaw" ]
+		}
+	}
+}

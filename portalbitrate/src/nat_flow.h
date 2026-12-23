@@ -1,3 +1,4 @@
+/* SYNCED FROM portal-engine-core v0.2.1 — DO NOT EDIT DIRECTLY */
 #ifndef SYSPULSE_NAT_FLOW_H
 #define SYSPULSE_NAT_FLOW_H
 
@@ -8,13 +9,18 @@
 
 #define NAT_PORT_BASE 58001
 #define NAT_PORT_COUNT 64
-#define NAT_FLOW_EXPIRY_SEC 60.0
+#define NAT_TCP_EXPIRY_SEC 300.0
+#define NAT_UDP_EXPIRY_SEC 90.0
+#define NAT_TCP_FIN_EXPIRY_SEC 15.0
+#define NAT_FLOW_EXPIRY_SEC NAT_UDP_EXPIRY_SEC
 #define NAT_QUARANTINE_SEC 30.0
+#define NAT_TCP_RST_QUARANTINE_SEC 5.0
 #define NAT_FRAG_TTL_SEC 5.0
 #define NAT_FRAG_CACHE_CAP 64
 
 typedef struct {
     int active;
+    int closing;
     uint16_t orig_sport;
     uint16_t orig_dport;
     uint32_t syn_seq_net;
@@ -115,11 +121,13 @@ static inline int nat_has_active_outbound_slot(const NatFlowTable *tbl, uint8_t 
     return 0;
 }
 
-static inline void nat_retire_slot(NatFlowTable *tbl, uint8_t proto, int idx, double now) {
+static inline void nat_retire_slot_ex(NatFlowTable *tbl, uint8_t proto, int idx,
+                                        double now, double quarantine_sec) {
     NatPortSlot *slots = (proto == IPPROTO_TCP) ? tbl->tcp_slots : tbl->udp_slots;
     if (idx < 0 || idx >= NAT_PORT_COUNT || !slots[idx].active) return;
     slots[idx].active = 0;
-    slots[idx].quarantine_until = now + NAT_QUARANTINE_SEC;
+    slots[idx].closing = 0;
+    slots[idx].quarantine_until = now + quarantine_sec;
     for (int f = 0; f < NAT_FRAG_CACHE_CAP; f++) {
         if (tbl->frags[f].active && tbl->frags[f].proto == proto && tbl->frags[f].slot_idx == idx) {
             tbl->frags[f].active = 0;
@@ -127,13 +135,54 @@ static inline void nat_retire_slot(NatFlowTable *tbl, uint8_t proto, int idx, do
     }
 }
 
+static inline void nat_retire_slot(NatFlowTable *tbl, uint8_t proto, int idx, double now) {
+    nat_retire_slot_ex(tbl, proto, idx, now, NAT_QUARANTINE_SEC);
+}
+
+static inline void nat_note_tcp_flags(NatFlowTable *tbl, int is_inbound,
+                                      uint16_t sport_h, uint16_t dport_h,
+                                      uint8_t tcp_flags, double now) {
+    if (!tbl || (tcp_flags & 0x05U) == 0) return;
+    int idx = -1;
+    if (is_inbound) {
+        if (sport_h == 0 || dport_h < NAT_PORT_BASE || dport_h >= NAT_PORT_BASE + NAT_PORT_COUNT) {
+            return;
+        }
+        idx = (int)(dport_h - NAT_PORT_BASE);
+        if (!tbl->tcp_slots[idx].active || tbl->tcp_slots[idx].orig_dport != sport_h) {
+            return;
+        }
+    } else {
+        if (sport_h == 0 || dport_h == 0) return;
+        for (int i = 0; i < NAT_PORT_COUNT; i++) {
+            if (tbl->tcp_slots[i].active &&
+                tbl->tcp_slots[i].orig_sport == sport_h &&
+                tbl->tcp_slots[i].orig_dport == dport_h) {
+                idx = i;
+                break;
+            }
+        }
+        if (idx < 0) return;
+    }
+
+    if ((tcp_flags & 0x04U) != 0) {
+        nat_retire_slot_ex(tbl, IPPROTO_TCP, idx, now, NAT_TCP_RST_QUARANTINE_SEC);
+    } else if ((tcp_flags & 0x01U) != 0) {
+        tbl->tcp_slots[idx].closing = 1;
+        tbl->tcp_slots[idx].last_seen = now;
+    }
+}
+
 static inline void nat_table_expire(NatFlowTable *tbl, double now) {
     if (!tbl) return;
     for (int i = 0; i < NAT_PORT_COUNT; i++) {
-        if (tbl->tcp_slots[i].active && (now - tbl->tcp_slots[i].last_seen > NAT_FLOW_EXPIRY_SEC)) {
-            nat_retire_slot(tbl, IPPROTO_TCP, i, now);
+        if (tbl->tcp_slots[i].active) {
+            double tcp_ttl = tbl->tcp_slots[i].closing ? NAT_TCP_FIN_EXPIRY_SEC : NAT_TCP_EXPIRY_SEC;
+            if (now - tbl->tcp_slots[i].last_seen > tcp_ttl) {
+                nat_retire_slot(tbl, IPPROTO_TCP, i, now);
+            }
         }
-        if (tbl->udp_slots[i].active && (now - tbl->udp_slots[i].last_seen > NAT_FLOW_EXPIRY_SEC)) {
+        if (tbl->udp_slots[i].active && (now - tbl->udp_slots[i].last_seen > NAT_UDP_EXPIRY_SEC)) {
             nat_retire_slot(tbl, IPPROTO_UDP, i, now);
         }
     }
@@ -198,12 +247,13 @@ static inline int nat_lookup_frag_slot(NatFlowTable *tbl, int is_inbound, uint8_
     return -1;
 }
 
-static inline int nat_alloc_or_lookup_outbound(NatFlowTable *tbl, uint8_t proto,
-                                               uint16_t sport_h, uint16_t dport_h,
-                                               int is_tcp_syn, uint32_t tcp_seq_net,
-                                               uint16_t ip_id_net, int frag_offset_nonzero,
-                                               int more_frags, double now,
-                                               int (*port_reserved_fn)(int)) {
+static inline int nat_alloc_or_lookup_outbound_ex(NatFlowTable *tbl, uint8_t proto,
+                                                  uint16_t sport_h, uint16_t dport_h,
+                                                  int is_tcp_syn, uint32_t tcp_seq_net,
+                                                  uint16_t ip_id_net, int frag_offset_nonzero,
+                                                  int more_frags, double now,
+                                                  int (*port_reserved_fn)(int),
+                                                  int allow_alloc) {
     if (!tbl || (proto != IPPROTO_TCP && proto != IPPROTO_UDP)) return -1;
 
     if (frag_offset_nonzero) {
@@ -229,6 +279,8 @@ static inline int nat_alloc_or_lookup_outbound(NatFlowTable *tbl, uint8_t proto,
     }
 
     if (found_idx < 0) {
+        if (!allow_alloc) return -1;
+
         for (int step = 0; step < NAT_PORT_COUNT; step++) {
             int cand = (*cursor + step) % NAT_PORT_COUNT;
             if (slots[cand].active || now < slots[cand].quarantine_until) continue;
@@ -237,9 +289,24 @@ static inline int nat_alloc_or_lookup_outbound(NatFlowTable *tbl, uint8_t proto,
             *cursor = (cand + 1) % NAT_PORT_COUNT;
             break;
         }
-        if (found_idx < 0) return -1;
+        /* 若全部空闲槽仍处于退避期，挑 quarantine_until 最早的一个兜底复用，避免高频重连丢包 */
+        if (found_idx < 0) {
+            int earliest_cand = -1;
+            for (int step = 0; step < NAT_PORT_COUNT; step++) {
+                int cand = (*cursor + step) % NAT_PORT_COUNT;
+                if (slots[cand].active) continue;
+                if (port_reserved_fn && !port_reserved_fn(cand)) continue;
+                if (earliest_cand < 0 || slots[cand].quarantine_until < slots[earliest_cand].quarantine_until) {
+                    earliest_cand = cand;
+                }
+            }
+            if (earliest_cand < 0) return -1;
+            found_idx = earliest_cand;
+            *cursor = (earliest_cand + 1) % NAT_PORT_COUNT;
+        }
 
         slots[found_idx].active = 1;
+        slots[found_idx].closing = 0;
         slots[found_idx].orig_sport = sport_h;
         slots[found_idx].orig_dport = dport_h;
         slots[found_idx].has_syn_seq = (proto == IPPROTO_TCP && is_tcp_syn) ? 1 : 0;
@@ -251,6 +318,19 @@ static inline int nat_alloc_or_lookup_outbound(NatFlowTable *tbl, uint8_t proto,
         nat_remember_frag(tbl, 0, proto, ip_id_net, found_idx, now);
     }
     return NAT_PORT_BASE + found_idx;
+}
+
+static inline int nat_alloc_or_lookup_outbound(NatFlowTable *tbl, uint8_t proto,
+                                               uint16_t sport_h, uint16_t dport_h,
+                                               int is_tcp_syn, uint32_t tcp_seq_net,
+                                               uint16_t ip_id_net, int frag_offset_nonzero,
+                                               int more_frags, double now,
+                                               int (*port_reserved_fn)(int)) {
+    return nat_alloc_or_lookup_outbound_ex(tbl, proto, sport_h, dport_h,
+                                           is_tcp_syn, tcp_seq_net,
+                                           ip_id_net, frag_offset_nonzero,
+                                           more_frags, now,
+                                           port_reserved_fn, 1);
 }
 
 static inline int nat_lookup_inbound(NatFlowTable *tbl, uint8_t proto,

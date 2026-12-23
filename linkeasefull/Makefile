@@ -10,18 +10,18 @@ PKG_ARCH_LINKEASE:=$(ARCH)
 
 PKG_NAME:=linkeasefull
 # use PKG_SOURCE_DATE instead of PKG_VERSION for compitable
-PKG_SOURCE_DATE:=3.0.33
-PKG_RELEASE:=2
+PKG_SOURCE_DATE:=3.1.0
+PKG_RELEASE:=1
 
 ARCH_HEXCODE:=
 ifeq ($(ARCH),x86_64)
 ARCH_HEXCODE=8664
 LINKEASE_RUNTIME_ARCH:=amd64
-PKG_HASH:=6fbeccd4fc89c376d598a9296296dc2012f2cabc0f2d665034019f89151caeed
+PKG_HASH:=f3e057d2f5fb50f7fe59e494f458809133eaf21115eac5fdaf37d55ab41f9ba2
 else ifeq ($(ARCH),aarch64)
 ARCH_HEXCODE=aa64
 LINKEASE_RUNTIME_ARCH:=arm64
-PKG_HASH:=93e71528e34c397a85434c7cb62e28161ff1d49093372d10d1e458c5c4a8374c
+PKG_HASH:=8c4a4e785e743d15946b1450cbc9fcfcbede652297367e9ccaa3452d7a53beda
 endif
 
 PKG_SOURCE_VERSION:=$(ARCH_HEXCODE)
@@ -56,7 +56,9 @@ endef
 define Package/$(PKG_NAME)/postinst
 #!/bin/sh
 if [ -z "$${IPKG_INSTROOT}" ]; then
-	[ -f /etc/uci-defaults/linkeasefull ] && /etc/uci-defaults/linkeasefull && rm -f /etc/uci-defaults/linkeasefull || true
+	[ -f /etc/uci-defaults/linkeasefull ] && /etc/uci-defaults/linkeasefull && rm -f /etc/uci-defaults/linkeasefull
+	/etc/init.d/linkease-app-entry restart >/dev/null 2>&1 || true
+	exit 0
 fi
 exit 0
 endef

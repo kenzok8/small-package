@@ -1,3 +1,4 @@
+/* SYNCED FROM portal-engine-core v0.2.1 — DO NOT EDIT DIRECTLY */
 #ifndef NFQUEUE_LINUX_H
 #define NFQUEUE_LINUX_H
 
@@ -78,7 +79,7 @@ static int linux_install_nfqueue_rules(uint32_t portal_ip_net, uint32_t ps5_ip_n
 
     char nft_cmd[1024];
     snprintf(nft_cmd, sizeof(nft_cmd),
-        "command -v nft >/dev/null 2>&1 || [ -x /usr/sbin/nft ] || exit 1; "
+        "(which nft >/dev/null 2>&1 || [ -x /usr/sbin/nft ] || [ -x /sbin/nft ]) || exit 1; "
         "nft delete table ip syspulse_portal_nfq 2>/dev/null || true; "
         "nft 'add table ip syspulse_portal_nfq; "
         "add chain ip syspulse_portal_nfq forward { type filter hook forward priority mangle; policy accept; }; "

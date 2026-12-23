@@ -2,7 +2,7 @@
 
 include $(TOPDIR)/rules.mk
 
-PKG_VERSION:=0.0.2-r1
+PKG_VERSION:=0.0.3-r1
 PKG_RELEASE:=
 
 LUCI_TITLE:=LuCI support for PS Portal High Bitrate
@@ -20,6 +20,7 @@ for dir in /usr/share/linkease/apps.d /usr/share/linkeasefull/desktop-apps.d; do
 	mkdir -p "$${root}$${dir}" 2>/dev/null || true
 	ln -sf "$${target}" "$${entry}" 2>/dev/null || true
 done
+chmod 0755 "$${root}/usr/libexec/rpcd/luci.portalbitrate" 2>/dev/null || true
 if [ -z "$${IPKG_INSTROOT}" ]; then
 	rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache/*
 	/etc/init.d/rpcd restart >/dev/null 2>&1 || true

@@ -3,6 +3,7 @@ local contract=require('contract')
 local M={}
 function M.download(ctx,artifact,source,work,log,options)
   contract.artifact(artifact);options=options or {}
+  local progress=require('download-progress');progress.clear(work)
   local cache=ctx.root..'/cache/'..artifact.sha256
   if sys.fs.lstat(cache)then
     sys.need(sys.fs.lstat(cache).type=='reg','INTEGRITY','Unsafe cache entry')
@@ -18,9 +19,12 @@ function M.download(ctx,artifact,source,work,log,options)
     if options.admin_url then argv[#argv+1]='--admin-url';argv[#argv+1]=options.admin_url end
     argv[#argv+1]=artifact.url
   else argv={'curl','-fSL','--proto','=https','--proto-redir','=https','--connect-timeout','15','--max-time','600','--retry','1','-o',part,artifact.url}end
+  progress.mark(work,artifact,source)
   sys.need(sys.run(argv,{output=log,append=true,timeout=620,env=environment})==0,'INTEGRITY','Artifact download failed')
+  progress.mark(work,artifact,source,'verify')
   sys.need(sys.sha(part,work)==artifact.sha256,'INTEGRITY','Artifact SHA256 mismatch')
   sys.need(sys.fs.rename(part,cache),'OFFLINE','Cannot commit cache artifact')
+  progress.clear(work)
   return cache
 end
 local function normalize(parts,value)

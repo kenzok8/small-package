@@ -9,9 +9,9 @@ local function uci(key)
   return rc==0 and value:gsub('%s+$','')or''
 end
 function M.empty(catalog,path)
-  local paths,recommended=require('storage-paths').discover(path,uci('quickstart.@main[0].conf_dir'))
+  local paths,recommended,details=require('storage-paths').discover(path,uci('quickstart.@main[0].conf_dir'))
   local r={schema_version=1,revision=0,catalog_revision=catalog.revision,arch=sys.nixio.uname().machine,path=path or'',managed_home=uci('mise.main.runtime_dir')~=''and uci('mise.main.runtime_dir')or(path and path~=''and path..'/home'or''),online=false,
-    storage_paths=paths,storage_default=recommended,storage_locked=false,
+    storage_paths=paths,storage_details=details,storage_default=recommended,storage_locked=false,
     runtimes=wire.array(),libraries=wire.array(),tasks=wire.array(),warnings=wire.array(),defaults={},defaults_known={},default_pins={},default_paths={},capabilities={},
     free_bytes=wire.null,free_inodes=wire.null,cache_bytes=wire.null,measurements={},library_references={},acceleration=uci('mise.main.acceleration')~='0',gateway=false}
   local ok,adapters=pcall(require,'adapters')
@@ -76,6 +76,8 @@ function M.read(ctx,catalog)
   for i,t in ipairs(all)do
     if i<=32 or t.status=='running'or t.status=='interrupted'then
       if t.status=='running'and not sys.alive(t.owner)then t.status='interrupted'end
+      t.download_progress=nil
+      if t.status=='running'then t.download_progress=require('download-progress').read(ctx.root..'/work/'..t.id)end
       t.logs=wire.array({tail(ctx.root..'/tasks/'..t.id..'/log')});r.tasks[#r.tasks+1]=t
     end
   end

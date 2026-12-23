@@ -1,3 +1,4 @@
+/* SYNCED FROM portal-engine-core v0.2.1 — DO NOT EDIT DIRECTLY */
 #ifndef SYSPULSE_PLATFORM_LINUX_H
 #define SYSPULSE_PLATFORM_LINUX_H
 
@@ -16,6 +17,7 @@
 #include <sys/stat.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
+#include <sys/uio.h>
 #include <sys/wait.h>
 #include <net/if.h>
 #include <netinet/in.h>
@@ -29,9 +31,28 @@
 #define PACKET_IGNORE_OUTGOING 23
 #endif
 
+#ifndef PACKET_QDISC_BYPASS
+#define PACKET_QDISC_BYPASS 20
+#endif
+
 #ifndef PACKET_STATISTICS
 #define PACKET_STATISTICS 6
 #endif
+
+#ifndef SO_SNDBUFFORCE
+#define SO_SNDBUFFORCE 32
+#endif
+
+#ifndef SO_RCVBUFFORCE
+#define SO_RCVBUFFORCE 33
+#endif
+
+#ifndef SIOCGIFMTU
+#define SIOCGIFMTU 0x8921
+#endif
+
+#define LINUX_RX_BATCH 64
+#define LINUX_RX_SLOT_BYTES 2048
 
 #define LINUX_NAT_PORT_BASE 58001
 #define LINUX_NAT_PORT_COUNT 64
@@ -52,6 +73,8 @@ struct linux_pkt_stats_compat {
 
 static int g_linux_ifindex = 0;
 static int g_linux_tx_fd = -1;
+static int g_linux_if_mtu = 1500;
+static uint64_t g_linux_rx_trunc_drops = 0;
 static int g_linux_fwd_guard_installed = 0;
 static int g_linux_orig_redir_all = -1;
 static int g_linux_orig_redir_dev = -1;
@@ -107,6 +130,14 @@ static int linux_run_cmd_quiet(const char *const argv[]) {
         if (errno != EINTR) return -1;
     }
     return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+static int linux_get_if_mtu(void) {
+    return g_linux_if_mtu;
+}
+
+static uint64_t linux_rx_trunc_drops(void) {
+    return g_linux_rx_trunc_drops;
 }
 
 static const char *linux_guard_status_str(void) {
@@ -242,11 +273,14 @@ static void linux_install_pair_forward_guard(const char *ifname, uint32_t ps5_ip
     }
 
     int cur_all = 0;
+    int redir_ok = 1;
     if (g_linux_orig_redir_all < 0 &&
         linux_read_int_sysctl("/proc/sys/net/ipv4/conf/all/send_redirects", &cur_all) == 0 &&
         cur_all != 0) {
         if (linux_write_int_sysctl("/proc/sys/net/ipv4/conf/all/send_redirects", 0) == 0) {
             g_linux_orig_redir_all = cur_all;
+        } else {
+            redir_ok = 0;
         }
     }
 
@@ -257,6 +291,8 @@ static void linux_install_pair_forward_guard(const char *ifname, uint32_t ps5_ip
         if (linux_read_int_sysctl(g_linux_redir_dev_path, &cur_dev) == 0 && cur_dev != 0) {
             if (linux_write_int_sysctl(g_linux_redir_dev_path, 0) == 0) {
                 g_linux_orig_redir_dev = cur_dev;
+            } else {
+                redir_ok = 0;
             }
         }
     }
@@ -264,7 +300,8 @@ static void linux_install_pair_forward_guard(const char *ifname, uint32_t ps5_ip
     int ip_fwd = 1;
     (void)linux_read_int_sysctl("/proc/sys/net/ipv4/ip_forward", &ip_fwd);
 
-    if (!nat_mode && ip_fwd == 0) {
+    /* 非特权容器下 /proc/sys 只读时 redir_ok=0，即使 ip_forward=0 仍必须挂载 netfilter 规则兜底拦截 ICMP Redirect */
+    if (!nat_mode && ip_fwd == 0 && redir_ok) {
         g_linux_fwd_guard_installed = 3;
         snprintf(g_linux_guard_desc, sizeof(g_linux_guard_desc),
                  "sysctl(ip_forward=0,redir_off=%d/%d)",
@@ -321,6 +358,60 @@ static void linux_install_pair_forward_guard(const char *ifname, uint32_t ps5_ip
             }
         }
 
+        /* 优先尝试具备 raw PREROUTING 的 iptables/iptables-legacy，再降级到 nft/iptables filter 兜底 */
+        char ipt_cmd[2400];
+        snprintf(ipt_cmd, sizeof(ipt_cmd),
+                 "ok=0; "
+                 "for bin in iptables iptables-legacy; do "
+                 "(which $bin >/dev/null 2>&1 || [ -x /usr/sbin/$bin ] || [ -x /sbin/$bin ]) || continue; "
+                 "raw_ok=0; "
+                 "if $bin -t raw -N SYSPULSE_PORTAL_RAW 2>/dev/null || $bin -t raw -F SYSPULSE_PORTAL_RAW 2>/dev/null; then "
+                 "  ($bin -t raw -C PREROUTING -j SYSPULSE_PORTAL_RAW 2>/dev/null || $bin -t raw -I PREROUTING 1 -j SYSPULSE_PORTAL_RAW 2>/dev/null) && "
+                 "  $bin -t raw -A SYSPULSE_PORTAL_RAW -s %s -d %s -j DROP 2>/dev/null && "
+                 "  $bin -t raw -A SYSPULSE_PORTAL_RAW -s %s -d %s -j DROP 2>/dev/null && "
+                 "  $bin -t raw -A SYSPULSE_PORTAL_RAW -s %s -d %s -p tcp --dport %d:%d -j DROP 2>/dev/null && "
+                 "  $bin -t raw -A SYSPULSE_PORTAL_RAW -s %s -d %s -p udp --dport %d:%d -j DROP 2>/dev/null && raw_ok=1; "
+                 "fi; "
+                 "if [ \"$raw_ok\" = \"1\" ]; then "
+                 "  if $bin -N SYSPULSE_PORTAL_IN 2>/dev/null || $bin -F SYSPULSE_PORTAL_IN 2>/dev/null; then "
+                 "    ($bin -C INPUT -j SYSPULSE_PORTAL_IN 2>/dev/null || $bin -I INPUT 1 -j SYSPULSE_PORTAL_IN 2>/dev/null) && "
+                 "    $bin -A SYSPULSE_PORTAL_IN -s %s -d %s -p tcp --dport %d:%d -j DROP 2>/dev/null && "
+                 "    $bin -A SYSPULSE_PORTAL_IN -s %s -d %s -p udp --dport %d:%d -j DROP 2>/dev/null; "
+                 "  fi; "
+                 "  if $bin -N SYSPULSE_PORTAL 2>/dev/null || $bin -F SYSPULSE_PORTAL 2>/dev/null; then "
+                 "    ($bin -C FORWARD -j SYSPULSE_PORTAL 2>/dev/null || $bin -I FORWARD 1 -j SYSPULSE_PORTAL 2>/dev/null) && "
+                 "    $bin -A SYSPULSE_PORTAL -s %s -d %s -j DROP 2>/dev/null && "
+                 "    $bin -A SYSPULSE_PORTAL -s %s -d %s -j DROP 2>/dev/null; "
+                 "  fi; "
+                 "  if $bin -N SYSPULSE_PORTAL_OUT 2>/dev/null || $bin -F SYSPULSE_PORTAL_OUT 2>/dev/null; then "
+                 "    ($bin -C OUTPUT -p icmp -j SYSPULSE_PORTAL_OUT 2>/dev/null || $bin -I OUTPUT 1 -p icmp -j SYSPULSE_PORTAL_OUT 2>/dev/null) && "
+                 "    $bin -A SYSPULSE_PORTAL_OUT -p icmp --icmp-type redirect -d %s -j DROP 2>/dev/null && "
+                 "    $bin -A SYSPULSE_PORTAL_OUT -p icmp --icmp-type redirect -d %s -j DROP 2>/dev/null; "
+                 "  fi; "
+                 "  ok=1; break; "
+                 "fi; "
+                 "$bin -t raw -D PREROUTING -j SYSPULSE_PORTAL_RAW 2>/dev/null || true; "
+                 "$bin -t raw -F SYSPULSE_PORTAL_RAW 2>/dev/null || true; "
+                 "$bin -t raw -X SYSPULSE_PORTAL_RAW 2>/dev/null || true; "
+                 "done; "
+                 "[ \"$ok\" = \"1\" ]",
+                 g_linux_guard_portal, g_linux_guard_ps5,
+                 g_linux_guard_ps5, g_linux_guard_portal,
+                 g_linux_guard_ps5, g_linux_guard_own, LINUX_NAT_PORT_BASE, LINUX_NAT_PORT_BASE + LINUX_NAT_PORT_COUNT - 1,
+                 g_linux_guard_ps5, g_linux_guard_own, LINUX_NAT_PORT_BASE, LINUX_NAT_PORT_BASE + LINUX_NAT_PORT_COUNT - 1,
+                 g_linux_guard_ps5, g_linux_guard_own, LINUX_NAT_PORT_BASE, LINUX_NAT_PORT_BASE + LINUX_NAT_PORT_COUNT - 1,
+                 g_linux_guard_ps5, g_linux_guard_own, LINUX_NAT_PORT_BASE, LINUX_NAT_PORT_BASE + LINUX_NAT_PORT_COUNT - 1,
+                 g_linux_guard_portal, g_linux_guard_ps5,
+                 g_linux_guard_ps5, g_linux_guard_portal,
+                 g_linux_guard_portal, g_linux_guard_ps5);
+        const char *const sh_ipt[] = { "sh", "-c", ipt_cmd, NULL };
+        if (linux_run_cmd_quiet(sh_ipt) == 0) {
+            g_linux_fwd_guard_installed = 2;
+            snprintf(g_linux_guard_desc, sizeof(g_linux_guard_desc),
+                     "iptables(compat:raw+input,ip_fwd=%d)", ip_fwd);
+            return;
+        }
+
         snprintf(nft_cmd, sizeof(nft_cmd),
                  "nft delete table ip syspulse_portal 2>/dev/null || true; "
                  "nft 'add table ip syspulse_portal; "
@@ -346,19 +437,12 @@ static void linux_install_pair_forward_guard(const char *ifname, uint32_t ps5_ip
             return;
         }
 
-        char ipt_cmd[2400];
-        snprintf(ipt_cmd, sizeof(ipt_cmd),
-                 "ok=0; "
+        char ipt_fb_cmd[2000];
+        snprintf(ipt_fb_cmd, sizeof(ipt_fb_cmd),
+                 "rc=1; "
                  "for bin in iptables iptables-legacy; do "
                  "(which $bin >/dev/null 2>&1 || [ -x /usr/sbin/$bin ] || [ -x /sbin/$bin ]) || continue; "
-                 "raw_ok=0; in_ok=0; "
-                 "if $bin -t raw -N SYSPULSE_PORTAL_RAW 2>/dev/null || $bin -t raw -F SYSPULSE_PORTAL_RAW 2>/dev/null; then "
-                 "  ($bin -t raw -C PREROUTING -j SYSPULSE_PORTAL_RAW 2>/dev/null || $bin -t raw -I PREROUTING 1 -j SYSPULSE_PORTAL_RAW 2>/dev/null) && "
-                 "  $bin -t raw -A SYSPULSE_PORTAL_RAW -s %s -d %s -j DROP 2>/dev/null && "
-                 "  $bin -t raw -A SYSPULSE_PORTAL_RAW -s %s -d %s -j DROP 2>/dev/null && "
-                 "  $bin -t raw -A SYSPULSE_PORTAL_RAW -s %s -d %s -p tcp --dport %d:%d -j DROP 2>/dev/null && "
-                 "  $bin -t raw -A SYSPULSE_PORTAL_RAW -s %s -d %s -p udp --dport %d:%d -j DROP 2>/dev/null && raw_ok=1; "
-                 "fi; "
+                 "in_ok=0; fwd_ok=0; "
                  "if $bin -N SYSPULSE_PORTAL_IN 2>/dev/null || $bin -F SYSPULSE_PORTAL_IN 2>/dev/null; then "
                  "  ($bin -C INPUT -j SYSPULSE_PORTAL_IN 2>/dev/null || $bin -I INPUT 1 -j SYSPULSE_PORTAL_IN 2>/dev/null) && "
                  "  $bin -A SYSPULSE_PORTAL_IN -s %s -d %s -p tcp --dport %d:%d -j DROP 2>/dev/null && "
@@ -366,31 +450,44 @@ static void linux_install_pair_forward_guard(const char *ifname, uint32_t ps5_ip
                  "fi; "
                  "if $bin -N SYSPULSE_PORTAL 2>/dev/null || $bin -F SYSPULSE_PORTAL 2>/dev/null; then "
                  "  ($bin -C FORWARD -j SYSPULSE_PORTAL 2>/dev/null || $bin -I FORWARD 1 -j SYSPULSE_PORTAL 2>/dev/null) && "
-                 "  $bin -A SYSPULSE_PORTAL -s %s -d %s -j DROP 2>/dev/null; "
-                 "  $bin -A SYSPULSE_PORTAL -s %s -d %s -j DROP 2>/dev/null; "
+                 "  $bin -A SYSPULSE_PORTAL -s %s -d %s -j DROP 2>/dev/null && "
+                 "  $bin -A SYSPULSE_PORTAL -s %s -d %s -j DROP 2>/dev/null && fwd_ok=1; "
                  "fi; "
-                 "if $bin -N SYSPULSE_PORTAL_OUT 2>/dev/null || $bin -F SYSPULSE_PORTAL_OUT 2>/dev/null; then "
-                 "  ($bin -C OUTPUT -p icmp -j SYSPULSE_PORTAL_OUT 2>/dev/null || $bin -I OUTPUT 1 -p icmp -j SYSPULSE_PORTAL_OUT 2>/dev/null) && "
-                 "  $bin -A SYSPULSE_PORTAL_OUT -p icmp --icmp-type redirect -d %s -j DROP 2>/dev/null; "
-                 "  $bin -A SYSPULSE_PORTAL_OUT -p icmp --icmp-type redirect -d %s -j DROP 2>/dev/null; "
+                 "if [ \"$in_ok\" = \"1\" ]; then "
+                 "  if $bin -N SYSPULSE_PORTAL_OUT 2>/dev/null || $bin -F SYSPULSE_PORTAL_OUT 2>/dev/null; then "
+                 "    ($bin -C OUTPUT -p icmp -j SYSPULSE_PORTAL_OUT 2>/dev/null || $bin -I OUTPUT 1 -p icmp -j SYSPULSE_PORTAL_OUT 2>/dev/null) && "
+                 "    $bin -A SYSPULSE_PORTAL_OUT -p icmp --icmp-type redirect -d %s -j DROP 2>/dev/null; "
+                 "    $bin -A SYSPULSE_PORTAL_OUT -p icmp --icmp-type redirect -d %s -j DROP 2>/dev/null; "
+                 "  fi; "
+                 "  if [ \"$fwd_ok\" = \"1\" ]; then rc=0; else rc=2; fi; "
+                 "  break; "
                  "fi; "
-                 "if [ \"$raw_ok\" = \"1\" ] || [ \"$in_ok\" = \"1\" ]; then ok=1; break; fi; "
+                 "$bin -D INPUT -j SYSPULSE_PORTAL_IN 2>/dev/null || true; "
+                 "$bin -F SYSPULSE_PORTAL_IN 2>/dev/null || true; "
+                 "$bin -X SYSPULSE_PORTAL_IN 2>/dev/null || true; "
+                 "$bin -D FORWARD -j SYSPULSE_PORTAL 2>/dev/null || true; "
+                 "$bin -F SYSPULSE_PORTAL 2>/dev/null || true; "
+                 "$bin -X SYSPULSE_PORTAL 2>/dev/null || true; "
                  "done; "
-                 "[ \"$ok\" = \"1\" ]",
-                 g_linux_guard_portal, g_linux_guard_ps5,
-                 g_linux_guard_ps5, g_linux_guard_portal,
-                 g_linux_guard_ps5, g_linux_guard_own, LINUX_NAT_PORT_BASE, LINUX_NAT_PORT_BASE + LINUX_NAT_PORT_COUNT - 1,
-                 g_linux_guard_ps5, g_linux_guard_own, LINUX_NAT_PORT_BASE, LINUX_NAT_PORT_BASE + LINUX_NAT_PORT_COUNT - 1,
+                 "exit $rc",
                  g_linux_guard_ps5, g_linux_guard_own, LINUX_NAT_PORT_BASE, LINUX_NAT_PORT_BASE + LINUX_NAT_PORT_COUNT - 1,
                  g_linux_guard_ps5, g_linux_guard_own, LINUX_NAT_PORT_BASE, LINUX_NAT_PORT_BASE + LINUX_NAT_PORT_COUNT - 1,
                  g_linux_guard_portal, g_linux_guard_ps5,
                  g_linux_guard_ps5, g_linux_guard_portal,
                  g_linux_guard_portal, g_linux_guard_ps5);
-        const char *const sh_ipt[] = { "sh", "-c", ipt_cmd, NULL };
-        if (linux_run_cmd_quiet(sh_ipt) == 0) {
+        const char *const sh_ipt_fb[] = { "sh", "-c", ipt_fb_cmd, NULL };
+        int rc = linux_run_cmd_quiet(sh_ipt_fb);
+        if (rc == 0 || rc == 2) {
             g_linux_fwd_guard_installed = 2;
-            snprintf(g_linux_guard_desc, sizeof(g_linux_guard_desc),
-                     "iptables(compat,ip_fwd=%d)", ip_fwd);
+            if (rc == 0) {
+                snprintf(g_linux_guard_desc, sizeof(g_linux_guard_desc),
+                         "iptables(compat:input+forward,ip_fwd=%d)", ip_fwd);
+            } else {
+                snprintf(g_linux_guard_desc, sizeof(g_linux_guard_desc),
+                         ip_fwd != 0 ? "WARN:guard_degraded(iptables:compat_input_only,ip_fwd=%d)"
+                                     : "iptables(compat:input_only,ip_fwd=%d)",
+                         ip_fwd);
+            }
             return;
         }
 
@@ -430,6 +527,49 @@ static void linux_install_pair_forward_guard(const char *ifname, uint32_t ps5_ip
         }
     }
 
+    /* 再按优先级尝试具备 raw PREROUTING 的 iptables/iptables-legacy，避免提前接受仅 FORWARD 降级方案 */
+    char ipt_cmd[2000];
+    snprintf(ipt_cmd, sizeof(ipt_cmd),
+             "ok=0; "
+             "for bin in iptables iptables-legacy; do "
+             "(which $bin >/dev/null 2>&1 || [ -x /usr/sbin/$bin ] || [ -x /sbin/$bin ]) || continue; "
+             "raw_ok=0; "
+             "if $bin -t raw -N SYSPULSE_PORTAL_RAW 2>/dev/null || $bin -t raw -F SYSPULSE_PORTAL_RAW 2>/dev/null; then "
+             "  ($bin -t raw -C PREROUTING -j SYSPULSE_PORTAL_RAW 2>/dev/null || $bin -t raw -I PREROUTING 1 -j SYSPULSE_PORTAL_RAW 2>/dev/null) && "
+             "  $bin -t raw -A SYSPULSE_PORTAL_RAW -s %s -d %s -j DROP 2>/dev/null && "
+             "  $bin -t raw -A SYSPULSE_PORTAL_RAW -s %s -d %s -j DROP 2>/dev/null && raw_ok=1; "
+             "fi; "
+             "if [ \"$raw_ok\" = \"1\" ]; then "
+             "  if $bin -N SYSPULSE_PORTAL 2>/dev/null || $bin -F SYSPULSE_PORTAL 2>/dev/null; then "
+             "    ($bin -C FORWARD -j SYSPULSE_PORTAL 2>/dev/null || $bin -I FORWARD 1 -j SYSPULSE_PORTAL 2>/dev/null) && "
+             "    $bin -A SYSPULSE_PORTAL -s %s -d %s -j DROP 2>/dev/null && "
+             "    $bin -A SYSPULSE_PORTAL -s %s -d %s -j DROP 2>/dev/null; "
+             "  fi; "
+             "  if $bin -N SYSPULSE_PORTAL_OUT 2>/dev/null || $bin -F SYSPULSE_PORTAL_OUT 2>/dev/null; then "
+             "    ($bin -C OUTPUT -p icmp -j SYSPULSE_PORTAL_OUT 2>/dev/null || $bin -I OUTPUT 1 -p icmp -j SYSPULSE_PORTAL_OUT 2>/dev/null) && "
+             "    $bin -A SYSPULSE_PORTAL_OUT -p icmp --icmp-type redirect -d %s -j DROP 2>/dev/null; "
+             "    $bin -A SYSPULSE_PORTAL_OUT -p icmp --icmp-type redirect -d %s -j DROP 2>/dev/null; "
+             "  fi; "
+             "  ok=1; break; "
+             "fi; "
+             "$bin -t raw -D PREROUTING -j SYSPULSE_PORTAL_RAW 2>/dev/null || true; "
+             "$bin -t raw -F SYSPULSE_PORTAL_RAW 2>/dev/null || true; "
+             "$bin -t raw -X SYSPULSE_PORTAL_RAW 2>/dev/null || true; "
+             "done; "
+             "[ \"$ok\" = \"1\" ]",
+             g_linux_guard_portal, g_linux_guard_ps5,
+             g_linux_guard_ps5, g_linux_guard_portal,
+             g_linux_guard_portal, g_linux_guard_ps5,
+             g_linux_guard_ps5, g_linux_guard_portal,
+             g_linux_guard_portal, g_linux_guard_ps5);
+    const char *const sh_ipt[] = { "sh", "-c", ipt_cmd, NULL };
+    if (linux_run_cmd_quiet(sh_ipt) == 0) {
+        g_linux_fwd_guard_installed = 2;
+        snprintf(g_linux_guard_desc, sizeof(g_linux_guard_desc),
+                 "iptables(raw+forward,ip_fwd=%d)", ip_fwd);
+        return;
+    }
+
     snprintf(nft_cmd, sizeof(nft_cmd),
              "nft delete table ip syspulse_portal 2>/dev/null || true; "
              "nft 'add table ip syspulse_portal; "
@@ -446,44 +586,46 @@ static void linux_install_pair_forward_guard(const char *ifname, uint32_t ps5_ip
     if (linux_run_cmd_quiet(sh_nft_fb) == 0) {
         g_linux_fwd_guard_installed = 1;
         snprintf(g_linux_guard_desc, sizeof(g_linux_guard_desc),
-                 "nft(forward+output,ip_fwd=%d)", ip_fwd);
+                 ip_fwd != 0 ? "WARN:guard_degraded(nft:forward_only,ip_fwd=%d)"
+                             : "nft(forward+output,ip_fwd=%d)",
+                 ip_fwd);
         return;
     }
 
-    char ipt_cmd[1600];
-    snprintf(ipt_cmd, sizeof(ipt_cmd),
+    char ipt_fb_cmd[1600];
+    snprintf(ipt_fb_cmd, sizeof(ipt_fb_cmd),
              "ok=0; "
              "for bin in iptables iptables-legacy; do "
              "(which $bin >/dev/null 2>&1 || [ -x /usr/sbin/$bin ] || [ -x /sbin/$bin ]) || continue; "
-             "raw_ok=0; fwd_ok=0; "
-             "if $bin -t raw -N SYSPULSE_PORTAL_RAW 2>/dev/null || $bin -t raw -F SYSPULSE_PORTAL_RAW 2>/dev/null; then "
-             "  ($bin -t raw -C PREROUTING -j SYSPULSE_PORTAL_RAW 2>/dev/null || $bin -t raw -I PREROUTING 1 -j SYSPULSE_PORTAL_RAW 2>/dev/null) && "
-             "  $bin -t raw -A SYSPULSE_PORTAL_RAW -s %s -d %s -j DROP 2>/dev/null && "
-             "  $bin -t raw -A SYSPULSE_PORTAL_RAW -s %s -d %s -j DROP 2>/dev/null && raw_ok=1; "
-             "fi; "
+             "fwd_ok=0; "
              "if $bin -N SYSPULSE_PORTAL 2>/dev/null || $bin -F SYSPULSE_PORTAL 2>/dev/null; then "
              "  ($bin -C FORWARD -j SYSPULSE_PORTAL 2>/dev/null || $bin -I FORWARD 1 -j SYSPULSE_PORTAL 2>/dev/null) && "
              "  $bin -A SYSPULSE_PORTAL -s %s -d %s -j DROP 2>/dev/null && "
              "  $bin -A SYSPULSE_PORTAL -s %s -d %s -j DROP 2>/dev/null && fwd_ok=1; "
              "fi; "
-             "if $bin -N SYSPULSE_PORTAL_OUT 2>/dev/null || $bin -F SYSPULSE_PORTAL_OUT 2>/dev/null; then "
-             "  ($bin -C OUTPUT -p icmp -j SYSPULSE_PORTAL_OUT 2>/dev/null || $bin -I OUTPUT 1 -p icmp -j SYSPULSE_PORTAL_OUT 2>/dev/null) && "
-             "  $bin -A SYSPULSE_PORTAL_OUT -p icmp --icmp-type redirect -d %s -j DROP 2>/dev/null; "
-             "  $bin -A SYSPULSE_PORTAL_OUT -p icmp --icmp-type redirect -d %s -j DROP 2>/dev/null; "
+             "if [ \"$fwd_ok\" = \"1\" ]; then "
+             "  if $bin -N SYSPULSE_PORTAL_OUT 2>/dev/null || $bin -F SYSPULSE_PORTAL_OUT 2>/dev/null; then "
+             "    ($bin -C OUTPUT -p icmp -j SYSPULSE_PORTAL_OUT 2>/dev/null || $bin -I OUTPUT 1 -p icmp -j SYSPULSE_PORTAL_OUT 2>/dev/null) && "
+             "    $bin -A SYSPULSE_PORTAL_OUT -p icmp --icmp-type redirect -d %s -j DROP 2>/dev/null; "
+             "    $bin -A SYSPULSE_PORTAL_OUT -p icmp --icmp-type redirect -d %s -j DROP 2>/dev/null; "
+             "  fi; "
+             "  ok=1; break; "
              "fi; "
-             "if [ \"$raw_ok\" = \"1\" ] || [ \"$fwd_ok\" = \"1\" ]; then ok=1; break; fi; "
+             "$bin -D FORWARD -j SYSPULSE_PORTAL 2>/dev/null || true; "
+             "$bin -F SYSPULSE_PORTAL 2>/dev/null || true; "
+             "$bin -X SYSPULSE_PORTAL 2>/dev/null || true; "
              "done; "
              "[ \"$ok\" = \"1\" ]",
              g_linux_guard_portal, g_linux_guard_ps5,
              g_linux_guard_ps5, g_linux_guard_portal,
-             g_linux_guard_portal, g_linux_guard_ps5,
-             g_linux_guard_ps5, g_linux_guard_portal,
              g_linux_guard_portal, g_linux_guard_ps5);
-    const char *const sh_ipt[] = { "sh", "-c", ipt_cmd, NULL };
-    if (linux_run_cmd_quiet(sh_ipt) == 0) {
+    const char *const sh_ipt_fb[] = { "sh", "-c", ipt_fb_cmd, NULL };
+    if (linux_run_cmd_quiet(sh_ipt_fb) == 0) {
         g_linux_fwd_guard_installed = 2;
         snprintf(g_linux_guard_desc, sizeof(g_linux_guard_desc),
-                 "iptables(raw+forward,ip_fwd=%d)", ip_fwd);
+                 ip_fwd != 0 ? "WARN:guard_degraded(iptables:forward_only,ip_fwd=%d)"
+                             : "iptables(forward_only,ip_fwd=%d)",
+                 ip_fwd);
         return;
     }
 
@@ -494,7 +636,12 @@ static void linux_install_pair_forward_guard(const char *ifname, uint32_t ps5_ip
 
 static void linux_remove_pair_forward_guard(void) {
     if (g_linux_fwd_guard_installed == 1) {
-        const char *const argv[] = { "nft", "delete", "table", "ip", "syspulse_portal", NULL };
+        const char *const argv[] = {
+            "sh", "-c",
+            "nft delete table ip syspulse_portal 2>/dev/null || true; "
+            "nft delete table ip syspulse_portal_nfq 2>/dev/null || true",
+            NULL
+        };
         linux_run_cmd_quiet(argv);
     } else if (g_linux_fwd_guard_installed == 2) {
         const char *cmd =
@@ -503,6 +650,9 @@ static void linux_remove_pair_forward_guard(void) {
             "$bin -t raw -D PREROUTING -j SYSPULSE_PORTAL_RAW 2>/dev/null || true; "
             "$bin -t raw -F SYSPULSE_PORTAL_RAW 2>/dev/null || true; "
             "$bin -t raw -X SYSPULSE_PORTAL_RAW 2>/dev/null || true; "
+            "$bin -t mangle -D FORWARD -j SYSPULSE_PORTAL_NFQ 2>/dev/null || true; "
+            "$bin -t mangle -F SYSPULSE_PORTAL_NFQ 2>/dev/null || true; "
+            "$bin -t mangle -X SYSPULSE_PORTAL_NFQ 2>/dev/null || true; "
             "$bin -D INPUT -j SYSPULSE_PORTAL_IN 2>/dev/null || true; "
             "$bin -F SYSPULSE_PORTAL_IN 2>/dev/null || true; "
             "$bin -X SYSPULSE_PORTAL_IN 2>/dev/null || true; "
@@ -512,20 +662,21 @@ static void linux_remove_pair_forward_guard(void) {
             "$bin -D OUTPUT -p icmp -j SYSPULSE_PORTAL_OUT 2>/dev/null || true; "
             "$bin -F SYSPULSE_PORTAL_OUT 2>/dev/null || true; "
             "$bin -X SYSPULSE_PORTAL_OUT 2>/dev/null || true; "
-            "$bin -t mangle -D FORWARD -j SYSPULSE_PORTAL_NFQ 2>/dev/null || true; "
-            "$bin -t mangle -F SYSPULSE_PORTAL_NFQ 2>/dev/null || true; "
-            "$bin -t mangle -X SYSPULSE_PORTAL_NFQ 2>/dev/null || true; "
             "done";
         const char *const sh_ipt[] = { "sh", "-c", cmd, NULL };
         linux_run_cmd_quiet(sh_ipt);
     } else if (g_linux_fwd_guard_installed == 0 || g_linux_fwd_guard_installed == -1) {
         const char *cleanup =
             "nft delete table ip syspulse_portal 2>/dev/null || true; "
+            "nft delete table ip syspulse_portal_nfq 2>/dev/null || true; "
             "for bin in iptables iptables-legacy; do "
             "(which $bin >/dev/null 2>&1 || [ -x /usr/sbin/$bin ] || [ -x /sbin/$bin ]) || continue; "
             "$bin -t raw -D PREROUTING -j SYSPULSE_PORTAL_RAW 2>/dev/null || true; "
             "$bin -t raw -F SYSPULSE_PORTAL_RAW 2>/dev/null || true; "
             "$bin -t raw -X SYSPULSE_PORTAL_RAW 2>/dev/null || true; "
+            "$bin -t mangle -D FORWARD -j SYSPULSE_PORTAL_NFQ 2>/dev/null || true; "
+            "$bin -t mangle -F SYSPULSE_PORTAL_NFQ 2>/dev/null || true; "
+            "$bin -t mangle -X SYSPULSE_PORTAL_NFQ 2>/dev/null || true; "
             "$bin -D INPUT -j SYSPULSE_PORTAL_IN 2>/dev/null || true; "
             "$bin -F SYSPULSE_PORTAL_IN 2>/dev/null || true; "
             "$bin -X SYSPULSE_PORTAL_IN 2>/dev/null || true; "
@@ -535,9 +686,6 @@ static void linux_remove_pair_forward_guard(void) {
             "$bin -D OUTPUT -p icmp -j SYSPULSE_PORTAL_OUT 2>/dev/null || true; "
             "$bin -F SYSPULSE_PORTAL_OUT 2>/dev/null || true; "
             "$bin -X SYSPULSE_PORTAL_OUT 2>/dev/null || true; "
-            "$bin -t mangle -D FORWARD -j SYSPULSE_PORTAL_NFQ 2>/dev/null || true; "
-            "$bin -t mangle -F SYSPULSE_PORTAL_NFQ 2>/dev/null || true; "
-            "$bin -t mangle -X SYSPULSE_PORTAL_NFQ 2>/dev/null || true; "
             "done";
         const char *const sh_clean[] = { "sh", "-c", cleanup, NULL };
         linux_run_cmd_quiet(sh_clean);
@@ -558,6 +706,7 @@ static void linux_remove_pair_forward_guard(void) {
     snprintf(g_linux_guard_desc, sizeof(g_linux_guard_desc), "none");
 }
 
+__attribute__((unused))
 static int linux_refresh_guard_if_installed(const char *ifname, uint32_t ps5_ip_net, uint32_t portal_ip_net,
                                             uint32_t own_ip_net, int nat_mode) {
     if (g_linux_fwd_guard_installed <= 0) return 0;
@@ -604,7 +753,7 @@ static int linux_get_interface_mac_and_ip(const char *ifname, uint8_t mac[6], ui
         if (s >= 0) {
             struct ifreq ifr;
             memset(&ifr, 0, sizeof(ifr));
-            strncpy(ifr.ifr_name, ifname, IFNAMSIZ - 1);
+            snprintf(ifr.ifr_name, sizeof(ifr.ifr_name), "%.*s", (int)(sizeof(ifr.ifr_name) - 1), ifname);
             if (ioctl(s, SIOCGIFHWADDR, &ifr) == 0) {
                 memcpy(mac, ifr.ifr_hwaddr.sa_data, 6);
                 found_mac = 1;
@@ -735,8 +884,15 @@ static void linux_configure_filter_ex(int fd, uint32_t ps5_ip_net, uint32_t port
 }
 
 static void linux_set_socket_buf(int fd, int optname, int target_bytes) {
+    int force_opt = (optname == SO_RCVBUF) ? SO_RCVBUFFORCE : ((optname == SO_SNDBUF) ? SO_SNDBUFFORCE : 0);
+    if (force_opt != 0 && setsockopt(fd, SOL_SOCKET, force_opt, &target_bytes, sizeof(target_bytes)) == 0) {
+        return;
+    }
     if (setsockopt(fd, SOL_SOCKET, optname, &target_bytes, sizeof(target_bytes)) != 0) {
         int fallback = 1048576;
+        if (force_opt != 0 && setsockopt(fd, SOL_SOCKET, force_opt, &fallback, sizeof(fallback)) == 0) {
+            return;
+        }
         setsockopt(fd, SOL_SOCKET, optname, &fallback, sizeof(fallback));
     }
 }
@@ -753,6 +909,8 @@ static int linux_open_tx_socket(int ifidx) {
 
     int ignore_out = 1;
     setsockopt(txfd, SOL_PACKET, PACKET_IGNORE_OUTGOING, &ignore_out, sizeof(ignore_out));
+    int qdisc_bypass = 1;
+    (void)setsockopt(txfd, SOL_PACKET, PACKET_QDISC_BYPASS, &qdisc_bypass, sizeof(qdisc_bypass));
     linux_set_socket_buf(txfd, SO_SNDBUF, 4 * 1024 * 1024);
 
     struct sockaddr_ll sll;
@@ -772,6 +930,19 @@ static int linux_open_packet_device(const char *ifname, uint32_t ps5_ip_net, uin
     unsigned int ifidx = if_nametoindex(ifname);
     if (ifidx == 0) return -1;
     g_linux_ifindex = (int)ifidx;
+    g_linux_rx_trunc_drops = 0;
+    g_linux_if_mtu = 1500;
+
+    int mtu_sock = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (mtu_sock >= 0) {
+        struct ifreq ifr;
+        memset(&ifr, 0, sizeof(ifr));
+        snprintf(ifr.ifr_name, sizeof(ifr.ifr_name), "%.*s", (int)(sizeof(ifr.ifr_name) - 1), ifname);
+        if (ioctl(mtu_sock, SIOCGIFMTU, &ifr) == 0 && ifr.ifr_mtu >= 576 && ifr.ifr_mtu <= 9216) {
+            g_linux_if_mtu = ifr.ifr_mtu;
+        }
+        close(mtu_sock);
+    }
 
     int fd = socket(AF_PACKET, SOCK_RAW | SOCK_CLOEXEC, 0);
     if (fd < 0) return -1;
@@ -845,37 +1016,101 @@ static ssize_t linux_write_frame(int fd, const void *frame, size_t len) {
     return (nw >= (ssize_t)len) ? (ssize_t)len : nw;
 }
 
-static ssize_t linux_read_bpf_packed(int fd, uint8_t *buf, size_t buf_cap) {
-    size_t offset = 0;
-    for (int batch = 0; batch < 64; batch++) {
-        if (offset + sizeof(struct bpf_hdr) + 2048 > buf_cap) break;
+static uint8_t g_linux_rx_slots[LINUX_RX_BATCH][LINUX_RX_SLOT_BYTES];
+static struct sockaddr_ll g_linux_rx_sll[LINUX_RX_BATCH];
+static struct iovec g_linux_rx_iov[LINUX_RX_BATCH];
+static struct mmsghdr g_linux_rx_msgs[LINUX_RX_BATCH];
+static int g_linux_recvmmsg_enosys = 0;
 
+static ssize_t linux_read_bpf_packed_recvfrom(int fd, uint8_t *buf, size_t buf_cap) {
+    size_t offset = 0;
+    for (int i = 0; i < LINUX_RX_BATCH; i++) {
         struct sockaddr_ll sll;
         socklen_t sll_len = sizeof(sll);
-        uint8_t *pkt_dst = buf + offset + sizeof(struct bpf_hdr);
-        size_t max_pkt = buf_cap - offset - sizeof(struct bpf_hdr);
-        int flags = (batch == 0) ? 0 : MSG_DONTWAIT;
-
-        ssize_t n = recvfrom(fd, pkt_dst, max_pkt, flags, (struct sockaddr *)&sll, &sll_len);
-        if (n <= 0) break;
+        ssize_t rlen = recvfrom(fd, g_linux_rx_slots[0], LINUX_RX_SLOT_BYTES,
+                                MSG_DONTWAIT | MSG_TRUNC,
+                                (struct sockaddr *)&sll, &sll_len);
+        if (rlen <= 0) break;
         if (sll.sll_pkttype == PACKET_OUTGOING) {
             continue;
         }
-
+        size_t pkt_len = (size_t)rlen;
+        if (pkt_len > LINUX_RX_SLOT_BYTES) {
+            g_linux_rx_trunc_drops++;
+            continue;
+        }
+        size_t need = BPF_WORDALIGN(sizeof(struct bpf_hdr) + pkt_len);
+        if (offset + need > buf_cap) {
+            break;
+        }
         struct bpf_hdr *hdr = (struct bpf_hdr *)(buf + offset);
-        hdr->bh_caplen = (uint32_t)n;
-        hdr->bh_datalen = (uint32_t)n;
+        hdr->bh_caplen = (uint32_t)pkt_len;
+        hdr->bh_datalen = (uint32_t)pkt_len;
         hdr->bh_hdrlen = (uint16_t)sizeof(struct bpf_hdr);
         hdr->bh_pad = 0;
-        offset += BPF_WORDALIGN(sizeof(struct bpf_hdr) + (size_t)n);
+        memcpy(buf + offset + sizeof(struct bpf_hdr), g_linux_rx_slots[0], pkt_len);
+        offset += need;
     }
     return (ssize_t)offset;
 }
 
-static void linux_ping_once(const char *ip_str) {
+static ssize_t linux_read_bpf_packed(int fd, uint8_t *buf, size_t buf_cap) {
+    if (g_linux_recvmmsg_enosys) {
+        return linux_read_bpf_packed_recvfrom(fd, buf, buf_cap);
+    }
+
+    for (int i = 0; i < LINUX_RX_BATCH; i++) {
+        g_linux_rx_iov[i].iov_base = g_linux_rx_slots[i];
+        g_linux_rx_iov[i].iov_len = LINUX_RX_SLOT_BYTES;
+        memset(&g_linux_rx_msgs[i], 0, sizeof(g_linux_rx_msgs[i]));
+        g_linux_rx_msgs[i].msg_hdr.msg_name = &g_linux_rx_sll[i];
+        g_linux_rx_msgs[i].msg_hdr.msg_namelen = sizeof(g_linux_rx_sll[i]);
+        g_linux_rx_msgs[i].msg_hdr.msg_iov = &g_linux_rx_iov[i];
+        g_linux_rx_msgs[i].msg_hdr.msg_iovlen = 1;
+    }
+
+    int nmsgs = recvmmsg(fd, g_linux_rx_msgs, LINUX_RX_BATCH, MSG_DONTWAIT, NULL);
+    if (nmsgs < 0 && errno == ENOSYS) {
+        /* 兼容 Linux 2.6.36 (如 arm384 老固件) 等不支持 recvmmsg 系统调用的内核 */
+        g_linux_recvmmsg_enosys = 1;
+        return linux_read_bpf_packed_recvfrom(fd, buf, buf_cap);
+    }
+    if (nmsgs <= 0) return 0;
+
+    size_t offset = 0;
+    for (int i = 0; i < nmsgs; i++) {
+        if (g_linux_rx_sll[i].sll_pkttype == PACKET_OUTGOING) {
+            continue;
+        }
+        unsigned int pkt_len = g_linux_rx_msgs[i].msg_len;
+        if ((g_linux_rx_msgs[i].msg_hdr.msg_flags & MSG_TRUNC) != 0 ||
+            pkt_len == 0 || pkt_len > LINUX_RX_SLOT_BYTES) {
+            g_linux_rx_trunc_drops++;
+            continue;
+        }
+        size_t need = BPF_WORDALIGN(sizeof(struct bpf_hdr) + (size_t)pkt_len);
+        if (offset + need > buf_cap) {
+            break;
+        }
+
+        struct bpf_hdr *hdr = (struct bpf_hdr *)(buf + offset);
+        hdr->bh_caplen = pkt_len;
+        hdr->bh_datalen = pkt_len;
+        hdr->bh_hdrlen = (uint16_t)sizeof(struct bpf_hdr);
+        hdr->bh_pad = 0;
+        memcpy(buf + offset + sizeof(struct bpf_hdr), g_linux_rx_slots[i], pkt_len);
+        offset += need;
+    }
+    return (ssize_t)offset;
+}
+
+static void linux_ping_once_iface(const char *ip_str, const char *ifname) {
     if (!ip_str || !ip_str[0]) return;
     int s = socket(AF_INET, SOCK_DGRAM, 0);
     if (s >= 0) {
+        if (ifname && ifname[0]) {
+            (void)setsockopt(s, SOL_SOCKET, SO_BINDTODEVICE, ifname, (socklen_t)(strlen(ifname) + 1));
+        }
         int fl = fcntl(s, F_GETFL, 0);
         if (fl >= 0) fcntl(s, F_SETFL, fl | O_NONBLOCK);
         struct sockaddr_in sin;
@@ -888,14 +1123,24 @@ static void linux_ping_once(const char *ip_str) {
         }
         close(s);
     }
+    if (ifname && ifname[0]) {
+        const char *const argv_if[] = { "ping", "-I", ifname, "-c", "1", "-W", "1", ip_str, NULL };
+        if (linux_run_cmd_quiet(argv_if) == 0) {
+            return;
+        }
+    }
     const char *const argv[] = { "ping", "-c", "1", "-W", "1", ip_str, NULL };
     linux_run_cmd_quiet(argv);
+}
+
+static void linux_ping_once(const char *ip_str) {
+    linux_ping_once_iface(ip_str, NULL);
 }
 
 static int linux_resolve_mac_via_proc_arp(const char *ip_str, const char *expected_iface, uint8_t mac[6], int send_ping) {
     if (!ip_str || !ip_str[0]) return -1;
     if (send_ping) {
-        linux_ping_once(ip_str);
+        linux_ping_once_iface(ip_str, expected_iface);
         usleep(120000);
     }
     FILE *f = fopen("/proc/net/arp", "r");

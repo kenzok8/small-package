@@ -1,0 +1,201 @@
+<%+header%>
+
+<h2 name="content"><%:夸克网盘挂载 - 日志%></h2>
+
+<!--
+  独立日志页：1 秒自动刷新、按级别筛选、日志设置都在本页。
+  不用 cbi 两列布局（Argon 会固定成 23rem 右对齐），用自己的 .qm-* 结构。
+-->
+<style type="text/css">
+	.qm-body { padding: .2rem 1.25rem .9rem 1.25rem; }
+	.qm-row { display: flex; align-items: baseline; padding: .3rem 0; line-height: 1.8; }
+	.qm-label { flex: 0 0 9rem; max-width: 9rem; color: #525f7f; font-weight: 600; }
+	.qm-value { flex: 1 1 auto; min-width: 0; word-wrap: break-word; overflow-wrap: anywhere; }
+	.qm-sub { display: block; color: #8898aa; font-size: .85em; line-height: 1.5; margin-top: .1rem; }
+	.qm-block { padding: .3rem 0 .5rem 0; }
+	.qm-block .cbi-button { margin: 0 .4rem .4rem 0; }
+	.qm-pre { margin: .3rem 0 0 0; height: 60vh; min-height: 320px; overflow: auto; background: #111;
+		color: #ddd; padding: .6rem .8rem; font-size: 12px; line-height: 1.5;
+		border-radius: 4px; white-space: pre-wrap; word-break: break-all; font-family: monospace; }
+	.qm-log-E { color: #ff6b6b; }
+	.qm-log-W { color: #ffa94d; }
+	.qm-log-I { color: #74c0fc; }
+	.qm-log-D { color: #adb5bd; }
+	.qm-filter { display: inline-block; padding: 3px 10px; margin: 0 4px 4px 0; cursor: pointer;
+		border: 1px solid #ccc; border-radius: 4px; background: #f8f9fa; font-size: 13px; }
+	.qm-filter.active { background: #4361ee; color: #fff; border-color: #4361ee; }
+	.qm-toggle { display: inline-block; padding: 3px 10px; margin-left: 6px; cursor: pointer;
+		border: 1px solid #ccc; border-radius: 4px; background: #f8f9fa; font-size: 13px; }
+	@media screen and (max-width: 600px) {
+		.qm-row { display: block; }
+		.qm-label { max-width: none; }
+	}
+</style>
+
+<% if flash and flash ~= "" then %>
+<fieldset class="cbi-section">
+	<div class="qm-body">
+		<div class="alert-message <% if flash_kind == "error" then %>warning<% else %>success<% end %>"
+		     style="margin:0"><%=pcdata(flash)%></div>
+	</div>
+</fieldset>
+<% end %>
+
+<script type="text/javascript">//<![CDATA[
+	var qm_level = 'all';
+	var qm_timer = null;
+	var qm_paused = false;
+	var qm_token = '<%=pcdata(token or '')%>';
+
+	// 自绘确认框：原生 confirm() 在某些浏览器/远程会话会同步阻塞甚至挂起，
+	// 改用非阻塞 DOM 弹层，点确定才继续。
+	function qm_ask(msg, onOk) {
+		var old = document.getElementById('qm_ask_mask');
+		if (old) old.parentNode.removeChild(old);
+		var mask = document.createElement('div');
+		mask.id = 'qm_ask_mask';
+		mask.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;' +
+			'background:rgba(0,0,0,.45);z-index:99999;display:flex;' +
+			'align-items:center;justify-content:center';
+		var box = document.createElement('div');
+		box.style.cssText = 'background:#fff;color:#333;max-width:420px;width:90%;' +
+			'padding:20px 22px;border-radius:6px;box-shadow:0 8px 30px rgba(0,0,0,.3);' +
+			'font-size:14px;line-height:1.6';
+		var p = document.createElement('div');
+		p.textContent = msg;
+		p.style.cssText = 'margin-bottom:18px;word-break:break-word';
+		var bar = document.createElement('div');
+		bar.style.cssText = 'text-align:right';
+		var cancel = document.createElement('input');
+		cancel.type = 'button'; cancel.className = 'cbi-button'; cancel.value = '<%:取消%>';
+		cancel.style.cssText = 'margin-right:8px';
+		cancel.onclick = function() { mask.parentNode.removeChild(mask); };
+		var ok = document.createElement('input');
+		ok.type = 'button'; ok.className = 'cbi-button cbi-button-apply'; ok.value = '<%:确定%>';
+		ok.onclick = function() { mask.parentNode.removeChild(mask); if (typeof onOk === 'function') onOk(); };
+		bar.appendChild(cancel); bar.appendChild(ok);
+		box.appendChild(p); box.appendChild(bar);
+		mask.appendChild(box); document.body.appendChild(mask); ok.focus();
+	}
+
+	function qm_clearlog() {
+		qm_ask('<%:确定清空全部日志？%>', function() {
+			// 后端是 post() 端点，GET 过去必然 405；必须带 token 走 POST 表单提交
+			var f = document.getElementById('qm_clearlog_form');
+			if (f) f.submit();
+		});
+	}
+
+	// 拉取日志（服务端按级别过滤），保留滚动位置
+	function qm_tail(manual) {
+		var x = new XMLHttpRequest();
+		x.open('POST', '<%=url("admin/nas/quarkopen/log")%>', true);
+		x.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
+		x.onreadystatechange = function() {
+			if (x.readyState != 4 || x.status != 200) return;
+			var box = document.getElementById('qm_logbox');
+			if (!box) return;
+			var atBottom = (box.scrollTop + box.clientHeight >= box.scrollHeight - 20);
+			// 网盘文件名会进日志（路径、错误信息），用 innerHTML 渲染就是存储型 XSS：
+			// 管理员打开日志页即执行脚本。这里一律 textContent；
+			// #qm_logbox 的 .qm-pre 已有 white-space: pre-wrap，换行不受影响。
+			box.textContent = x.responseText || '(空)';
+			if (atBottom || manual) box.scrollTop = box.scrollHeight;
+			var st = document.getElementById('qm_status');
+			if (st) st.textContent = new Date().toLocaleTimeString();
+		};
+		x.send('token=' + encodeURIComponent(qm_token) + '&level=' + encodeURIComponent(qm_level));
+	}
+
+	function qm_set_level(lv, el) {
+		qm_level = lv;
+		var bs = document.querySelectorAll('.qm-filter');
+		for (var i = 0; i < bs.length; i++) bs[i].classList.remove('active');
+		if (el) el.classList.add('active');
+		qm_tail(true);
+	}
+
+	function qm_toggle() {
+		qm_paused = !qm_paused;
+		var b = document.getElementById('qm_toggle_btn');
+		if (b) b.textContent = qm_paused ? '<%:继续刷新%>' : '<%:暂停刷新%>';
+	}
+
+	function qm_init() {
+		// 默认"全部"高亮
+		var all = document.querySelector('.qm-filter[data-lv="all"]');
+		if (all) all.classList.add('active');
+		qm_tail(true);
+		qm_timer = setInterval(function() { if (!qm_paused) qm_tail(false); }, 1000);
+	}
+	window.addEventListener('load', qm_init);
+//]]></script>
+
+<!-- 日志设置表单：独立 form，带 token -->
+<form id="qm_log_form" method="post" action="<%=url('admin/nas/quarkopen/logsave')%>">
+<input type="hidden" name="token" value="<%=pcdata(token or '')%>" />
+
+<fieldset class="cbi-section">
+	<h3><%:日志设置%></h3>
+	<div class="qm-body">
+		<div class="qm-row">
+			<div class="qm-label"><%:日志级别%></div>
+			<div class="qm-value">
+				<select name="log_level">
+					<option value="error" <%=loglevel == 'error' and 'selected="selected"' or ''%>><%:仅错误%></option>
+					<option value="warn"  <%=loglevel == 'warn' and 'selected="selected"' or ''%>><%:警告及以上%></option>
+					<option value="info"  <%=loglevel == 'info' and 'selected="selected"' or ''%>><%:常规（推荐）%></option>
+					<option value="debug" <%=loglevel == 'debug' and 'selected="selected"' or ''%>><%:调试（很啰嗦）%></option>
+				</select>
+				<span class="qm-sub"><%:一般情况下用「常规」即可；排查问题时再临时调到「调试」。%></span>
+			</div>
+		</div>
+		<div class="qm-row">
+			<div class="qm-label"><%:日志文件%></div>
+			<div class="qm-value">
+				<input type="text" name="log_file" value="<%=pcdata(logfile or '')%>" />
+				<span class="qm-sub"><%:注意 /var 是内存盘，重启会清空。要长期保存请改到 /mnt 下的路径。%></span>
+			</div>
+		</div>
+		<div class="qm-row">
+			<div class="qm-label"><%:日志大小上限（KB）%></div>
+			<div class="qm-value">
+				<input type="text" name="log_max_kb" value="<%=pcdata(logmaxkb or '1024')%>" />
+				<span class="qm-sub"><%:超过后自动保留最新的一半日志。填 0 表示不限（不建议，可能占满 /var）。%></span>
+			</div>
+		</div>
+		<div class="qm-block">
+			<input type="submit" class="cbi-button cbi-button-apply" value="<%:保存设置%>" />
+			<input type="button" class="cbi-button cbi-button-reset" value="<%:清空日志%>"
+				onclick="qm_clearlog()" />
+		</div>
+	</div>
+</fieldset>
+</form>
+
+<!--
+	清空日志：后端是 post("action_clearlog")，GET 过去必然 405。
+	这里放一个隐藏表单，确认后 submit()（与上面的 logsave 表单同样带 token）。
+	注意不能嵌在 qm_log_form 里：HTML 不允许嵌套 form。
+-->
+<form id="qm_clearlog_form" method="post" action="<%=url('admin/nas/quarkopen/clearlog')%>" style="display:none">
+<input type="hidden" name="token" value="<%=pcdata(token or '')%>" />
+</form>
+
+<fieldset class="cbi-section">
+	<h3><%:实时日志%> <span style="font-size:12px;font-weight:normal;color:#8898aa">
+		每 1 秒刷新 · 最近更新 <span id="qm_status">-</span></span></h3>
+	<div class="qm-body">
+		<div class="qm-block">
+			<span class="qm-filter" data-lv="all"  onclick="qm_set_level('all', this)"><%:全部%></span>
+			<span class="qm-filter" data-lv="E"    onclick="qm_set_level('E', this)"><%:错误%></span>
+			<span class="qm-filter" data-lv="W"    onclick="qm_set_level('W', this)"><%:警告%></span>
+			<span class="qm-filter" data-lv="I"    onclick="qm_set_level('I', this)"><%:信息%></span>
+			<span class="qm-filter" data-lv="D"    onclick="qm_set_level('D', this)"><%:调试%></span>
+			<span class="qm-toggle" id="qm_toggle_btn" onclick="qm_toggle()"><%:暂停刷新%></span>
+		</div>
+		<pre id="qm_logbox" class="qm-pre"><%=pcdata(logtail or '(空)')%></pre>
+	</div>
+</fieldset>
+
+<%+footer%>
