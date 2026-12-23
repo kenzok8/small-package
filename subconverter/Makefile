@@ -29,12 +29,13 @@ define Package/subconverter
   CATEGORY:=Utilities
   TITLE:=Utility to convert between various proxy subscription format
   URL:=https://github.com/tindy2013/subconverter
-  DEPENDS:=+libatomic +libcron +libcurl +libevent2 +libpcre2 \
-    +libquickjs +libstdcpp +libyaml-cpp
+  DEPENDS:=+libcron +libcurl +libevent2 +libpcre2 \
+    +libquickjs +libstdcpp +libyaml-cpp $(ATOMIC64_DEPENDS)
 endef
 
-# mips(el) & glibc require it
-CMAKE_OPTIONS+= -DCMAKE_EXE_LINKER_FLAGS="-latomic"
+ifneq ($(CONFIG_HAS_ATOMIC64),y)
+  CMAKE_OPTIONS+= -DCMAKE_EXE_LINKER_FLAGS="-latomic"
+endif
 
 TARGET_CXXFLAGS := $(filter-out -O%,$(TARGET_CXXFLAGS)) -O3
 TARGET_CXXFLAGS += -Wall -Wextra
