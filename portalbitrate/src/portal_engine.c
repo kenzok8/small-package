@@ -1,4 +1,4 @@
-/* SYNCED FROM portal-engine-core v0.2.1 — DO NOT EDIT DIRECTLY */
+/* SYNCED FROM portal-engine-core v0.2.2 — DO NOT EDIT DIRECTLY */
 #ifdef __linux__
 #define _GNU_SOURCE
 #endif
@@ -23,6 +23,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <ifaddrs.h>
+#include <poll.h>
 #if defined(__APPLE__) && !defined(__linux__)
 #include <sys/sysctl.h>
 #include <net/bpf.h>
@@ -31,7 +32,6 @@
 #elif defined(__linux__)
 #include "platform_linux.h"
 #ifdef PORTAL_ENABLE_NFQUEUE
-#include <poll.h>
 #include "nfqueue_linux.h"
 #endif
 #endif
@@ -163,6 +163,48 @@ static const char *platform_guard_status_str(void);
 static double monotonic_seconds(void);
 static void emit_event(const char *fmt, ...);
 
+static void json_escape_str(const char *src, char *dst, size_t cap) {
+    if (!dst || cap == 0) return;
+    if (!src) {
+        dst[0] = '\0';
+        return;
+    }
+    size_t di = 0;
+    for (size_t si = 0; src[si] && di + 2 < cap; si++) {
+        unsigned char c = (unsigned char)src[si];
+        if (c == '"' || c == '\\') {
+            if (di + 3 >= cap) break;
+            dst[di++] = '\\';
+            dst[di++] = (char)c;
+        } else if (c == '\n') {
+            if (di + 3 >= cap) break;
+            dst[di++] = '\\';
+            dst[di++] = 'n';
+        } else if (c == '\r') {
+            if (di + 3 >= cap) break;
+            dst[di++] = '\\';
+            dst[di++] = 'r';
+        } else if (c == '\t') {
+            if (di + 3 >= cap) break;
+            dst[di++] = '\\';
+            dst[di++] = 't';
+        } else if (c < 0x20) {
+            dst[di++] = ' ';
+        } else {
+            dst[di++] = (char)c;
+        }
+    }
+    dst[di] = '\0';
+}
+
+static uint64_t platform_rx_trunc_drops(void) {
+#ifdef __linux__
+    return linux_rx_trunc_drops();
+#else
+    return 0ULL;
+#endif
+}
+
 #ifdef PORTAL_ROLE_GATEWAY
 #include "router_daemon.h"
 #else
@@ -188,7 +230,7 @@ static int engine_is_nat_port_idx_reserved(int idx) {
 }
 
 static void emit_event(const char *fmt, ...) {
-    char ev_buf[512];
+    char ev_buf[1024];
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(ev_buf, sizeof(ev_buf), fmt, ap);
@@ -834,6 +876,95 @@ typedef struct {
     uint32_t dbg_udp_other_logged;
     uint32_t dbg_ipv6_logged;
 } BurstDiagStats;
+
+typedef struct {
+    const char *phase;
+    const char *result;
+    const char *mode;
+    int weak;
+    double elapsed;
+    int ps5_alive;
+    int has_ps5_mac;
+    int has_portal_mac;
+    const BurstDiagStats *bstat;
+    uint64_t udp9296_override;
+    uint64_t udp9296_large_override;
+    uint64_t launchspec_patched;
+    const char *launchspec_miss;
+    uint64_t stream_pkts_out;
+    uint64_t stream_pkts_in;
+    uint64_t write_err;
+    int last_errno;
+} DiagFunnelSnap;
+
+static void emit_diag_funnel(const DiagFunnelSnap *s) {
+    if (!s) return;
+#ifdef PORTAL_ROLE_GATEWAY
+    const char *role_str = "gateway";
+#else
+    const char *role_str = "bypass";
+#endif
+    char miss_trunc[97] = "";
+    char miss_esc[192] = "";
+    if (s->launchspec_miss && s->launchspec_miss[0]) {
+        snprintf(miss_trunc, sizeof(miss_trunc), "%.96s", s->launchspec_miss);
+        json_escape_str(miss_trunc, miss_esc, sizeof(miss_esc));
+    }
+    char guard_esc[96] = "";
+    json_escape_str(platform_guard_status_str(), guard_esc, sizeof(guard_esc));
+
+    uint64_t bcast9302 = 0, arp_who_has = 0, arp_reply = 0, fwd_out = 0;
+    uint64_t tcp9295 = 0, tcp9295_syn = 0, udp9296 = s->udp9296_override;
+    uint64_t udp9296_large = s->udp9296_large_override, ipv6_rp = 0;
+    if (s->bstat) {
+        bcast9302 = s->bstat->bcast_ddp_cnt;
+        arp_who_has = s->bstat->portal_who_has_ps5_cnt;
+        arp_reply = s->bstat->portal_arp_reply_cnt;
+        fwd_out = s->bstat->fwd_out;
+        tcp9295 = s->bstat->tcp9295_cnt;
+        tcp9295_syn = s->bstat->tcp9295_syn_cnt;
+        udp9296 = s->bstat->udp9296_cnt;
+        udp9296_large = s->bstat->udp9296_large_cnt;
+        ipv6_rp = s->bstat->ipv6_rp_cnt;
+    }
+
+    emit_event(
+        "{\"type\":\"diag_funnel\",\"ts\":%lld,\"role\":\"%s\",\"mode\":\"%s\",\"guard\":\"%s\","
+        "\"phase\":\"%s\",\"result\":\"%s\",\"weak\":%d,\"elapsed\":%.1f,"
+        "\"ps5_alive\":%d,\"has_ps5_mac\":%d,\"has_portal_mac\":%d,"
+        "\"bcast9302\":%llu,\"arp_who_has\":%llu,\"arp_reply\":%llu,\"fwd_out\":%llu,"
+        "\"tcp9295\":%llu,\"tcp9295_syn\":%llu,\"udp9296\":%llu,\"udp9296_large\":%llu,"
+        "\"patched\":%llu,\"miss\":\"%s\",\"stream_out\":%llu,\"stream_in\":%llu,"
+        "\"ipv6_rp\":%llu,\"write_err\":%llu,\"last_errno\":%d,\"trunc_drops\":%llu}",
+        (long long)time(NULL),
+        role_str,
+        s->mode ? s->mode : "direct",
+        guard_esc,
+        s->phase ? s->phase : "",
+        s->result ? s->result : "",
+        s->weak ? 1 : 0,
+        s->elapsed >= 0.0 ? s->elapsed : 0.0,
+        s->ps5_alive ? 1 : 0,
+        s->has_ps5_mac ? 1 : 0,
+        s->has_portal_mac ? 1 : 0,
+        (unsigned long long)bcast9302,
+        (unsigned long long)arp_who_has,
+        (unsigned long long)arp_reply,
+        (unsigned long long)fwd_out,
+        (unsigned long long)tcp9295,
+        (unsigned long long)tcp9295_syn,
+        (unsigned long long)udp9296,
+        (unsigned long long)udp9296_large,
+        (unsigned long long)s->launchspec_patched,
+        miss_esc,
+        (unsigned long long)s->stream_pkts_out,
+        (unsigned long long)s->stream_pkts_in,
+        (unsigned long long)ipv6_rp,
+        (unsigned long long)s->write_err,
+        s->last_errno,
+        (unsigned long long)platform_rx_trunc_drops()
+    );
+}
 
 static int is_ddp_9302_payload(const uint8_t *buf, size_t len) {
     if (!buf) return 0;
@@ -2417,6 +2548,177 @@ static void self_heal_stale_state_if_needed(void) {
     g_has_portal_mac = saved_has_portal;
 }
 
+static void bind_probe_socket_iface(int fd, const char *iface) {
+    if (fd < 0 || !iface || !iface[0]) return;
+#ifdef __linux__
+    (void)setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, iface, (socklen_t)strlen(iface));
+#elif defined(__APPLE__)
+    unsigned int idx = if_nametoindex(iface);
+    if (idx > 0) {
+        (void)setsockopt(fd, IPPROTO_IP, IP_BOUND_IF, &idx, sizeof(idx));
+    }
+#endif
+}
+
+static void trim_ddp_value(const char *start, size_t len, char *out, size_t cap) {
+    if (!out || cap == 0) return;
+    out[0] = '\0';
+    while (len > 0 && (*start == ' ' || *start == '\t' || *start == '\r' || *start == '\n')) {
+        start++;
+        len--;
+    }
+    while (len > 0 && (start[len - 1] == ' ' || start[len - 1] == '\t' ||
+                       start[len - 1] == '\r' || start[len - 1] == '\n')) {
+        len--;
+    }
+    if (len >= cap) len = cap - 1;
+    memcpy(out, start, len);
+    out[len] = '\0';
+}
+
+/* 只读单播 DDP 9302 验活（非 root 可跑）；开机态补测一次 TCP 9295 确认远程游玩服务监听 */
+static int run_probe_ps5(const char *ip_str, const char *iface) {
+    uint32_t target_ip = 0;
+    char ip_esc[64] = "";
+    json_escape_str(ip_str ? ip_str : "", ip_esc, sizeof(ip_esc));
+    if (!ip_str || !is_valid_unicast_ipv4(ip_str, &target_ip)) {
+        printf("{\"ip\":\"%s\",\"ddp_ok\":0,\"state\":\"invalid_ip\",\"tcp9295_ok\":-1,\"host_name\":\"\",\"host_type\":\"\",\"rtt_ms\":0.0}\n",
+               ip_esc);
+        fflush(stdout);
+        return 1;
+    }
+
+    int ddp_ok = 0;
+    int is_standby = 0;
+    int tcp9295_ok = -1;
+    double rtt_ms = 0.0;
+    char host_name[128] = "";
+    char host_type[64] = "";
+
+    int ufd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (ufd >= 0) {
+        int fl = fcntl(ufd, F_GETFL, 0);
+        if (fl >= 0) (void)fcntl(ufd, F_SETFL, fl | O_NONBLOCK);
+        bind_probe_socket_iface(ufd, iface);
+
+        struct sockaddr_in dst;
+        memset(&dst, 0, sizeof(dst));
+        dst.sin_family = AF_INET;
+        dst.sin_port = htons(9302);
+        dst.sin_addr.s_addr = target_ip;
+
+        static const char ddp_req[] = "SRCH * HTTP/1.1\ndevice-discovery-protocol-version:00030010\n";
+        double t0 = monotonic_seconds();
+        double deadline = t0 + 0.45;
+        int retried = 0;
+        (void)sendto(ufd, ddp_req, sizeof(ddp_req) - 1, 0, (struct sockaddr *)&dst, sizeof(dst));
+
+        while (1) {
+            double now = monotonic_seconds();
+            if (now >= deadline) break;
+            if (!retried && (now - t0) >= 0.15) {
+                retried = 1;
+                (void)sendto(ufd, ddp_req, sizeof(ddp_req) - 1, 0, (struct sockaddr *)&dst, sizeof(dst));
+            }
+            int wait_ms = (int)((deadline - now) * 1000.0);
+            if (!retried && (now - t0) < 0.15) {
+                int to_retry = (int)((0.15 - (now - t0)) * 1000.0);
+                if (to_retry < wait_ms) wait_ms = to_retry;
+            }
+            if (wait_ms < 5) wait_ms = 5;
+            if (wait_ms > 50) wait_ms = 50;
+
+            struct pollfd pfd;
+            pfd.fd = ufd;
+            pfd.events = POLLIN;
+            pfd.revents = 0;
+            if (poll(&pfd, 1, wait_ms) <= 0 || !(pfd.revents & POLLIN)) continue;
+
+            uint8_t buf[2048];
+            struct sockaddr_in from;
+            socklen_t from_len = sizeof(from);
+            ssize_t nr = recvfrom(ufd, buf, sizeof(buf) - 1, 0, (struct sockaddr *)&from, &from_len);
+            if (nr <= 0 || from.sin_addr.s_addr != target_ip) continue;
+
+            buf[nr] = '\0';
+            rtt_ms = (monotonic_seconds() - t0) * 1000.0;
+            if (rtt_ms < 0.0) rtt_ms = 0.0;
+            ddp_ok = 1;
+
+            const char *p = (const char *)buf;
+            const char *end = p + nr;
+            int line_idx = 0;
+            while (p < end) {
+                const char *nl = memchr(p, '\n', (size_t)(end - p));
+                size_t l_len = nl ? (size_t)(nl - p) : (size_t)(end - p);
+                if (line_idx == 0) {
+                    for (size_t i = 0; i + 3 <= l_len; i++) {
+                        if (p[i] == '6' && p[i + 1] == '2' && p[i + 2] == '0') {
+                            is_standby = 1;
+                            break;
+                        }
+                    }
+                } else {
+                    if (ci_starts_with((const uint8_t *)p, l_len, "host-name:")) {
+                        trim_ddp_value(p + 10, l_len - 10, host_name, sizeof(host_name));
+                    } else if (ci_starts_with((const uint8_t *)p, l_len, "host-type:")) {
+                        trim_ddp_value(p + 10, l_len - 10, host_type, sizeof(host_type));
+                    }
+                }
+                line_idx++;
+                if (!nl) break;
+                p = nl + 1;
+            }
+            break;
+        }
+        close(ufd);
+    }
+
+    if (ddp_ok && !is_standby) {
+        tcp9295_ok = 0;
+        int tfd = socket(AF_INET, SOCK_STREAM, 0);
+        if (tfd >= 0) {
+            int fl = fcntl(tfd, F_GETFL, 0);
+            if (fl >= 0) (void)fcntl(tfd, F_SETFL, fl | O_NONBLOCK);
+            bind_probe_socket_iface(tfd, iface);
+
+            struct sockaddr_in tdst;
+            memset(&tdst, 0, sizeof(tdst));
+            tdst.sin_family = AF_INET;
+            tdst.sin_port = htons(9295);
+            tdst.sin_addr.s_addr = target_ip;
+
+            int rc = connect(tfd, (struct sockaddr *)&tdst, sizeof(tdst));
+            if (rc == 0) {
+                tcp9295_ok = 1;
+            } else if (errno == EINPROGRESS) {
+                struct pollfd tpfd;
+                tpfd.fd = tfd;
+                tpfd.events = POLLOUT;
+                tpfd.revents = 0;
+                if (poll(&tpfd, 1, 300) > 0 && (tpfd.revents & (POLLOUT | POLLERR | POLLHUP))) {
+                    int so_err = 0;
+                    socklen_t err_len = sizeof(so_err);
+                    if (getsockopt(tfd, SOL_SOCKET, SO_ERROR, &so_err, &err_len) == 0 && so_err == 0) {
+                        tcp9295_ok = 1;
+                    }
+                }
+            }
+            close(tfd);
+        }
+    }
+
+    char name_esc[256] = "";
+    char type_esc[128] = "";
+    json_escape_str(host_name, name_esc, sizeof(name_esc));
+    json_escape_str(host_type, type_esc, sizeof(type_esc));
+    const char *state_str = ddp_ok ? (is_standby ? "standby" : "awake") : "unreachable";
+    printf("{\"ip\":\"%s\",\"ddp_ok\":%d,\"state\":\"%s\",\"tcp9295_ok\":%d,\"host_name\":\"%s\",\"host_type\":\"%s\",\"rtt_ms\":%.1f}\n",
+           ip_esc, ddp_ok, state_str, tcp9295_ok, name_esc, type_esc, rtt_ms);
+    fflush(stdout);
+    return 0;
+}
+
 #if defined(__linux__) && defined(PORTAL_ENABLE_NFQUEUE)
 static int run_l3_nfqueue_mode(const char *profile_num) {
     int nfq_fd = linux_nfq_open(LINUX_NFQ_QUEUE_NUM);
@@ -2443,6 +2745,10 @@ static int run_l3_nfqueue_mode(const char *profile_num) {
     int streaming_active = 0;
     double last_pkt_at = 0.0;
     double next_ct_check_at = 0.0;
+    double l3_session_start = 0.0;
+    double l3_next_miss_emit = 0.0;
+    uint64_t l3_udp9296_cnt = 0;
+    uint64_t l3_udp9296_large_cnt = 0;
     uint8_t seen_seqs[32][8];
     int unique_seqs = 0;
     uint8_t rx_buf[65536];
@@ -2475,8 +2781,23 @@ static int run_l3_nfqueue_mode(const char *profile_num) {
                 next_ct_check_at = now_s + 3.0;
                 int ct_alive = linux_nfq_conntrack_udp9296_active(g_portal_ip, g_ps5_ip);
                 if (ct_alive == 0 || (ct_alive < 0 && (now_s - last_pkt_at) >= 60.0)) {
+                    DiagFunnelSnap fs;
+                    memset(&fs, 0, sizeof(fs));
+                    fs.phase = "stream_end";
+                    fs.result = "l3_ended";
+                    fs.mode = "l3";
+                    fs.elapsed = (l3_session_start > 0.0) ? (now_s - l3_session_start) : 0.0;
+                    fs.ps5_alive = 1;
+                    fs.udp9296_override = l3_udp9296_cnt;
+                    fs.udp9296_large_override = l3_udp9296_large_cnt;
+                    fs.launchspec_patched = (uint64_t)unique_seqs;
+                    emit_diag_funnel(&fs);
+
                     streaming_active = 0;
                     unique_seqs = 0;
+                    l3_udp9296_cnt = 0;
+                    l3_udp9296_large_cnt = 0;
+                    l3_session_start = 0.0;
                     next_ct_check_at = 0.0;
                     emit_event("{\"type\":\"state\",\"state\":\"watching\",\"result\":\"l3_nfqueue\"}");
                     fflush(stdout);
@@ -2528,6 +2849,8 @@ static int run_l3_nfqueue_mode(const char *profile_num) {
                             next_ct_check_at = 0.0;
                             uint8_t *payload = (uint8_t *)udp + sizeof(struct udp_header);
                             size_t payload_len = udp_len - sizeof(struct udp_header);
+                            l3_udp9296_cnt++;
+                            if (payload_len >= 1000) l3_udp9296_large_cnt++;
                             char diag_buf[192] = "";
                             if (mutate_launchspec(payload, payload_len, profile_num,
                                                   (payload_len >= 1000) ? diag_buf : NULL, sizeof(diag_buf))) {
@@ -2559,10 +2882,36 @@ static int run_l3_nfqueue_mode(const char *profile_num) {
                                 }
                                 if (!streaming_active) {
                                     streaming_active = 1;
+                                    l3_session_start = monotonic_seconds();
+                                    DiagFunnelSnap fs;
+                                    memset(&fs, 0, sizeof(fs));
+                                    fs.phase = "l3_active";
+                                    fs.result = "streaming";
+                                    fs.mode = "l3";
+                                    fs.ps5_alive = 1;
+                                    fs.udp9296_override = l3_udp9296_cnt;
+                                    fs.udp9296_large_override = l3_udp9296_large_cnt;
+                                    fs.launchspec_patched = (uint64_t)unique_seqs;
+                                    emit_diag_funnel(&fs);
                                     emit_event("{\"type\":\"state\",\"state\":\"streaming\",\"bitrate\":\"%s\",\"mode\":\"l3\"}", profile_num);
                                     fflush(stdout);
                                 }
                             } else if (payload_len >= 1000 && diag_buf[0]) {
+                                double now_p = monotonic_seconds();
+                                if (now_p >= l3_next_miss_emit) {
+                                    l3_next_miss_emit = now_p + 5.0;
+                                    DiagFunnelSnap fs;
+                                    memset(&fs, 0, sizeof(fs));
+                                    fs.phase = "l3_miss";
+                                    fs.result = "unmatched";
+                                    fs.mode = "l3";
+                                    fs.ps5_alive = 1;
+                                    fs.udp9296_override = l3_udp9296_cnt;
+                                    fs.udp9296_large_override = l3_udp9296_large_cnt;
+                                    fs.launchspec_patched = (uint64_t)unique_seqs;
+                                    fs.launchspec_miss = diag_buf;
+                                    emit_diag_funnel(&fs);
+                                }
                                 debug_log("L3 UDP/9296 未命中 LaunchSpec (plen=%zu, %s)", payload_len, diag_buf);
                             }
                         }
@@ -2593,6 +2942,8 @@ int main(int argc, char *argv[]) {
 
     char ps5_ip_str[64] = "";
     char portal_ip_str[64] = "";
+    char probe_ps5_ip[64] = "";
+    char probe_ps5_iface[32] = "";
     char ps5_mac_arg[32] = "";
     char portal_mac_arg[32] = "";
 #ifdef PORTAL_ROLE_GATEWAY
@@ -2682,6 +3033,11 @@ int main(int argc, char *argv[]) {
             const char *mode = argv[++i];
             if (strcmp(mode, "on") == 0) clamshell_cmd = 1;
             else if (strcmp(mode, "off") == 0) clamshell_cmd = 0;
+        } else if (strcmp(argv[i], "--probe-ps5") == 0 && i + 1 < argc) {
+            snprintf(probe_ps5_ip, sizeof(probe_ps5_ip), "%s", argv[++i]);
+            if (i + 1 < argc && argv[i + 1][0] != '-') {
+                snprintf(probe_ps5_iface, sizeof(probe_ps5_iface), "%s", argv[++i]);
+            }
         }
     }
 
@@ -2704,6 +3060,10 @@ int main(int argc, char *argv[]) {
             return 1;
         }
         return set_clamshell_keepawake(clamshell_cmd) == 0 ? 0 : 1;
+    }
+
+    if (probe_ps5_ip[0]) {
+        return run_probe_ps5(probe_ps5_ip, probe_ps5_iface[0] ? probe_ps5_iface : g_iface);
     }
 
     if (stop_existing) {
@@ -3022,6 +3382,7 @@ int main(int argc, char *argv[]) {
     double preflight_deadline = 0.0;
     double preflight_next_probe = 0.0;
     double burst_deadline = 0.0;
+    double next_funnel_at = start_ts + 2.0;
     double stream_started_at = 0.0;
     double last_stream_udp9296_at = 0.0;
     double stream_ctrl_fin_at = 0.0;
@@ -3269,6 +3630,7 @@ int main(int argc, char *argv[]) {
                     burst_is_weak = 0;
 #endif
                     burst_deadline = now + (burst_is_weak ? 30.0 : 120.0);
+                    next_funnel_at = now + 2.0;
                     arp_tick_count = 0;
                     debug_arp_seen_cnt = 0;
                     first_mutated_announced = 0;
@@ -3338,6 +3700,20 @@ int main(int argc, char *argv[]) {
                         watch_cooldown_until = now + 3.0;
                         debug_log("WATCH_PREFLIGHT 超时(%.1fs): ps5_alive=%d has_ps5_mac=%d has_portal_mac=%d -> 退回 WATCH_IDLE(3s冷却)",
                                   elapsed_win, ps5_liveness_ok, g_has_ps5_mac, g_has_portal_mac);
+                        {
+                            DiagFunnelSnap fs;
+                            memset(&fs, 0, sizeof(fs));
+                            fs.phase = "preflight_timeout";
+                            fs.result = "preflight_timeout";
+                            fs.mode = g_mode_nat ? "compat" : (g_mode_oneway ? "direct" : "twoway");
+                            fs.elapsed = elapsed_win;
+                            fs.ps5_alive = ps5_liveness_ok;
+                            fs.has_ps5_mac = g_has_ps5_mac;
+                            fs.has_portal_mac = g_has_portal_mac;
+                            fs.write_err = write_err_cnt;
+                            fs.last_errno = last_write_errno;
+                            emit_diag_funnel(&fs);
+                        }
                         emit_event("{\"type\":\"state\",\"state\":\"watching\",\"result\":\"preflight_timeout\"}");
                         if (g_parent_pid < 1) {
                             printf("[自动] PS5 未响应在线探测，返回待命\n");
@@ -3356,6 +3732,27 @@ int main(int argc, char *argv[]) {
                     preflight_next_probe = now + probe_interval;
                 }
             } else if (watch_phase == WATCH_ACTIVE_BURST) {
+                if (!burst_is_weak && now >= next_funnel_at) {
+                    next_funnel_at = now + 2.0;
+                    DiagFunnelSnap fs;
+                    memset(&fs, 0, sizeof(fs));
+                    fs.phase = "burst_progress";
+                    fs.result = "running";
+                    fs.mode = g_mode_nat ? "compat" : (g_mode_oneway ? "direct" : "twoway");
+                    fs.weak = 0;
+                    fs.elapsed = now - bstat.started_at;
+                    fs.ps5_alive = ps5_liveness_ok;
+                    fs.has_ps5_mac = g_has_ps5_mac;
+                    fs.has_portal_mac = g_has_portal_mac;
+                    fs.bstat = &bstat;
+                    fs.launchspec_patched = (uint64_t)unique_seqs;
+                    fs.launchspec_miss = first_unmatched_diag;
+                    fs.stream_pkts_out = stream_pkts_out;
+                    fs.stream_pkts_in = stream_pkts_in;
+                    fs.write_err = write_err_cnt;
+                    fs.last_errno = last_write_errno;
+                    emit_diag_funnel(&fs);
+                }
 #ifdef PORTAL_ROLE_BYPASS
                 if (!burst_is_weak && !first_mutated_announced && !firmware_layout_mismatch) {
                     if (bstat.fwd_out == 0 && spoof_started_announced &&
@@ -3405,6 +3802,26 @@ int main(int argc, char *argv[]) {
                                   unique_seqs,
                                   (unsigned long long)bstat.fwd_out,
                                   (unsigned long long)bstat.udp9296_cnt);
+                        {
+                            DiagFunnelSnap fs;
+                            memset(&fs, 0, sizeof(fs));
+                            fs.phase = "burst_end";
+                            fs.result = "direct_released";
+                            fs.mode = "direct";
+                            fs.weak = burst_is_weak;
+                            fs.elapsed = done_now - bstat.started_at;
+                            fs.ps5_alive = ps5_liveness_ok;
+                            fs.has_ps5_mac = g_has_ps5_mac;
+                            fs.has_portal_mac = g_has_portal_mac;
+                            fs.bstat = &bstat;
+                            fs.launchspec_patched = (uint64_t)unique_seqs;
+                            fs.launchspec_miss = first_unmatched_diag;
+                            fs.stream_pkts_out = stream_pkts_out;
+                            fs.stream_pkts_in = stream_pkts_in;
+                            fs.write_err = write_err_cnt;
+                            fs.last_errno = last_write_errno;
+                            emit_diag_funnel(&fs);
+                        }
                         emit_event("{\"type\":\"state\",\"state\":\"watching\",\"result\":\"direct_released\",\"bitrate\":\"%s\",\"mode\":\"direct\"}",
                                    profile_num);
                         if (g_parent_pid < 1) {
@@ -3430,6 +3847,26 @@ int main(int argc, char *argv[]) {
                                   (unsigned long long)bstat.fwd_out,
                                   (unsigned long long)fwd_in,
                                   (unsigned long long)bstat.udp9296_cnt);
+                        {
+                            DiagFunnelSnap fs;
+                            memset(&fs, 0, sizeof(fs));
+                            fs.phase = "burst_end";
+                            fs.result = "streaming";
+                            fs.mode = g_mode_nat ? "compat" : (g_mode_oneway ? "direct" : "twoway");
+                            fs.weak = burst_is_weak;
+                            fs.elapsed = now - bstat.started_at;
+                            fs.ps5_alive = ps5_liveness_ok;
+                            fs.has_ps5_mac = g_has_ps5_mac;
+                            fs.has_portal_mac = g_has_portal_mac;
+                            fs.bstat = &bstat;
+                            fs.launchspec_patched = (uint64_t)unique_seqs;
+                            fs.launchspec_miss = first_unmatched_diag;
+                            fs.stream_pkts_out = stream_pkts_out;
+                            fs.stream_pkts_in = stream_pkts_in;
+                            fs.write_err = write_err_cnt;
+                            fs.last_errno = last_write_errno;
+                            emit_diag_funnel(&fs);
+                        }
                         emit_event("{\"type\":\"state\",\"state\":\"streaming\",\"result\":\"enhanced\",\"bitrate\":%s,\"mode\":\"%s\"}",
                                    profile_num, g_mode_nat ? "compat" : "direct");
                         if (g_parent_pid < 1) {
@@ -3454,6 +3891,7 @@ int main(int argc, char *argv[]) {
                     burst_res = (burst_is_weak && bstat.fwd_out == 0 && bstat.bcast_ddp_cnt == 0) ? "weak_idle" : "timeout";
                 }
                 if (burst_done) {
+                    int was_weak = burst_is_weak;
                     int was_weak_idle = (strcmp(burst_res, "weak_idle") == 0);
                     burst_is_weak = 0;
                     restore_arp_to_direct_ex(0, 0);
@@ -3465,6 +3903,32 @@ int main(int argc, char *argv[]) {
                     idle_heal_remaining = 4;
                     idle_next_heal_at = done_now + 0.30;
                     post_handoff_until = done_now + 1.5;
+
+                    {
+                        const char *funnel_res = was_weak_idle
+                            ? "weak_idle"
+                            : ((strcmp(burst_res, "already_streaming") == 0)
+                                   ? "already_streaming"
+                                   : (firmware_layout_mismatch ? "firmware" : "timeout"));
+                        DiagFunnelSnap fs;
+                        memset(&fs, 0, sizeof(fs));
+                        fs.phase = "burst_end";
+                        fs.result = funnel_res;
+                        fs.mode = g_mode_nat ? "compat" : (g_mode_oneway ? "direct" : "twoway");
+                        fs.weak = was_weak;
+                        fs.elapsed = done_now - bstat.started_at;
+                        fs.ps5_alive = ps5_liveness_ok;
+                        fs.has_ps5_mac = g_has_ps5_mac;
+                        fs.has_portal_mac = g_has_portal_mac;
+                        fs.bstat = &bstat;
+                        fs.launchspec_patched = (uint64_t)unique_seqs;
+                        fs.launchspec_miss = first_unmatched_diag;
+                        fs.stream_pkts_out = stream_pkts_out;
+                        fs.stream_pkts_in = stream_pkts_in;
+                        fs.write_err = write_err_cnt;
+                        fs.last_errno = last_write_errno;
+                        emit_diag_funnel(&fs);
+                    }
 
                     if (was_weak_idle) {
                         cooldown_notify_pending = 0;
@@ -3592,6 +4056,25 @@ int main(int argc, char *argv[]) {
                               end_reason, stream_dur, silence,
                               (unsigned long long)stream_pkts_out,
                               (unsigned long long)stream_pkts_in);
+                    {
+                        DiagFunnelSnap fs;
+                        memset(&fs, 0, sizeof(fs));
+                        fs.phase = "stream_end";
+                        fs.result = end_reason;
+                        fs.mode = g_mode_nat ? "compat" : (g_mode_oneway ? "direct" : "twoway");
+                        fs.elapsed = stream_dur;
+                        fs.ps5_alive = ps5_liveness_ok;
+                        fs.has_ps5_mac = g_has_ps5_mac;
+                        fs.has_portal_mac = g_has_portal_mac;
+                        fs.bstat = &bstat;
+                        fs.launchspec_patched = (uint64_t)unique_seqs;
+                        fs.launchspec_miss = first_unmatched_diag;
+                        fs.stream_pkts_out = stream_pkts_out;
+                        fs.stream_pkts_in = stream_pkts_in;
+                        fs.write_err = write_err_cnt;
+                        fs.last_errno = last_write_errno;
+                        emit_diag_funnel(&fs);
+                    }
                     emit_event("{\"type\":\"stream_ended\",\"reason\":\"%s\",\"duration\":%.1f,\"pkts_out\":%llu,\"pkts_in\":%llu}",
                                end_reason, stream_dur,
                                (unsigned long long)stream_pkts_out,

@@ -132,3 +132,36 @@ msgstr "检测到硬件或软件转发加速（%s）。若高码率握手不生�
 
 msgid "bridge-nf-call-iptables is enabled (1), which may push L2 bridge packets through firewall forward rules."
 msgstr "检测到 bridge-nf-call-iptables=1，网桥二层包可能进入防火墙转发链。"
+
+msgid "Connection Diagnostics"
+msgstr "连接诊断"
+
+msgid "Environment Check"
+msgstr "基础环境检查"
+
+msgid "Re-check"
+msgstr "重新检查"
+
+msgid "Connection Trace"
+msgstr "连接过程诊断"
+
+msgid "Start"
+msgstr "开始诊断"
+
+msgid "Stop"
+msgstr "停止诊断"
+
+msgid "After starting, disconnect and reconnect PS Portal once to trace the handshake."
+msgstr "点击开始后，请在 PS Portal 断开并重新连接一次 PS5。"
+
+msgid "Streaming is active; disconnect PS Portal before starting diagnostics."
+msgstr "当前正在串流，请先断开 PS Portal 再开始诊断。"
+
+msgid "Copy Diagnostic Info"
+msgstr "复制诊断信息"
+
+msgid "Access tokens and public IPs are automatically redacted."
+msgstr "已自动隐藏访问令牌与公网 IP。"
+
+msgid "Unsaved configuration changes detected. Save & Apply first so diagnostics use the latest settings."
+msgstr "检测到未保存的配置改动，请先「保存并应用」再运行诊断。"

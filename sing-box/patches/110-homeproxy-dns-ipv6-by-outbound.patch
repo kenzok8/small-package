@@ -294,7 +294,7 @@ so switching nodes does not leave a filtered answer in the DNS cache.
  
 --- a/protocol/group/urltest.go
 +++ b/protocol/group/urltest.go
-@@ -106,6 +106,9 @@ func (s *URLTest) All() []string {
+@@ -99,6 +99,9 @@ func (s *URLTest) All() []string {
  }
  
  func (s *URLTest) Selected(network string) adapter.Outbound {

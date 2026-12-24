@@ -1,18 +1,20 @@
 #!/bin/sh
 
 HELPER="/usr/libexec/portalbitrate-helper"
+STATE_DIR="/var/run/portalbitrate"
+DIAG_STATE_FILE="$STATE_DIR/diag_session.state"
 
 case "$1" in
 	list)
-		printf '{"status":{},"ifaces":{},"diag":{},"action":{"op":"str"}}\n'
+		printf '{"status":{},"ifaces":{},"diag":{},"diag_static":{},"diag_poll":{},"action":{"op":"str","mode":"str","keep_running":"int"}}\n'
 		;;
 	call)
 		case "$2" in
 			status)
-				"$HELPER" status
+				"$HELPER" status 2>/dev/null || printf '{"alive_pid":0,"running":false,"engine":null,"log":""}\n'
 				;;
 			ifaces)
-				"$HELPER" ifaces
+				"$HELPER" ifaces 2>/dev/null || printf '{"ifaces":[]}\n'
 				;;
 			diag)
 				. /usr/share/libubox/jshn.sh
@@ -20,6 +22,20 @@ case "$1" in
 				json_init
 				json_add_string report "$report"
 				json_dump
+				;;
+			diag_static)
+				out=$("$HELPER" diag_static 2>/dev/null || true)
+				case "$out" in
+					\{*\}) printf '%s\n' "$out" ;;
+					*) printf '{"server_ts":%s,"summary":{},"checks":[]}\n' "$(date +%s 2>/dev/null || echo 0)" ;;
+				esac
+				;;
+			diag_poll)
+				out=$("$HELPER" diag_poll 2>/dev/null || true)
+				case "$out" in
+					\{*\}) printf '%s\n' "$out" ;;
+					*) printf '{"server_ts":%s,"alive_pid":0,"running":false,"config":{},"engine":null,"diag_funnel":null,"log":""}\n' "$(date +%s 2>/dev/null || echo 0)" ;;
+				esac
 				;;
 			action)
 				input=$(cat 2>/dev/null || true)
@@ -55,6 +71,7 @@ case "$1" in
 						fi
 						;;
 					stop)
+						rm -f "$DIAG_STATE_FILE"
 						uci -q set portalbitrate.main.enabled=0
 						uci -q commit portalbitrate
 						/etc/init.d/portalbitrate stop </dev/null >/dev/null 2>&1 || true
@@ -63,6 +80,97 @@ case "$1" in
 					clear_log)
 						"$HELPER" clear_log >/dev/null 2>&1 || true
 						printf '{"ok":true,"op":"clear_log"}\n'
+						;;
+					diag_start)
+						v_err=$("$HELPER" validate 2>/dev/null || true)
+						[ -n "$v_err" ] || v_err="invalid_config"
+						if [ "$v_err" != "ok" ]; then
+							printf '{"ok":false,"error":"%s"}\n' "$v_err"
+							exit 0
+						fi
+						mkdir -p "$STATE_DIR"
+						# Clear previous funnel snapshot before capturing started_ts to avoid same-second stale matches.
+						rm -f "$STATE_DIR/status.diag.json"
+						started_ts=$(date +%s 2>/dev/null || echo 0)
+						if "$HELPER" alive; then
+							printf '{"ok":true,"op":"diag_start","started_ts":%s,"temp_started":false}\n' "${started_ts:-0}"
+							exit 0
+						fi
+						orig_enabled=$(uci -q get portalbitrate.main.enabled || echo 0)
+						[ "$orig_enabled" = "1" ] || orig_enabled=0
+						printf '%s\n' "$orig_enabled" > "$DIAG_STATE_FILE"
+						uci -q set portalbitrate.main.enabled=1
+						uci -q commit portalbitrate
+						/etc/init.d/portalbitrate start </dev/null >/dev/null 2>&1 || true
+						alive=0
+						i=0
+						while [ "$i" -lt 3 ]; do
+							sleep 1
+							if "$HELPER" alive; then
+								alive=1
+								break
+							fi
+							i=$((i + 1))
+						done
+						if [ "$alive" -eq 1 ]; then
+							printf '{"ok":true,"op":"diag_start","started_ts":%s,"temp_started":true}\n' "${started_ts:-0}"
+						else
+							rm -f "$DIAG_STATE_FILE"
+							uci -q set "portalbitrate.main.enabled=$orig_enabled"
+							uci -q commit portalbitrate
+							"$HELPER" write_stopped >/dev/null 2>&1 || true
+							printf '{"ok":false,"error":"start_failed"}\n'
+						fi
+						;;
+					diag_stop)
+						keep_running=$(printf '%s' "$input" | jsonfilter -e '@.keep_running' 2>/dev/null || echo 0)
+						[ "$keep_running" = "1" ] || keep_running=0
+						orig_enabled=""
+						if [ -r "$DIAG_STATE_FILE" ]; then
+							orig_enabled=$(tr -cd '0-9' < "$DIAG_STATE_FILE" 2>/dev/null || true)
+							rm -f "$DIAG_STATE_FILE"
+						fi
+						if [ "$keep_running" -ne 1 ] && [ "$orig_enabled" = "0" ]; then
+							uci -q set portalbitrate.main.enabled=0
+							uci -q commit portalbitrate
+							/etc/init.d/portalbitrate stop </dev/null >/dev/null 2>&1 || true
+							printf '{"ok":true,"op":"diag_stop","stopped":true}\n'
+						else
+							printf '{"ok":true,"op":"diag_stop","stopped":false}\n'
+						fi
+						;;
+					switch_mode)
+						new_mode=$(printf '%s' "$input" | jsonfilter -e '@.mode' 2>/dev/null || true)
+						case "$new_mode" in
+							direct|compat) ;;
+							*)
+								printf '{"ok":false,"error":"invalid_mode"}\n'
+								exit 0
+								;;
+						esac
+						uci -q set "portalbitrate.main.mode=$new_mode"
+						uci -q commit portalbitrate
+						if "$HELPER" alive; then
+							/etc/init.d/portalbitrate restart </dev/null >/dev/null 2>&1 || true
+							alive=0
+							i=0
+							while [ "$i" -lt 3 ]; do
+								sleep 1
+								if "$HELPER" alive; then
+									alive=1
+									break
+								fi
+								i=$((i + 1))
+							done
+							if [ "$alive" -eq 1 ]; then
+								printf '{"ok":true,"op":"switch_mode","mode":"%s","restarted":true}\n' "$new_mode"
+							else
+								printf '{"ok":false,"error":"start_failed"}\n'
+							fi
+						else
+							"$HELPER" write_stopped >/dev/null 2>&1 || true
+							printf '{"ok":true,"op":"switch_mode","mode":"%s","restarted":false}\n' "$new_mode"
+						fi
 						;;
 					*)
 						printf '{"ok":false,"error":"invalid_op"}\n'

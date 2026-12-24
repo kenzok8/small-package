@@ -1,4 +1,4 @@
-/* SYNCED FROM portal-engine-core v0.2.1 — DO NOT EDIT DIRECTLY */
+/* SYNCED FROM portal-engine-core v0.2.2 — DO NOT EDIT DIRECTLY */
 #ifndef PORTAL_ROUTER_DAEMON_H
 #define PORTAL_ROUTER_DAEMON_H
 
@@ -12,38 +12,31 @@ static char g_cur_detail[128] = "";
 static char g_cur_notice[32] = "";
 static char g_cur_profile[16] = "100";
 
-static void json_escape_str(const char *src, char *dst, size_t cap) {
-    if (!dst || cap == 0) return;
-    if (!src) {
-        dst[0] = '\0';
-        return;
+static void write_diag_file(const char *ev_buf) {
+    if (!g_status_file[0] || !ev_buf || !ev_buf[0]) return;
+    char diag_path[272];
+    size_t len = strlen(g_status_file);
+    if (len >= 5 && strcmp(g_status_file + len - 5, ".json") == 0) {
+        size_t base_len = len - 5;
+        if (base_len > sizeof(diag_path) - 11) base_len = sizeof(diag_path) - 11;
+        snprintf(diag_path, sizeof(diag_path), "%.*s.diag.json", (int)base_len, g_status_file);
+    } else {
+        size_t base_len = len;
+        if (base_len > sizeof(diag_path) - 11) base_len = sizeof(diag_path) - 11;
+        snprintf(diag_path, sizeof(diag_path), "%.*s.diag.json", (int)base_len, g_status_file);
     }
-    size_t di = 0;
-    for (size_t si = 0; src[si] && di + 2 < cap; si++) {
-        unsigned char c = (unsigned char)src[si];
-        if (c == '"' || c == '\\') {
-            if (di + 3 >= cap) break;
-            dst[di++] = '\\';
-            dst[di++] = (char)c;
-        } else if (c == '\n') {
-            if (di + 3 >= cap) break;
-            dst[di++] = '\\';
-            dst[di++] = 'n';
-        } else if (c == '\r') {
-            if (di + 3 >= cap) break;
-            dst[di++] = '\\';
-            dst[di++] = 'r';
-        } else if (c == '\t') {
-            if (di + 3 >= cap) break;
-            dst[di++] = '\\';
-            dst[di++] = 't';
-        } else if (c < 0x20) {
-            dst[di++] = ' ';
-        } else {
-            dst[di++] = (char)c;
-        }
+    char tmp_path[280];
+    snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", diag_path);
+    int fd = open(tmp_path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0644);
+    if (fd < 0) return;
+    size_t elen = strlen(ev_buf);
+    ssize_t ignored = write(fd, ev_buf, elen);
+    if (ignored >= 0) {
+        ignored = write(fd, "\n", 1);
     }
-    dst[di] = '\0';
+    (void)ignored;
+    close(fd);
+    (void)rename(tmp_path, diag_path);
 }
 
 static void extract_json_str(const char *json, const char *key, char *out, size_t cap) {
@@ -470,6 +463,8 @@ static void router_daemon_on_event(const char *ev_buf) {
             append_log_file("[错误] 引擎运行发生异常");
         }
         write_status_file();
+    } else if (strcmp(type, "diag_funnel") == 0) {
+        write_diag_file(ev_buf);
     }
 }
 

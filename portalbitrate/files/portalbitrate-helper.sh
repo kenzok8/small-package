@@ -3,9 +3,10 @@
 PID_FILE="/var/run/syspulse-portal/syspulse_psportal.pid"
 STATE_DIR="/var/run/portalbitrate"
 STATUS_FILE="$STATE_DIR/status.json"
+STATUS_DIAG_FILE="$STATE_DIR/status.diag.json"
 LOG_FILE="$STATE_DIR/engine.log"
 GRO_STATE_FILE="$STATE_DIR/gro_orig.state"
-PKG_VERSION="0.0.3"
+PKG_VERSION="0.0.4"
 
 has_cmd() {
 	command -v "$1" >/dev/null 2>&1
@@ -251,6 +252,7 @@ cmd_status() {
 
 	tail -n 80 "$log_src" 2>/dev/null | tr -d '\000' | awk \
 		-v pid="$alive_pid" \
+		-v srv_ts="$(date +%s 2>/dev/null || echo 0)" \
 		-v nfq="$nfq" \
 		-v fo="${fo:-0}" \
 		-v fohw="${fo_hw:-0}" \
@@ -269,13 +271,20 @@ cmd_status() {
 		-v portmac="$portal_mac" \
 		-v dbg="${debug:-0}" \
 		-v status_path="$STATUS_FILE" '
-		function jesc(s) {
-			gsub(/\\/, "\\\\\\\\", s)
-			gsub(/"/, "\\\\\"", s)
-			gsub(/\t/, "\\t", s)
-			gsub(/\r/, "", s)
-			gsub(/[\001-\010\013\014\016-\037]/, "", s)
-			return s
+		function jesc(s,    out, i, c, bs, q) {
+			bs = sprintf("%c", 92)
+			q = sprintf("%c", 34)
+			out = ""
+			for (i = 1; i <= length(s); i++) {
+				c = substr(s, i, 1)
+				if (c == bs) out = out bs bs
+				else if (c == q) out = out bs q
+				else if (c == "\t") out = out bs "t"
+				else if (c == "\r") continue
+				else if (c ~ /[\001-\010\013\014\016-\037]/) continue
+				else out = out c
+			}
+			return out
 		}
 		BEGIN {
 			eng = "null"
@@ -284,8 +293,8 @@ cmd_status() {
 				if (raw_st ~ /^\{.*\}$/) eng = raw_st
 			}
 			close(status_path)
-			printf "{\"alive_pid\":%d,\"running\":%s,\"nfqueue_supported\":%s,\"flow_offloading\":%d,\"flow_offloading_hw\":%d,\"bridge_nf_call_iptables\":%d,\"accel_modules\":\"%s\",\"version\":\"%s\",",
-				pid + 0, (pid + 0 > 0 ? "true" : "false"), (nfq == "1" ? "true" : "false"),
+			printf "{\"server_ts\":%d,\"alive_pid\":%d,\"running\":%s,\"nfqueue_supported\":%s,\"flow_offloading\":%d,\"flow_offloading_hw\":%d,\"bridge_nf_call_iptables\":%d,\"accel_modules\":\"%s\",\"version\":\"%s\",",
+				srv_ts + 0, pid + 0, (pid + 0 > 0 ? "true" : "false"), (nfq == "1" ? "true" : "false"),
 				fo + 0, fohw + 0, bnf + 0, jesc(accel), jesc(ver)
 			printf "\"config\":{\"enabled\":\"%s\",\"lang\":\"%s\",\"iface\":\"%s\",\"bitrate\":\"%s\",\"mode\":\"%s\",\"stream_track\":\"%s\",\"ps5_ip\":\"%s\",\"ps5_mac\":\"%s\",\"portal_ip\":\"%s\",\"portal_mac\":\"%s\",\"debug\":\"%s\"},",
 				jesc(en), jesc(lng), jesc(ifc), jesc(br), jesc(md), jesc(st_trk), jesc(ps5ip), jesc(ps5mac), jesc(portip), jesc(portmac), jesc(dbg)
@@ -364,6 +373,9 @@ cmd_diag() {
 	echo "=== Engine Status ==="
 	echo "alive_pid=$(get_alive_pid 2>/dev/null || echo 0)"
 	cat "$STATUS_FILE" 2>/dev/null || echo "(status.json not found)"
+	echo ""
+	echo "=== Engine Diag Funnel (status.diag.json) ==="
+	cat "$STATUS_DIAG_FILE" 2>/dev/null || echo "(status.diag.json not found)"
 	echo ""
 	echo "=== Engine Log (last 120 lines) ==="
 	if [ -r "$LOG_FILE" ]; then
@@ -548,6 +560,451 @@ cmd_restore_gro() {
 	rm -f "$GRO_STATE_FILE"
 }
 
+cmd_diag_poll() {
+	mkdir -p "$STATE_DIR"
+	alive_pid=$(get_alive_pid 2>/dev/null || true)
+	[ -n "$alive_pid" ] || alive_pid=0
+	srv_ts=$(date +%s 2>/dev/null || echo 0)
+
+	iface=$(uci -q get portalbitrate.main.iface || echo br-lan)
+	bitrate=$(uci -q get portalbitrate.main.bitrate || echo 100M)
+	mode=$(uci -q get portalbitrate.main.mode || echo direct)
+	stream_track=$(uci -q get portalbitrate.main.stream_track || echo 1)
+	ps5_ip=$(uci -q get portalbitrate.main.ps5_ip || true)
+	portal_ip=$(uci -q get portalbitrate.main.portal_ip || true)
+	enabled=$(uci -q get portalbitrate.main.enabled || echo 0)
+
+	log_src="/dev/null"
+	[ -r "$LOG_FILE" ] && log_src="$LOG_FILE"
+
+	tail -n 100 "$log_src" 2>/dev/null | tr -d '\000' | awk \
+		-v pid="$alive_pid" \
+		-v srv_ts="${srv_ts:-0}" \
+		-v en="${enabled:-0}" \
+		-v ifc="${iface:-br-lan}" \
+		-v br="${bitrate:-100M}" \
+		-v md="${mode:-direct}" \
+		-v st_trk="${stream_track:-1}" \
+		-v ps5ip="$ps5_ip" \
+		-v portip="$portal_ip" \
+		-v status_path="$STATUS_FILE" \
+		-v diag_path="$STATUS_DIAG_FILE" '
+		function jesc(s,    out, i, c, bs, q) {
+			bs = sprintf("%c", 92)
+			q = sprintf("%c", 34)
+			out = ""
+			for (i = 1; i <= length(s); i++) {
+				c = substr(s, i, 1)
+				if (c == bs) out = out bs bs
+				else if (c == q) out = out bs q
+				else if (c == "\t") out = out bs "t"
+				else if (c == "\r") continue
+				else if (c ~ /[\001-\010\013\014\016-\037]/) continue
+				else out = out c
+			}
+			return out
+		}
+		BEGIN {
+			eng = "null"
+			if ((getline raw_st < status_path) > 0) {
+				gsub(/\r/, "", raw_st)
+				if (raw_st ~ /^\{.*\}$/) eng = raw_st
+			}
+			close(status_path)
+			df = "null"
+			if ((getline raw_df < diag_path) > 0) {
+				gsub(/\r/, "", raw_df)
+				if (raw_df ~ /^\{.*\}$/) df = raw_df
+			}
+			close(diag_path)
+			printf "{\"server_ts\":%d,\"alive_pid\":%d,\"running\":%s,",
+				srv_ts + 0, pid + 0, (pid + 0 > 0 ? "true" : "false")
+			printf "\"config\":{\"enabled\":\"%s\",\"iface\":\"%s\",\"bitrate\":\"%s\",\"mode\":\"%s\",\"stream_track\":\"%s\",\"ps5_ip\":\"%s\",\"portal_ip\":\"%s\"},",
+				jesc(en), jesc(ifc), jesc(br), jesc(md), jesc(st_trk), jesc(ps5ip), jesc(portip)
+			printf "\"engine\":%s,\"diag_funnel\":%s,\"log\":\"", eng, df
+			first_line = 1
+		}
+		{
+			if (!first_line) printf "\\n"
+			first_line = 0
+			printf "%s", jesc($0)
+		}
+		END {
+			printf "\"}\n"
+		}
+	' || printf '{"server_ts":%s,"alive_pid":0,"running":false,"config":{},"engine":null,"diag_funnel":null,"log":""}\n' "${srv_ts:-0}"
+}
+
+emit_diag_check_json() {
+	_J_ID="$1" _J_ST="$2" _J_SZH="$3" _J_SEN="$4" _J_DT="$5" awk '
+		function jesc(s,    out, i, c, bs, q) {
+			bs = sprintf("%c", 92)
+			q = sprintf("%c", 34)
+			out = ""
+			for (i = 1; i <= length(s); i++) {
+				c = substr(s, i, 1)
+				if (c == bs) out = out bs bs
+				else if (c == q) out = out bs q
+				else if (c == "\t") out = out bs "t"
+				else if (c == "\r") continue
+				else if (c == "\n") out = out bs "n"
+				else if (c ~ /[\001-\010\013\014\016-\037]/) continue
+				else out = out c
+			}
+			return out
+		}
+		BEGIN {
+			printf "{\"id\":\"%s\",\"status\":\"%s\",\"summary_zh\":\"%s\",\"summary_en\":\"%s\",\"detail\":\"%s\"}",
+				jesc(ENVIRON["_J_ID"]), jesc(ENVIRON["_J_ST"]), jesc(ENVIRON["_J_SZH"]), jesc(ENVIRON["_J_SEN"]), jesc(ENVIRON["_J_DT"])
+		}
+	'
+}
+
+lookup_arp_mac() {
+	_lip="$1"
+	[ -n "$_lip" ] && [ -r /proc/net/arp ] || return 0
+	awk -v ip="$_lip" '
+		NR > 1 && $1 == ip && $3 != "0x0" {
+			m = tolower($4)
+			if (m != "00:00:00:00:00:00" && m ~ /^[0-9a-f][0-9a-f]:/) { print m; exit }
+		}
+	' /proc/net/arp 2>/dev/null || true
+}
+
+lookup_lease_mac() {
+	_lip="$1"
+	[ -n "$_lip" ] && [ -r /tmp/dhcp.leases ] || return 0
+	awk -v ip="$_lip" '
+		$3 == ip && $2 != "" { print tolower($2); exit }
+	' /tmp/dhcp.leases 2>/dev/null || true
+}
+
+json_extract_field() {
+	_json="$1"
+	_key="$2"
+	if has_cmd jsonfilter; then
+		printf '%s' "$_json" | jsonfilter -e "@.${_key}" 2>/dev/null || true
+		return 0
+	fi
+	printf '%s' "$_json" | awk -v k="$_key" '
+		{
+			p = "\"" k "\":\""
+			idx = index($0, p)
+			if (idx > 0) {
+				s = substr($0, idx + length(p))
+				q = index(s, "\"")
+				if (q > 0) { print substr(s, 1, q - 1); exit }
+			}
+			p2 = "\"" k "\":"
+			idx2 = index($0, p2)
+			if (idx2 > 0) {
+				s2 = substr($0, idx2 + length(p2))
+				sub(/^[[:space:]]+/, "", s2)
+				if (match(s2, /^-?[0-9]+(\.[0-9]+)?/)) {
+					print substr(s2, RSTART, RLENGTH)
+					exit
+				}
+			}
+		}
+	' 2>/dev/null || true
+}
+
+cmd_diag_static() {
+	_srv_ts=$(date +%s 2>/dev/null || echo 0)
+	_iface=$(uci -q get portalbitrate.main.iface || echo br-lan)
+	[ -n "$_iface" ] || _iface="br-lan"
+	_mode=$(uci -q get portalbitrate.main.mode || echo direct)
+	[ -n "$_mode" ] || _mode="direct"
+	_bitrate=$(uci -q get portalbitrate.main.bitrate || echo 100M)
+	[ -n "$_bitrate" ] || _bitrate="100M"
+	_ps5_ip=$(uci -q get portalbitrate.main.ps5_ip || true)
+	_portal_ip=$(uci -q get portalbitrate.main.portal_ip || true)
+	_saved_ps5_mac=$(normalize_mac "$(uci -q get portalbitrate.main.ps5_mac || true)" 2>/dev/null || true)
+	_saved_portal_mac=$(normalize_mac "$(uci -q get portalbitrate.main.portal_mac || true)" 2>/dev/null || true)
+
+	_os_desc=$(awk -F= '/^DISTRIB_DESCRIPTION=/{gsub(/^'\''|'\''$|^"|"$/, "", $2); print $2; exit}' /etc/openwrt_release 2>/dev/null || true)
+	[ -n "$_os_desc" ] || _os_desc="OpenWrt/iStoreOS"
+	_kernel=$(uname -r 2>/dev/null || echo "unknown")
+	_arch=$(uname -m 2>/dev/null || echo "unknown")
+	_nfq=$(has_nfqueue_support)
+	_ip_fwd=$(read_proc_val /proc/sys/net/ipv4/ip_forward)
+	[ -n "$_ip_fwd" ] || _ip_fwd="0"
+
+	# 1. route_topology
+	_c1_st="pass"
+	_c1_zh="同网桥直连 ($_iface)"
+	_c1_en="Same bridge ($_iface)"
+	_c1_dt=""
+	_d_ps5=""
+	_cross_subnet=0
+	if ! is_valid_ipv4 "$_ps5_ip" || ! is_valid_ipv4 "$_portal_ip"; then
+		_c1_st="fail"
+		_c1_zh="未配置有效的 PS5 / Portal IP"
+		_c1_en="Invalid or missing PS5 / Portal IP"
+		_c1_dt="ps5_ip=${_ps5_ip:-empty}, portal_ip=${_portal_ip:-empty}"
+	elif [ ! -d "/sys/class/net/$_iface" ]; then
+		_c1_st="fail"
+		_c1_zh="所选接口 $_iface 不存在"
+		_c1_en="Interface $_iface not found"
+		_c1_dt="iface=$_iface missing under /sys/class/net"
+	else
+		_r_ps5=$(ip -4 route get "$_ps5_ip" 2>/dev/null | head -n 1 || true)
+		_r_portal=$(ip -4 route get "$_portal_ip" 2>/dev/null | head -n 1 || true)
+		_d_ps5=$(printf '%s\n' "$_r_ps5" | awk '{for(i=1;i<NF;i++) if($i=="dev"){print $(i+1); exit}}')
+		_d_portal=$(printf '%s\n' "$_r_portal" | awk '{for(i=1;i<NF;i++) if($i=="dev"){print $(i+1); exit}}')
+		_gw_ps5=$(printf '%s\n' "$_r_ps5" | awk '{for(i=1;i<NF;i++) if($i=="via"){print $(i+1); exit}}')
+		_gw_portal=$(printf '%s\n' "$_r_portal" | awk '{for(i=1;i<NF;i++) if($i=="via"){print $(i+1); exit}}')
+		_c1_dt="ps5: ${_r_ps5:-none}; portal: ${_r_portal:-none}; ip_forward=$_ip_fwd; nfqueue=$_nfq"
+		_cross_subnet=0
+
+		if [ "$_d_ps5" = "$_iface" ] && [ "$_d_portal" = "$_iface" ] && [ -z "$_gw_ps5" ] && [ -z "$_gw_portal" ]; then
+			_c1_st="pass"
+			_c1_zh="同网桥直连 ($_iface)"
+			_c1_en="Same bridge ($_iface)"
+		elif [ -n "$_gw_ps5" ] && [ -n "$_gw_portal" ] && [ "$_d_ps5" = "$_d_portal" ] && [ "$_d_ps5" != "$_iface" ]; then
+			_c1_st="warn"
+			_c1_zh="双方均指向同一上游网关 ($_d_ps5)"
+			_c1_en="Both route via same upstream ($_d_ps5)"
+		elif [ "$_ip_fwd" = "1" ] && [ "$_nfq" = "1" ]; then
+			_cross_subnet=1
+			_c1_st="pass"
+			_c1_zh="跨网段，已支持自动三层 NFQUEUE"
+			_c1_en="Cross-subnet, auto L3 NFQUEUE ready"
+		elif [ "$_ip_fwd" = "1" ]; then
+			_cross_subnet=1
+			_c1_st="warn"
+			_c1_zh="跨网段，需安装 kmod-nft-queue 启用三层模式"
+			_c1_en="Cross-subnet; install kmod-nft-queue for L3 mode"
+		else
+			_cross_subnet=1
+			_c1_st="warn"
+			_c1_zh="路由跨网段且 ip_forward=0"
+			_c1_en="Cross-subnet route with ip_forward=0"
+		fi
+	fi
+	_c1_json=$(emit_diag_check_json "route_topology" "$_c1_st" "$_c1_zh" "$_c1_en" "$_c1_dt")
+
+	# 2. host_guard
+	_has_nft=0; has_cmd nft && _has_nft=1
+	_has_ipt=0; has_cmd iptables && _has_ipt=1
+	_fo=$(uci -q get firewall.@defaults[0].flow_offloading || echo 0)
+	_fo_hw=$(uci -q get firewall.@defaults[0].flow_offloading_hw || echo 0)
+	_accel=$(get_accel_modules)
+	_c2_dt="nft=$_has_nft iptables=$_has_ipt nfqueue=$_nfq flow_offloading=${_fo:-0} hw=${_fo_hw:-0} accel=${_accel:-none}"
+	if [ "$_has_nft" -eq 0 ] && [ "$_has_ipt" -eq 0 ]; then
+		_c2_st="fail"
+		_c2_zh="缺少 nft / iptables 护栏工具"
+		_c2_en="Missing nft / iptables guard tool"
+	elif [ "$_cross_subnet" -eq 1 ] && [ "$_nfq" -ne 1 ]; then
+		_c2_st="fail"
+		_c2_zh="跨网段缺少 nft_queue / xt_NFQUEUE"
+		_c2_en="Missing nft_queue / xt_NFQUEUE for L3"
+	elif [ "${_fo:-0}" = "1" ] || [ "${_fo_hw:-0}" = "1" ] || [ -n "$_accel" ]; then
+		_c2_st="warn"
+		_c2_zh="已开启流卸载加速，异常时可关闭或切兼容"
+		_c2_en="Flow offload active; disable or use Compat if issues occur"
+	else
+		_guard_lbl="iptables"
+		[ "$_has_nft" -eq 1 ] && _guard_lbl="nftables"
+		_c2_st="pass"
+		_c2_zh="护栏就绪 ($_guard_lbl)，无流卸载冲突"
+		_c2_en="Guard ready ($_guard_lbl), no offload conflict"
+	fi
+	_c2_json=$(emit_diag_check_json "host_guard" "$_c2_st" "$_c2_zh" "$_c2_en" "$_c2_dt")
+
+	# 3. ps5_probe
+	if ! is_valid_ipv4 "$_ps5_ip"; then
+		_c3_st="fail"
+		_c3_zh="未配置有效 PS5 IP"
+		_c3_en="Invalid PS5 IP"
+		_c3_dt="ps5_ip=${_ps5_ip:-empty}"
+	elif [ ! -x /usr/bin/portal_engine ]; then
+		_c3_st="fail"
+		_c3_zh="引擎二进制缺失"
+		_c3_en="Engine binary missing"
+		_c3_dt="/usr/bin/portal_engine missing or not executable"
+	else
+		_probe_out=$(/usr/bin/portal_engine --probe-ps5 "$_ps5_ip" "${_d_ps5:-$_iface}" 2>/dev/null || true)
+		_p_state=$(json_extract_field "$_probe_out" "state")
+		_p_tcp=$(json_extract_field "$_probe_out" "tcp9295_ok")
+		_p_rtt=$(json_extract_field "$_probe_out" "rtt_ms")
+		_p_name=$(json_extract_field "$_probe_out" "host_name")
+		_c3_dt="probe=$_probe_out"
+		case "$_p_state" in
+			standby)
+				_c3_st="pass"
+				_c3_zh="休眠待机中，支持唤醒"
+				_c3_en="Standby, wake-on-LAN ready"
+				[ -n "$_p_rtt" ] && _c3_zh="${_c3_zh} (${_p_rtt}ms)" && _c3_en="${_c3_en} (${_p_rtt}ms)"
+				;;
+			awake)
+				if [ "$_p_tcp" = "1" ]; then
+					_c3_st="pass"
+					_c3_zh="在线，远程游玩端口正常"
+					_c3_en="Awake, TCP/9295 reachable"
+					[ -n "$_p_rtt" ] && _c3_zh="${_c3_zh} (${_p_rtt}ms)" && _c3_en="${_c3_en} (${_p_rtt}ms)"
+				else
+					_c3_st="warn"
+					_c3_zh="在线但 TCP/9295 不通，请检查远程游玩开关"
+					_c3_en="Awake but TCP/9295 closed; check Remote Play"
+				fi
+				;;
+			invalid_ip)
+				_c3_st="fail"
+				_c3_zh="PS5 IP 格式无效"
+				_c3_en="Invalid PS5 IP"
+				;;
+			*)
+				_c3_st="fail"
+				_c3_zh="无法探测到 PS5 ($_ps5_ip)"
+				_c3_en="PS5 unreachable ($_ps5_ip)"
+				;;
+		esac
+		[ -n "$_p_name" ] && _c3_dt="$_c3_dt; host_name=$_p_name"
+	fi
+	_c3_json=$(emit_diag_check_json "ps5_probe" "$_c3_st" "$_c3_zh" "$_c3_en" "$_c3_dt")
+
+	# 4. portal_mac
+	_live_ps5_mac=$(lookup_arp_mac "$_ps5_ip")
+	[ -n "$_live_ps5_mac" ] || _live_ps5_mac=$(lookup_lease_mac "$_ps5_ip")
+	_live_portal_mac=$(lookup_arp_mac "$_portal_ip")
+	[ -n "$_live_portal_mac" ] || _live_portal_mac=$(lookup_lease_mac "$_portal_ip")
+	_c4_dt="ps5_saved=${_saved_ps5_mac:-none} ps5_live=${_live_ps5_mac:-none} portal_saved=${_saved_portal_mac:-none} portal_live=${_live_portal_mac:-none}"
+	_ps5_conflict=0
+	_portal_conflict=0
+	[ -n "$_saved_ps5_mac" ] && [ -n "$_live_ps5_mac" ] && [ "$_saved_ps5_mac" != "$_live_ps5_mac" ] && _ps5_conflict=1
+	[ -n "$_saved_portal_mac" ] && [ -n "$_live_portal_mac" ] && [ "$_saved_portal_mac" != "$_live_portal_mac" ] && _portal_conflict=1
+
+	if [ "$_ps5_conflict" -eq 1 ] || [ "$_portal_conflict" -eq 1 ]; then
+		_c4_st="warn"
+		_c4_zh="设备实时 MAC 与已保存记录不一致"
+		_c4_en="Live MAC differs from saved record"
+	elif [ -z "$_live_portal_mac" ]; then
+		_c4_st="warn"
+		_c4_zh="暂未查到 Portal 记录（休眠常态，唤醒后验证）"
+		_c4_en="No live Portal entry (normal when sleeping)"
+	else
+		_c4_st="pass"
+		_c4_zh="PS5 / Portal MAC 校验正常"
+		_c4_en="PS5 / Portal MAC check passed"
+	fi
+	_c4_json=$(emit_diag_check_json "portal_mac" "$_c4_st" "$_c4_zh" "$_c4_en" "$_c4_dt")
+
+	# 5. gro_mtu
+	_gro_mode=$(uci -q get portalbitrate.main.disable_gro || echo auto)
+	[ -n "$_gro_mode" ] || _gro_mode="auto"
+	_min_mtu=""
+	_gro_bad=0
+	_gro_dt="policy=$_gro_mode"
+	if [ -d "/sys/class/net/$_iface" ]; then
+		for _d in $(collect_bridge_devs "$_iface"); do
+			_mtu=$(read_proc_val "/sys/class/net/$_d/mtu")
+			[ -n "$_mtu" ] || continue
+			if [ -z "$_min_mtu" ] || [ "$_mtu" -lt "$_min_mtu" ] 2>/dev/null; then
+				_min_mtu="$_mtu"
+			fi
+			_gpart="ethtool=absent"
+			if has_cmd ethtool; then
+				_info=$(ethtool -k "$_d" 2>/dev/null || true)
+				if [ -n "$_info" ]; then
+					_sg=$(ethtool_feat_state "$_info" "generic-receive-offload")
+					_sl=$(ethtool_feat_state "$_info" "rx-gro-list")
+					_sh=$(ethtool_feat_state "$_info" "rx-gro-hw")
+					_sr=$(ethtool_feat_state "$_info" "large-receive-offload")
+					_gpart="gro=$_sg,rx-gro-list=$_sl,rx-gro-hw=$_sh,lro=$_sr"
+					case "$_sl:$_sh:$_sr" in
+						*on*)
+							if [ "$_gro_mode" = "0" ] || [ "$_gro_mode" = "off" ] || [ "$_gro_mode" = "false" ]; then
+								_gro_bad=1
+							elif [ -n "$(get_alive_pid 2>/dev/null || true)" ] && [ "$_sg" != "off" ]; then
+								_gro_bad=1
+							fi
+							;;
+					esac
+				fi
+			fi
+			_gro_dt="${_gro_dt}; ${_d}:mtu=${_mtu},${_gpart}"
+		done
+	fi
+	[ -n "$_min_mtu" ] || _min_mtu="?"
+	if [ "$_min_mtu" != "?" ] && [ "$_min_mtu" -lt 1500 ] 2>/dev/null; then
+		_c5_st="warn"
+		_c5_zh="MTU=${_min_mtu} 偏低，GRO 策略：${_gro_mode}"
+		_c5_en="Low MTU=${_min_mtu}, GRO policy: ${_gro_mode}"
+	elif [ "$_gro_bad" -eq 1 ]; then
+		_c5_st="warn"
+		_c5_zh="MTU=${_min_mtu}，存在待治理 GRO 特性"
+		_c5_en="MTU=${_min_mtu}, GRO offload needs mitigation"
+	else
+		_c5_st="pass"
+		_c5_zh="MTU=${_min_mtu}，GRO 策略：${_gro_mode}"
+		_c5_en="MTU=${_min_mtu}, GRO policy: ${_gro_mode}"
+	fi
+	_c5_json=$(emit_diag_check_json "gro_mtu" "$_c5_st" "$_c5_zh" "$_c5_en" "$_gro_dt")
+
+	# 6. ipv6_warn
+	_v6_hits=""
+	if has_cmd ip && [ -d "/sys/class/net/$_iface" ]; then
+		_m1="${_live_ps5_mac:-$_saved_ps5_mac}"
+		_m2="${_live_portal_mac:-$_saved_portal_mac}"
+		if [ -n "$_m1" ] || [ -n "$_m2" ]; then
+			_v6_hits=$(ip -6 neigh show dev "$_iface" 2>/dev/null | awk -v m1="$_m1" -v m2="$_m2" '
+				$1 ~ /^fe80:/ || $1 ~ /^FE80:/ { next }
+				/FAILED|INCOMPLETE/ { next }
+				{
+					mac = ""
+					for (i = 1; i < NF; i++) {
+						if ($i == "lladdr") { mac = tolower($(i+1)); break }
+					}
+					if (mac != "" && ((m1 != "" && mac == m1) || (m2 != "" && mac == m2))) {
+						printf "%s%s(%s)", (n++ ? ", " : ""), $1, mac
+					}
+				}
+			' || true)
+		fi
+	fi
+	if [ -n "$_v6_hits" ]; then
+		_c6_st="warn"
+		_c6_zh="检测到设备持有公网/ULA IPv6 地址"
+		_c6_en="Device holds global/ULA IPv6 address"
+		_c6_dt="ipv6_neigh=$_v6_hits"
+	else
+		_c6_st="pass"
+		_c6_zh="未发现目标设备 IPv6 旁路地址"
+		_c6_en="No target IPv6 bypass address found"
+		_c6_dt="no non-link-local IPv6 neigh matched PS5/Portal MAC"
+	fi
+	_c6_json=$(emit_diag_check_json "ipv6_warn" "$_c6_st" "$_c6_zh" "$_c6_en" "$_c6_dt")
+
+	_sum_json=$(_J_OS="$_os_desc" _J_KR="$_kernel" _J_AR="$_arch" \
+		_J_IFC="$_iface" _J_MD="$_mode" _J_BR="$_bitrate" \
+		_J_P5="$_ps5_ip" _J_PT="$_portal_ip" awk '
+		function jesc(s,    out, i, c, bs, q) {
+			bs = sprintf("%c", 92)
+			q = sprintf("%c", 34)
+			out = ""
+			for (i = 1; i <= length(s); i++) {
+				c = substr(s, i, 1)
+				if (c == bs) out = out bs bs
+				else if (c == q) out = out bs q
+				else if (c == "\t") out = out bs "t"
+				else if (c == "\r" || c == "\n") continue
+				else if (c ~ /[\001-\010\013\014\016-\037]/) continue
+				else out = out c
+			}
+			return out
+		}
+		BEGIN {
+			printf "{\"os\":\"%s\",\"kernel\":\"%s\",\"arch\":\"%s\",\"iface\":\"%s\",\"mode\":\"%s\",\"bitrate\":\"%s\",\"ps5_ip\":\"%s\",\"portal_ip\":\"%s\"}",
+				jesc(ENVIRON["_J_OS"]), jesc(ENVIRON["_J_KR"]), jesc(ENVIRON["_J_AR"]),
+				jesc(ENVIRON["_J_IFC"]), jesc(ENVIRON["_J_MD"]), jesc(ENVIRON["_J_BR"]),
+				jesc(ENVIRON["_J_P5"]), jesc(ENVIRON["_J_PT"])
+		}
+	')
+	printf '{"server_ts":%s,"summary":%s,"checks":[%s,%s,%s,%s,%s,%s]}\n' \
+		"${_srv_ts:-0}" "$_sum_json" "$_c1_json" "$_c2_json" "$_c3_json" "$_c4_json" "$_c5_json" "$_c6_json"
+}
+
 case "${1:-}" in
 	learn) shift; cmd_learn "$@" ;;
 	verify) shift; cmd_verify "$@" ;;
@@ -561,6 +1018,8 @@ case "${1:-}" in
 	restore_gro) cmd_restore_gro ;;
 	write_stopped) cmd_write_stopped ;;
 	diag_summary) cmd_diag_summary ;;
+	diag_static) cmd_diag_static ;;
+	diag_poll) cmd_diag_poll ;;
 	diag) cmd_diag ;;
 	*) exit 1 ;;
 esac

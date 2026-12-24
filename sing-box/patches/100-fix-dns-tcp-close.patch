@@ -34,9 +34,9 @@ cleanup, which can reset the TCP stream before replies are read.
  			return err
  		}
  		if queryLength == 0 {
-@@ -47,12 +55,17 @@ func NewDNSConnection(ctx context.Contex
- 			return err
+@@ -48,12 +56,17 @@ func NewDNSConnection(ctx context.Contex
  		}
+ 		_, tcpKeepalive := dns.StripTCPKeepalive(&message)
  		metadataInQuery := metadata
 +		responses.Add(1)
  		router.ExchangeAsync(adapter.WithContext(ctx, &metadataInQuery), &message, adapter.DNSQueryOptions{}, func(response *mDNS.Msg, err error) {
@@ -45,10 +45,10 @@ cleanup, which can reset the TCP stream before replies are read.
 +				responses.Done()
  				return
  			}
--			go writeStreamResponse(conn, &writeAccess, response)
+-			go writeStreamResponse(conn, &writeAccess, response, tcpKeepalive)
 +			go func() {
 +				defer responses.Done()
-+				writeStreamResponse(conn, &writeAccess, response)
++				writeStreamResponse(conn, &writeAccess, response, tcpKeepalive)
 +			}()
  		})
  	}

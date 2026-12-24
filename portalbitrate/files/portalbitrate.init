@@ -39,6 +39,58 @@ normalize_mac() {
 	'
 }
 
+# Only called when *_mac is set and *_mac_ip == *_ip so manual IP changes still clear stale MACs.
+reconcile_dhcp_ip() {
+	local role="$1" cur_ip="$2" saved_mac="$3" other_ip="$4"
+	local arp_mac lease_mac lease_ip lease_count
+	[ -n "$cur_ip" ] && [ -n "$saved_mac" ] || { printf '%s' "$cur_ip"; return 0; }
+
+	if [ -r /proc/net/arp ]; then
+		arp_mac=$(awk -v ip="$cur_ip" '
+			NR > 1 && $1 == ip && $3 != "0x0" {
+				m = tolower($4)
+				if (m != "00:00:00:00:00:00" && m ~ /^[0-9a-f][0-9a-f]:/) { print m; exit }
+			}
+		' /proc/net/arp 2>/dev/null || true)
+		if [ "$arp_mac" = "$saved_mac" ]; then
+			printf '%s' "$cur_ip"
+			return 0
+		fi
+	fi
+
+	[ -r /tmp/dhcp.leases ] || { printf '%s' "$cur_ip"; return 0; }
+
+	if [ -z "$arp_mac" ]; then
+		lease_mac=$(awk -v ip="$cur_ip" '
+			$3 == ip { print tolower($2); exit }
+		' /tmp/dhcp.leases 2>/dev/null || true)
+		if [ "$lease_mac" = "$saved_mac" ]; then
+			printf '%s' "$cur_ip"
+			return 0
+		fi
+	fi
+
+	lease_ip=$(awk -v mac="$saved_mac" '
+		tolower($2) == mac && $3 != "" {
+			if (!seen[$3]++) { ips[++n] = $3 }
+		}
+		END {
+			if (n == 1) print ips[1]
+		}
+	' /tmp/dhcp.leases 2>/dev/null || true)
+
+	if [ -n "$lease_ip" ] && [ "$lease_ip" != "$cur_ip" ] && [ "$lease_ip" != "$other_ip" ] && is_valid_ipv4 "$lease_ip"; then
+		uci -q set "portalbitrate.main.${role}_ip=$lease_ip"
+		uci -q set "portalbitrate.main.${role}_mac_ip=$lease_ip"
+		uci -q commit portalbitrate || true
+		logger -t portalbitrate "dhcp drift reconciled: $role ($saved_mac) $cur_ip -> $lease_ip"
+		printf '%s' "$lease_ip"
+		return 0
+	fi
+
+	printf '%s' "$cur_ip"
+}
+
 start_service() {
 	local enabled iface bitrate mode stream_track ps5_ip ps5_mac ps5_mac_ip portal_ip portal_mac portal_mac_ip debug
 	local engine_mode stale_changed=0
@@ -100,6 +152,13 @@ start_service() {
 		uci -q delete portalbitrate.main.portal_mac_ip && stale_changed=1
 	fi
 	[ "$stale_changed" -eq 1 ] && uci -q commit portalbitrate || true
+
+	if [ -n "$ps5_mac" ] && [ "$ps5_mac_ip" = "$ps5_ip" ]; then
+		ps5_ip=$(reconcile_dhcp_ip ps5 "$ps5_ip" "$ps5_mac" "$portal_ip")
+	fi
+	if [ -n "$portal_mac" ] && [ "$portal_mac_ip" = "$portal_ip" ]; then
+		portal_ip=$(reconcile_dhcp_ip portal "$portal_ip" "$portal_mac" "$ps5_ip")
+	fi
 
 	if [ -f "$PID_FILE" ]; then
 		"$PROG" --stop >/dev/null 2>&1 || true
