@@ -24,10 +24,8 @@ HONK_SOURCE_URL?=https://github.com/kenzok8/openwrt-honk/releases/download/$(HON
 
 HONK_ASSET_X86_64?=honk-core-$(CORE_COMMIT)-x86_64.tar.gz
 HONK_ASSET_AARCH64?=honk-core-$(CORE_COMMIT)-aarch64.tar.gz
-HONK_ASSET_ARMV7?=honk-core-$(CORE_COMMIT)-armv7.tar.gz
 HONK_HASH_X86_64?=4993f719bddfcb4974168101b0ce6276b47d6245e382bdbcd49b27b6b77eb852
 HONK_HASH_AARCH64?=03dc59e590f55a5758b7e4af900e2bf3ef3e2f3146aa93bba6c63c448750c584
-HONK_HASH_ARMV7?=699907e905759e96ee91ae2adc4eaefab1e72ee731236a0e932e26e861e7b17c
 
 # ARCH_PACKAGES is the package arch (e.g. arm_cortex-a7_neon-vfpv4);
 # ARCH is the CPU arch (x86_64/aarch64/arm) and coincides for 64-bit.
@@ -78,7 +76,7 @@ define Package/honk
 endef
 
 define Package/honk/description
-  Honk is a transparent proxy core for OpenWrt (x86_64, aarch64, armv7).
+  Honk is a transparent proxy core for OpenWrt (x86_64, aarch64).
 endef
 
 define Package/honk/conffiles
