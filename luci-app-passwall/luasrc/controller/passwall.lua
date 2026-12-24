@@ -108,6 +108,7 @@ function index()
 	--[[Components update]]
 	entry({"admin", "services", appname, "check_" .. appname}, call("app_check")).leaf = true
 	entry({"admin", "services", appname, "update_" .. appname}, call("app_update")).leaf = true
+	entry({"admin", "services", appname, "version_" .. appname}, call("app_version")).leaf = true
 	local coms = require "luci.passwall.com"
 	local com
 	for _, com in ipairs(coms.order) do
@@ -477,9 +478,11 @@ function ping_node()
 		if api.is_ipv6(address) then
 			address = api.get_ipv6_only(address)
 		end
-		e.ping = luci.sys.exec(string.format("echo -n $(tcping -q -c 1 -i 1 -t 2 -p %s %s 2>&1 | grep -o 'time=[0-9]*' | awk -F '=' '{print $2}') 2>/dev/null", port, address))
+		local _, result = api.exec_call_as_direct(string.format("tcping -q -c 1 -i 1 -t 2 -p %s %s 2>&1 | grep -o 'time=[0-9]*' | awk -F '=' '{print $2}' 2>/dev/null", util.shellquote(port or ""), util.shellquote(address or "")))
+		e.ping = result
 	else
-		e.ping = luci.sys.exec("echo -n $(ping -c 1 -W 1 %q 2>&1 | grep -o 'time=[0-9]*' | awk -F '=' '{print $2}') 2>/dev/null" % address)
+		local _, result = api.exec_call_as_direct("ping -c 1 -W 1 " .. util.shellquote(address or "") .. " 2>&1 | grep -o 'time=[0-9]*' | awk -F '=' '{print $2}' 2>/dev/null")
+		e.ping = result
 	end
 	http_write_json(e)
 end
@@ -906,6 +909,10 @@ function com_update(comname)
 	end
 
 	http_write_json(json)
+end
+
+function app_version()
+	http_write_json_ok(api.get_version())
 end
 
 function com_version(comname)

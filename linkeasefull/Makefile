@@ -11,7 +11,7 @@ PKG_ARCH_LINKEASE:=$(ARCH)
 PKG_NAME:=linkeasefull
 # use PKG_SOURCE_DATE instead of PKG_VERSION for compitable
 PKG_SOURCE_DATE:=3.1.0
-PKG_RELEASE:=1
+PKG_RELEASE:=3
 
 ARCH_HEXCODE:=
 ifeq ($(ARCH),x86_64)
@@ -41,7 +41,6 @@ define Package/$(PKG_NAME)
 	TITLE:=LinkEase Full - the local web desktop
 	DEPENDS:=@(x86_64||aarch64) +linkease-app-entry +linkeasefull-web +linkease-common-bin +ca-bundle +cifsmount +kmod-fs-cifs
 	EXTRA_DEPENDS:=linkease-common-bin (>=1.7.6~0)
-	PKGARCH:=all
 	URL:=https://www.linkease.com/
 endef
 

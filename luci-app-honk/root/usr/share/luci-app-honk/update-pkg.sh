@@ -72,13 +72,13 @@ pkg_update() {
 	return 0
 }
 
-# 本地索引已有目标版本时，先让 refresh-index.sh 自己拉起的后台刷新让出包管理器锁，
-# 避免升级为了等慢镜像超时白白卡满 60 秒。
+# 本地索引已有目标版本时，先让 refresh-index.sh 自己拉起的后台 apk 刷新让出锁，
+# 避免升级为了等慢镜像超时白白卡满 60 秒；不掐 opkg update，防止索引与 .sig 写入不同步。
 stop_bg_index_refresh() {
 	_idx_pid=$(cat /tmp/luci-app-honk.idx.pid 2>/dev/null)
 	case "$_idx_pid" in ''|*[!0-9]*) return 0 ;; esac
 	if kill -0 "$_idx_pid" 2>/dev/null &&
-		tr '\0' ' ' < "/proc/$_idx_pid/cmdline" 2>/dev/null | grep -Eq '(^|/)(apk|opkg) update'; then
+		tr '\0' ' ' < "/proc/$_idx_pid/cmdline" 2>/dev/null | grep -Eq '(^|/)apk update'; then
 		kill -TERM "$_idx_pid" 2>/dev/null || :
 		_w=0
 		while kill -0 "$_idx_pid" 2>/dev/null && [ "$_w" -lt 4 ]; do
@@ -159,19 +159,18 @@ fi
 				pkg_update 60 apk update --wait 65 2>&1
 			fi
 			ver=$(apk list "$PKG" 2>/dev/null | awk -v p="$PKG" '$1 ~ "^" p "-[0-9]" { v=$1; sub("^" p "-", "", v); print v }' | sort -V | tail -1)
-			if [ -n "$ver" ]; then
-				constraint="$PKG=$ver"
-			else
+			if [ -z "$ver" ]; then
 				echo "result: 软件源中没有找到 $PKG，请检查网络或软件源配置"
 				exit 1
 			fi
 
-			echo "--- apk add -s $constraint ---"
-			if ! apk add -s "$constraint" 2>&1; then
+			# 用 --upgrade 而不写死 pkg=ver，避免把版本号钉进 /etc/apk/world 导致后续 apk upgrade 失效。
+			echo "--- apk add -s --upgrade $PKG ---"
+			if ! apk add -s --upgrade "$PKG" 2>&1; then
 				echo "note: apk 预检失败，通常是系统上其它软件包的问题，继续尝试升级"
 			fi
-			echo "--- apk add --wait 70 $constraint ---"
-			apk add --wait 70 "$constraint" 2>&1
+			echo "--- apk add --upgrade --wait 70 $PKG ---"
+			apk add --upgrade --wait 70 "$PKG" 2>&1
 			exit $?
 		) 9>/tmp/luci-app-honk.apk.lock
 		rc=$?
@@ -193,12 +192,11 @@ fi
 		(
 			flock 9
 			cached_latest=$(package_cache_version "$PKG")
-			if [ -n "$cached_latest" ]; then
-				stop_bg_index_refresh
-			else
+			if [ -z "$cached_latest" ]; then
 				pkg_update 60 opkg update 2>&1
 			fi
 			tries=0
+			sig_retried=0
 			install_rc=0
 			while :; do
 				install_out=$(opkg install "$PKG" 2>&1)
@@ -209,6 +207,14 @@ fi
 						if [ "$tries" -lt 24 ]; then
 							echo "note: opkg 锁被占用，3 秒后重试（${tries}/24）"
 							sleep 3
+							continue
+						fi
+						;;
+					*"Failed to verify the signature"*)
+						if [ "$sig_retried" = 0 ]; then
+							sig_retried=1
+							echo "note: 检测到索引与签名不一致，重新刷新索引后重试"
+							pkg_update 60 opkg update 2>&1
 							continue
 						fi
 						;;

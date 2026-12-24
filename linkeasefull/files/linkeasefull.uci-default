@@ -15,6 +15,13 @@ set_default() {
 set_default enabled 1
 uci -q commit linkeasefull
 
+# An already running standard LinkEase instance keeps port 8897 after Full is
+# installed. Stop it before restarting the Full entry supervisor.
+if [ "$(uci -q get linkeasefull.@linkeasefull[0].enabled 2>/dev/null)" = 1 ] &&
+   [ -x /etc/init.d/linkease ]; then
+	/etc/init.d/linkease stop || exit $?
+fi
+
 uci -q batch <<-EOF >/dev/null
 	delete ucitrack.@linkeasefull[-1]
 	add ucitrack linkeasefull
