@@ -5,7 +5,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=honk
-PKG_VERSION:=2026.12.04.7
+PKG_VERSION:=2026.12.24
 PKG_RELEASE:=1
 
 # Pinned honk-core revision (upstream daeuniverse/honk main), cross-compiled by
@@ -14,18 +14,18 @@ PKG_RELEASE:=1
 # assets behind CORE_COMMIT, so a plain feed build downloads and verifies them
 # without any generated file. A staged run may still override them through
 # honk/generated-stage.mk, which is generated and never committed.
-CORE_COMMIT:=f7415d0ac505e330cf22bda562719d396e6b9a26
+CORE_COMMIT:=a0d602b353ab565babcc724d18dbaa9d49783c53
 
 # Immutable source asset tag holding this pin's core archives.
-HONK_SOURCE_TAG?=source-46124989576
+HONK_SOURCE_TAG?=source-51541280049
 HONK_SOURCE_URL?=https://github.com/kenzok8/openwrt-honk/releases/download/$(HONK_SOURCE_TAG)
 
 -include $(CURDIR)/generated-stage.mk
 
 HONK_ASSET_X86_64?=honk-core-$(CORE_COMMIT)-x86_64.tar.gz
 HONK_ASSET_AARCH64?=honk-core-$(CORE_COMMIT)-aarch64.tar.gz
-HONK_HASH_X86_64?=4993f719bddfcb4974168101b0ce6276b47d6245e382bdbcd49b27b6b77eb852
-HONK_HASH_AARCH64?=03dc59e590f55a5758b7e4af900e2bf3ef3e2f3146aa93bba6c63c448750c584
+HONK_HASH_X86_64?=013e76c80aea04d64b90c87033d776b35abbf149b9097f955893970f0227f0f2
+HONK_HASH_AARCH64?=3e67c037f113874217b2d21e679b8ce09e8c9d53cc0839b142106bcaaf4cb282
 
 # ARCH_PACKAGES is the package arch (e.g. arm_cortex-a7_neon-vfpv4);
 # ARCH is the CPU arch (x86_64/aarch64/arm) and coincides for 64-bit.

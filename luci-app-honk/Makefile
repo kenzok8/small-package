@@ -5,18 +5,18 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-honk
-PKG_VERSION:=2026.12.04.8
+PKG_VERSION:=2026.12.24
 PKG_RELEASE:=1
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)
 
-PKG_SOURCE:=doona-776d7f2b-0a44d3d721ad.tar.gz
+PKG_SOURCE:=doona-d3caa943-0e88a9d58333.tar.gz
 # Each package Makefile is evaluated on its own, so this tag is defined here too
 # instead of relying on the honk package's variable. It must match honk/Makefile:
 # scripts/check.sh enforces that.
-HONK_SOURCE_TAG?=source-46124989576
+HONK_SOURCE_TAG?=source-51541280049
 PKG_SOURCE_URL?=https://github.com/kenzok8/openwrt-honk/releases/download/$(HONK_SOURCE_TAG)
 PKG_SOURCE_SUBDIR:=doona
-PKG_HASH:=0a44d3d721ad052693b2a2054e1735ecbc61cc4efa0940fa9216d8d6ac089849
+PKG_HASH:=0e88a9d583339e33afcf725eef17de7d10c2cb74fe8aff69b1e42b7875663394
 
 -include $(CURDIR)/generated-doona-stage.mk
 
