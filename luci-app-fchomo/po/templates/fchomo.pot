@@ -2709,7 +2709,7 @@ msgid "Port"
 msgstr ""
 
 #: htdocs/luci-static/resources/fchomo.js:1756
-msgid "Port %s alrealy exists!"
+msgid "Port %s already exists!"
 msgstr ""
 
 #: htdocs/luci-static/resources/view/fchomo/node.js:721

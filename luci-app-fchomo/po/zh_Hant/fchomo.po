@@ -1747,7 +1747,7 @@ msgstr "外掛類型"
 msgid "Port"
 msgstr "連接埠"
 
-msgid "Port %s alrealy exists!"
+msgid "Port %s already exists!"
 msgstr "連接埠 %s 已存在！"
 
 msgid "Port hop interval"
