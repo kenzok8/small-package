@@ -1,0 +1,79 @@
+#!/bin/sh /etc/rc.common
+
+# Start after natflow-user and natflow-zone (S95).
+START=96
+DPI_CTL=/dev/natflow_dpi_ctl
+
+dpi_write() {
+	printf '%s\n' "$1" >"$DPI_CTL" && return 0
+	logger -t natflow-dpi "Failed to apply $1"
+	return 1
+}
+
+apply_dpi() {
+	local enabled="$1" history="$2" capacity="$3"
+	local key value available=0 allocated=0 current=
+
+	if [ ! -c "$DPI_CTL" ]; then
+		[ "$enabled" = 0 ] && return 0
+		logger -t natflow-dpi "DPI requested but $DPI_CTL is unavailable"
+		return 1
+	fi
+
+	while IFS='=' read -r key value; do
+		case "$key" in
+			history_available) available="$value" ;;
+			history_allocated) allocated="$value" ;;
+			history_capacity) current="$value" ;;
+		esac
+	done <"$DPI_CTL" || return 1
+
+	[ "$enabled" = 1 ] || history=0
+	if [ "$enabled" = 1 ]; then
+		grep -qx 1 /proc/sys/net/netfilter/nf_conntrack_acct ||
+			logger -t natflow-dpi "Connection counters require net.netfilter.nf_conntrack_acct=1 before new connections"
+		grep -q '^#[[:space:]]*disabled=0$' /dev/natflow_user_ctl ||
+			logger -t natflow-dpi "User tracking is disabled, check natflow-user and natflow-zone"
+	fi
+
+	if [ "$available" = 1 ]; then
+		if [ "$history" = 1 ]; then
+			case "$capacity" in
+				64|128|256|512|1024|2048|4096|8192|16384|32768) ;;
+				*) logger -t natflow-dpi "Invalid history capacity '$capacity'"; return 1 ;;
+			esac
+			if [ "$current" != "$capacity" ]; then
+				if [ "$allocated" = 1 ]; then
+					logger -t natflow-dpi "Keeping existing history capacity $current until the table is released"
+				else
+					dpi_write "history_capacity=$capacity" || return 1
+				fi
+			fi
+		fi
+		dpi_write "history_enable=$history" || return 1
+	elif [ "$history" = 1 ]; then
+		logger -t natflow-dpi "History unavailable, reporting current connections only"
+	fi
+	dpi_write "enable=$enabled"
+}
+
+start() {
+	local enabled history capacity
+	config_load natflow || return 1
+	config_get_bool enabled dpi enabled 0
+	config_get_bool history dpi history_enabled 0
+	config_get capacity dpi history_capacity 4096
+	apply_dpi "$enabled" "$history" "$capacity"
+}
+
+stop() {
+	apply_dpi 0 0 4096
+}
+
+reload() {
+	start
+}
+
+restart() {
+	start
+}

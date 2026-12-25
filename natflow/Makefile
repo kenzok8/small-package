@@ -9,11 +9,11 @@ include $(TOPDIR)/rules.mk
 include $(INCLUDE_DIR)/kernel.mk
 
 PKG_NAME:=natflow
-PKG_VERSION:=20270102
-PKG_RELEASE:=1
+PKG_VERSION:=20270104
+PKG_RELEASE:=2
 
 PKG_SOURCE_URL:=https://codeload.github.com/ptpt52/natflow/tar.gz/$(PKG_VERSION)?
-PKG_HASH:=42d966e41dd77780edacfb402b2efbe55733dc0e34b7cf1bbbd8771abecee34c
+PKG_HASH:=92f948c9481f7b88b1ecccdf0c691e53691df7a1109598d67789214bd50574c5
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 
 PKG_MAINTAINER:=Chen Minqiang <ptpt52@gmail.com>
@@ -35,6 +35,20 @@ endef
 
 define KernelPackage/natflow/description
   fast nat forward kmod
+endef
+
+define KernelPackage/natflow-dpi-lib
+  CATEGORY:=X
+  SUBMENU:=Fast Forward Stacks
+  TITLE:=Natflow replaceable DPI classifier
+  FILES:=$(PKG_BUILD_DIR)/natflow_dpi_lib.ko
+  DEPENDS:= +kmod-natflow
+endef
+
+# The service loads and caches exactly the same image for rollback.
+define KernelPackage/natflow-dpi-lib/install
+	$(INSTALL_DIR) $(1)/etc/init.d
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/tools/natflow-dpi-lib.init $(1)/etc/init.d/natflow-dpi-lib
 endef
 
 include $(INCLUDE_DIR)/kernel-defaults.mk
@@ -61,6 +75,14 @@ define Build/Compile
 	$(call Build/Compile/natflow)
 	$(TARGET_CC) $(TARGET_CFLAGS) -I$(PKG_BUILD_DIR) $(TARGET_LDFLAGS) \
 		$(PKG_BUILD_DIR)/tools/natflow-dpi-reader.c -o $(PKG_BUILD_DIR)/natflow-dpi-reader
+	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_CPPFLAGS) $(PKG_BUILD_DIR)/tools/natflow-dpi-usage.c \
+		$(TARGET_LDFLAGS) -o $(PKG_BUILD_DIR)/natflow-dpi-usage
+endef
+
+# Reuse the tested browser aggregation code in luci-app-natflow-users.
+define Build/InstallDev
+	$(INSTALL_DIR) $(1)/usr/share/natflow
+	$(INSTALL_DATA) $(PKG_BUILD_DIR)/docs/examples/dpi-usage.mjs $(1)/usr/share/natflow/
 endef
 
 define Package/natflow-boot
@@ -87,7 +109,7 @@ define Package/natflow-auth
   CATEGORY:=X
   SUBMENU:=Fast Forward Stacks
   TITLE:=natflow auth init script
-  DEPENDS:= +kmod-natflow +ipset +lua-ipops +luci-base +luci-lib-nixio
+  DEPENDS:= +kmod-natflow +kmod-natflow-dpi-lib +ipset +lua-ipops +luci-base +luci-lib-nixio
 endef
 
 define Package/natflow-auth/conffiles
@@ -106,6 +128,9 @@ define Package/natflow-auth/install
 	$(INSTALL_BIN) ./files/natflow-qos.init $(1)/etc/init.d/natflow-qos
 	$(INSTALL_BIN) ./files/natflow-user.init $(1)/etc/init.d/natflow-user
 	$(INSTALL_BIN) ./files/natflow-zone.init $(1)/etc/init.d/natflow-zone
+	$(INSTALL_BIN) ./files/natflow-dpi.init $(1)/etc/init.d/natflow-dpi
+	$(INSTALL_DIR) $(1)/usr/share/ucitrack
+	$(INSTALL_DATA) ./files/natflow-dpi.json $(1)/usr/share/ucitrack/natflow-dpi.json
 	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_DATA) ./files/natflow.config $(1)/etc/config/natflow
 	$(INSTALL_DIR) $(1)/etc/hotplug.d/iface
@@ -136,7 +161,7 @@ define Package/natflow-dpi-reader
   CATEGORY:=X
   SUBMENU:=Fast Forward Stacks
   TITLE:=natflow dpi reader
-  DEPENDS:= +kmod-natflow
+  DEPENDS:= +kmod-natflow +kmod-natflow-dpi-lib
 endef
 
 define Package/natflow-dpi-reader/description
@@ -148,8 +173,27 @@ define Package/natflow-dpi-reader/install
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/natflow-dpi-reader $(1)/usr/sbin/
 endef
 
+define Package/natflow-dpi-usage
+  CATEGORY:=X
+  SUBMENU:=Fast Forward Stacks
+  TITLE:=natflow application traffic statistics
+  DEPENDS:= +kmod-natflow +kmod-natflow-dpi-lib
+endef
+
+define Package/natflow-dpi-usage/description
+  Read current connections and optional per-user DPI history from natflow.
+  Export application totals or both tables as a single JSON response.
+endef
+
+define Package/natflow-dpi-usage/install
+	$(INSTALL_DIR) $(1)/usr/sbin
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/natflow-dpi-usage $(1)/usr/sbin/
+endef
+
 $(eval $(call KernelPackage,natflow))
+$(eval $(call KernelPackage,natflow-dpi-lib))
 $(eval $(call BuildPackage,natflow-boot))
 $(eval $(call BuildPackage,natflow-auth))
 $(eval $(call BuildPackage,natflow-hostacl))
 $(eval $(call BuildPackage,natflow-dpi-reader))
+$(eval $(call BuildPackage,natflow-dpi-usage))

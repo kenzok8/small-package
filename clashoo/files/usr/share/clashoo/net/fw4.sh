@@ -26,6 +26,8 @@ CORE_ROUTING_MARK="0x1a0a"
 ACL_BYPASS_FWMARK="0x163"
 CT_BYPASS_MARK="0x164"
 SINGBOX_BYPASS_FWMARK="0x2024"
+TPROXY_SOURCE_PREF="996"
+TPROXY_PREF="997"
 ACL_BYPASS_PREF="8998"
 DNSMASQ_BYPASS_PREF="8999"
 
@@ -1073,9 +1075,22 @@ tun_wan_devices() (
 	printf '%s' "$list"
 )
 
+# An in-place upgrade can leave the old auto-priority lookup ahead of
+# both fixed rules. Only migrate the old unqualified TPROXY rule.
+remove_legacy_tproxy_rules() {
+	local pref rule
+	ip rule show fwmark "$PROXY_FWMARK" 2>/dev/null | while read -r pref rule; do
+		[ "$rule" = "from all fwmark $PROXY_FWMARK lookup $((PROXY_ROUTE_TABLE))" ] || continue
+		pref="${pref%:}"
+		ip rule del pref "$pref" fwmark "$PROXY_FWMARK" table "$PROXY_ROUTE_TABLE" >/dev/null 2>&1 || true
+	done
+}
+
 remove_policy_routes() {
 	local dnsmasq_uid
-	ip rule del fwmark "$PROXY_FWMARK" table "$PROXY_ROUTE_TABLE" >/dev/null 2>&1 || true
+	remove_legacy_tproxy_rules
+	ip rule del pref "$TPROXY_PREF" fwmark "$PROXY_FWMARK" table "$PROXY_ROUTE_TABLE" protocol static >/dev/null 2>&1 || true
+	ip rule del pref "$TPROXY_SOURCE_PREF" iif lo fwmark "$PROXY_FWMARK" lookup main protocol static >/dev/null 2>&1 || true
 	ip route del local 0.0.0.0/0 dev lo table "$PROXY_ROUTE_TABLE" >/dev/null 2>&1 || true
 	ip -6 rule del fwmark "$PROXY_FWMARK" table "$PROXY_ROUTE_TABLE" >/dev/null 2>&1 || true
 	ip -6 route del local ::/0 dev lo table "$PROXY_ROUTE_TABLE" >/dev/null 2>&1 || true
@@ -1092,10 +1107,13 @@ remove_policy_routes() {
 apply_policy_routes() {
 	local route_table_dec
 	route_table_dec="$((PROXY_ROUTE_TABLE))"
+	remove_legacy_tproxy_rules
 
 	if [ "${_GEN_NEED_TPROXY:-0}" -eq 1 ]; then
-		ip rule show 2>/dev/null | grep -q "fwmark ${PROXY_FWMARK}.*lookup ${route_table_dec}" ||
-			ip rule add fwmark "$PROXY_FWMARK" table "$PROXY_ROUTE_TABLE" >/dev/null 2>&1 || true
+		# IPv4 source validation uses iif lo. With src_valid_mark=1 it must
+		# consult main before the TPROXY mark directs ingress to lo.
+		ip rule add pref "$TPROXY_SOURCE_PREF" iif lo fwmark "$PROXY_FWMARK" lookup main protocol static >/dev/null 2>&1 || true
+		ip rule add pref "$TPROXY_PREF" fwmark "$PROXY_FWMARK" table "$PROXY_ROUTE_TABLE" protocol static >/dev/null 2>&1 || true
 		ip route show table "$PROXY_ROUTE_TABLE" 2>/dev/null | grep -q 'local 0.0.0.0/0 dev lo' ||
 			ip route add local 0.0.0.0/0 dev lo table "$PROXY_ROUTE_TABLE" >/dev/null 2>&1 || true
 		if bool_enabled "${_GEN_IPV6_PROXY:-0}"; then
@@ -1108,7 +1126,8 @@ apply_policy_routes() {
 			ip -6 route del local ::/0 dev lo table "$PROXY_ROUTE_TABLE" >/dev/null 2>&1 || true
 		fi
 	else
-		ip rule del fwmark "$PROXY_FWMARK" table "$PROXY_ROUTE_TABLE" >/dev/null 2>&1 || true
+		ip rule del pref "$TPROXY_PREF" fwmark "$PROXY_FWMARK" table "$PROXY_ROUTE_TABLE" protocol static >/dev/null 2>&1 || true
+		ip rule del pref "$TPROXY_SOURCE_PREF" iif lo fwmark "$PROXY_FWMARK" lookup main protocol static >/dev/null 2>&1 || true
 		ip route del local 0.0.0.0/0 dev lo table "$PROXY_ROUTE_TABLE" >/dev/null 2>&1 || true
 		ip -6 rule del fwmark "$PROXY_FWMARK" table "$PROXY_ROUTE_TABLE" >/dev/null 2>&1 || true
 		ip -6 route del local ::/0 dev lo table "$PROXY_ROUTE_TABLE" >/dev/null 2>&1 || true
