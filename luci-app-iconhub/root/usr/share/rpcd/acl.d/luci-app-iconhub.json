@@ -9,7 +9,7 @@
 		},
 		"write": {
 			"ubus": {
-				"luci.iconhub": [ "save_config", "save_icon", "delete_icon", "save_client_meta", "proxy_fetch", "proxy_index" ]
+				"luci.iconhub": [ "save_config", "save_icon", "delete_icon", "save_client_meta", "sync_alias", "proxy_fetch", "proxy_index" ]
 			},
 			"uci": [ "iconhub", "dhcp" ]
 		}

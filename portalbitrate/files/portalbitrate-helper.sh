@@ -6,7 +6,10 @@ STATUS_FILE="$STATE_DIR/status.json"
 STATUS_DIAG_FILE="$STATE_DIR/status.diag.json"
 LOG_FILE="$STATE_DIR/engine.log"
 GRO_STATE_FILE="$STATE_DIR/gro_orig.state"
-PKG_VERSION="0.0.4"
+NFQ_STATE_FILE="$STATE_DIR/nfq_install.state"
+NFQ_LOG_FILE="$STATE_DIR/nfq_install.log"
+NFQ_LOCK_DIR="$STATE_DIR/nfq_install.lock"
+PKG_VERSION="0.1.1"
 
 has_cmd() {
 	command -v "$1" >/dev/null 2>&1
@@ -79,10 +82,170 @@ has_nfqueue_support() {
 	return 0
 }
 
+detect_pkg_mgr() {
+	if has_cmd apk; then
+		echo "apk"
+	elif has_cmd opkg; then
+		echo "opkg"
+	else
+		echo "none"
+	fi
+}
+
+is_cross_subnet() {
+	_cs_iface="${1:-}"
+	_cs_ps5="${2:-}"
+	_cs_portal="${3:-}"
+	if ! is_valid_ipv4 "$_cs_ps5" || ! is_valid_ipv4 "$_cs_portal" || [ "$_cs_ps5" = "$_cs_portal" ] || [ ! -d "/sys/class/net/$_cs_iface" ] || ! has_cmd ip; then
+		echo 0
+		return 0
+	fi
+	_cs_rp=$(ip -4 route get "$_cs_ps5" 2>/dev/null | head -n 1 || true)
+	_cs_rt=$(ip -4 route get "$_cs_portal" 2>/dev/null | head -n 1 || true)
+	_cs_dp=$(printf '%s\n' "$_cs_rp" | awk '{for(i=1;i<NF;i++) if($i=="dev"){print $(i+1); exit}}')
+	_cs_dt=$(printf '%s\n' "$_cs_rt" | awk '{for(i=1;i<NF;i++) if($i=="dev"){print $(i+1); exit}}')
+	_cs_gp=$(printf '%s\n' "$_cs_rp" | awk '{for(i=1;i<NF;i++) if($i=="via"){print $(i+1); exit}}')
+	_cs_gt=$(printf '%s\n' "$_cs_rt" | awk '{for(i=1;i<NF;i++) if($i=="via"){print $(i+1); exit}}')
+	if [ "$_cs_dp" = "$_cs_iface" ] && [ "$_cs_dt" = "$_cs_iface" ] && [ -z "$_cs_gp" ] && [ -z "$_cs_gt" ]; then
+		echo 0
+	elif [ -n "$_cs_gp" ] && [ -n "$_cs_gt" ] && [ "$_cs_dp" = "$_cs_dt" ] && [ "$_cs_dp" != "$_cs_iface" ]; then
+		echo 0
+	else
+		echo 1
+	fi
+}
+
+cmd_install_nfqueue_start() {
+	mkdir -p "$STATE_DIR"
+	if [ "$(has_nfqueue_support)" = "1" ]; then
+		printf 'done\n' > "$NFQ_STATE_FILE"
+		printf '{"ok":true,"status":"done","already":true}\n'
+		return 0
+	fi
+	_pm=$(detect_pkg_mgr)
+	if [ "$_pm" = "none" ]; then
+		printf '{"ok":false,"error":"no_pkg_mgr"}\n'
+		return 0
+	fi
+	if ! mkdir "$NFQ_LOCK_DIR" 2>/dev/null; then
+		_lpid=$(tr -cd '0-9' < "$NFQ_LOCK_DIR/pid" 2>/dev/null || true)
+		if [ -n "$_lpid" ] && kill -0 "$_lpid" 2>/dev/null; then
+			printf '{"ok":true,"status":"running","already_running":true}\n'
+			return 0
+		fi
+		rm -rf "$NFQ_LOCK_DIR"
+		if ! mkdir "$NFQ_LOCK_DIR" 2>/dev/null; then
+			printf '{"ok":false,"error":"lock_busy"}\n'
+			return 0
+		fi
+	fi
+	printf 'running\n' > "$NFQ_STATE_FILE"
+	: > "$NFQ_LOG_FILE"
+	(
+		exec </dev/null >/dev/null 2>&1
+		trap 'rm -rf "$NFQ_LOCK_DIR"' EXIT
+		printf '%s\n' "$$" > "$NFQ_LOCK_DIR/pid"
+		_ok=0
+		if [ "$_pm" = "apk" ]; then
+			printf '[apk] apk add kmod-nft-queue\n' >> "$NFQ_LOG_FILE"
+			if apk add kmod-nft-queue >> "$NFQ_LOG_FILE" 2>&1; then
+				_ok=1
+			else
+				printf '[apk] retrying after apk update...\n' >> "$NFQ_LOG_FILE"
+				if apk update >> "$NFQ_LOG_FILE" 2>&1 && apk add kmod-nft-queue >> "$NFQ_LOG_FILE" 2>&1; then
+					_ok=1
+				fi
+			fi
+		elif [ "$_pm" = "opkg" ]; then
+			printf '[opkg] opkg install kmod-nft-queue\n' >> "$NFQ_LOG_FILE"
+			if opkg install kmod-nft-queue >> "$NFQ_LOG_FILE" 2>&1; then
+				_ok=1
+			else
+				printf '[opkg] retrying after opkg update...\n' >> "$NFQ_LOG_FILE"
+				if opkg update >> "$NFQ_LOG_FILE" 2>&1 && opkg install kmod-nft-queue >> "$NFQ_LOG_FILE" 2>&1; then
+					_ok=1
+				fi
+			fi
+		fi
+		if [ "$_ok" -eq 1 ]; then
+			modprobe nfnetlink_queue >> "$NFQ_LOG_FILE" 2>&1 || true
+			modprobe nft_queue >> "$NFQ_LOG_FILE" 2>&1 || true
+			if [ "$(has_nfqueue_support)" = "1" ]; then
+				printf 'done\n' > "$NFQ_STATE_FILE"
+			else
+				printf 'Installed package but nft_queue/nfnetlink_queue kernel module is still unavailable.\n' >> "$NFQ_LOG_FILE"
+				printf 'failed\n' > "$NFQ_STATE_FILE"
+			fi
+		else
+			printf 'failed\n' > "$NFQ_STATE_FILE"
+		fi
+	) &
+	printf '{"ok":true,"status":"running","pkg_mgr":"%s"}\n' "$_pm"
+}
+
+cmd_install_nfqueue_status() {
+	_nfq=$(has_nfqueue_support)
+	_pm=$(detect_pkg_mgr)
+	_st=""
+	[ -r "$NFQ_STATE_FILE" ] && _st=$(tr -cd 'a-z' < "$NFQ_STATE_FILE" 2>/dev/null || true)
+	[ -n "$_st" ] || _st="idle"
+	if [ "$_st" = "running" ]; then
+		_alive=0
+		if [ -d "$NFQ_LOCK_DIR" ]; then
+			_lpid=$(tr -cd '0-9' < "$NFQ_LOCK_DIR/pid" 2>/dev/null || true)
+			if [ -n "$_lpid" ] && kill -0 "$_lpid" 2>/dev/null; then
+				_alive=1
+			fi
+		fi
+		if [ "$_alive" -eq 0 ]; then
+			if [ "$_nfq" = "1" ]; then
+				_st="done"
+			else
+				_st="failed"
+			fi
+		fi
+	fi
+	_log_src="/dev/null"
+	[ -r "$NFQ_LOG_FILE" ] && _log_src="$NFQ_LOG_FILE"
+	tail -n 20 "$_log_src" 2>/dev/null | tr -d '\000' | awk \
+		-v st="$_st" \
+		-v nfq="$_nfq" \
+		-v pm="$_pm" '
+		function jesc(s,    out, i, c, bs, q) {
+			bs = sprintf("%c", 92)
+			q = sprintf("%c", 34)
+			out = ""
+			for (i = 1; i <= length(s); i++) {
+				c = substr(s, i, 1)
+				if (c == bs) out = out bs bs
+				else if (c == q) out = out bs q
+				else if (c == "\t") out = out bs "t"
+				else if (c == "\r") continue
+				else if (c ~ /[\001-\010\013\014\016-\037]/) continue
+				else out = out c
+			}
+			return out
+		}
+		BEGIN {
+			printf "{\"status\":\"%s\",\"nfqueue_supported\":%s,\"pkg_mgr\":\"%s\",\"output\":\"",
+				jesc(st), (nfq == "1" ? "true" : "false"), jesc(pm)
+			first_line = 1
+		}
+		{
+			if (!first_line) printf "\\n"
+			first_line = 0
+			printf "%s", jesc($0)
+		}
+		END {
+			printf "\"}\n"
+		}
+	'
+}
+
 get_accel_modules() {
 	if [ -r /proc/modules ]; then
 		awk '
-			/^(sfe|fast_classifier|shortcut_fe|nss|ecm|hnat|mtk_ppe|mtkhnat|fcache|ctf|nft_flow_offload)[[:space:]]/ {
+			/^(sfe|fast_classifier|shortcut_fe[^[:space:]]*|qca_nss_(sfe|ppe|ecm)[^[:space:]]*|nss|ecm|hnat|mtk_ppe|mtkhnat|fcache|ctf|nft_flow_offload)[[:space:]]/ {
 				if ($1 == "nft_flow_offload" && ($3 + 0) == 0) next
 				printf "%s%s", (n++ ? "," : ""), $1
 			}
@@ -229,6 +392,7 @@ cmd_status() {
 	[ -n "$alive_pid" ] || alive_pid=0
 
 	nfq=$(has_nfqueue_support)
+	pkg_mgr=$(detect_pkg_mgr)
 	fo=$(uci -q get firewall.@defaults[0].flow_offloading || echo 0)
 	fo_hw=$(uci -q get firewall.@defaults[0].flow_offloading_hw || echo 0)
 	bnf=$(read_proc_val /proc/sys/net/bridge/bridge-nf-call-iptables)
@@ -246,6 +410,7 @@ cmd_status() {
 	portal_ip=$(uci -q get portalbitrate.main.portal_ip || true)
 	portal_mac=$(uci -q get portalbitrate.main.portal_mac || true)
 	debug=$(uci -q get portalbitrate.main.debug || echo 0)
+	cross_sub=$(is_cross_subnet "${iface:-br-lan}" "$ps5_ip" "$portal_ip")
 
 	log_src="/dev/null"
 	[ -r "$LOG_FILE" ] && log_src="$LOG_FILE"
@@ -254,6 +419,8 @@ cmd_status() {
 		-v pid="$alive_pid" \
 		-v srv_ts="$(date +%s 2>/dev/null || echo 0)" \
 		-v nfq="$nfq" \
+		-v csub="$cross_sub" \
+		-v pm="$pkg_mgr" \
 		-v fo="${fo:-0}" \
 		-v fohw="${fo_hw:-0}" \
 		-v bnf="$bnf" \
@@ -293,8 +460,9 @@ cmd_status() {
 				if (raw_st ~ /^\{.*\}$/) eng = raw_st
 			}
 			close(status_path)
-			printf "{\"server_ts\":%d,\"alive_pid\":%d,\"running\":%s,\"nfqueue_supported\":%s,\"flow_offloading\":%d,\"flow_offloading_hw\":%d,\"bridge_nf_call_iptables\":%d,\"accel_modules\":\"%s\",\"version\":\"%s\",",
+			printf "{\"server_ts\":%d,\"alive_pid\":%d,\"running\":%s,\"nfqueue_supported\":%s,\"cross_subnet\":%s,\"pkg_mgr\":\"%s\",\"flow_offloading\":%d,\"flow_offloading_hw\":%d,\"bridge_nf_call_iptables\":%d,\"accel_modules\":\"%s\",\"version\":\"%s\",",
 				srv_ts + 0, pid + 0, (pid + 0 > 0 ? "true" : "false"), (nfq == "1" ? "true" : "false"),
+				(csub == "1" ? "true" : "false"), jesc(pm),
 				fo + 0, fohw + 0, bnf + 0, jesc(accel), jesc(ver)
 			printf "\"config\":{\"enabled\":\"%s\",\"lang\":\"%s\",\"iface\":\"%s\",\"bitrate\":\"%s\",\"mode\":\"%s\",\"stream_track\":\"%s\",\"ps5_ip\":\"%s\",\"ps5_mac\":\"%s\",\"portal_ip\":\"%s\",\"portal_mac\":\"%s\",\"debug\":\"%s\"},",
 				jesc(en), jesc(lng), jesc(ifc), jesc(br), jesc(md), jesc(st_trk), jesc(ps5ip), jesc(ps5mac), jesc(portip), jesc(portmac), jesc(dbg)
@@ -790,7 +958,25 @@ cmd_diag_static() {
 	_fo=$(uci -q get firewall.@defaults[0].flow_offloading || echo 0)
 	_fo_hw=$(uci -q get firewall.@defaults[0].flow_offloading_hw || echo 0)
 	_accel=$(get_accel_modules)
-	_c2_dt="nft=$_has_nft iptables=$_has_ipt nfqueue=$_nfq flow_offloading=${_fo:-0} hw=${_fo_hw:-0} accel=${_accel:-none}"
+	_ecm_9296="na"
+	if [ -r /proc/sys/net/ecm/udp_denied_ports ]; then
+		if awk '{for(i=1;i<=NF;i++) if($i=="9296"){f=1; exit}} END{exit (f?0:1)}' /proc/sys/net/ecm/udp_denied_ports 2>/dev/null; then
+			_ecm_9296="1"
+		else
+			_ecm_9296="0"
+		fi
+	fi
+	_fw4_exempt="0"
+	if [ "$_has_nft" -eq 1 ]; then
+		if nft list chain inet fw4 forward 2>/dev/null | grep -q 'syspulse_portal_no_offload'; then
+			_fw4_exempt="1"
+		fi
+	fi
+	_accel_other=""
+	if [ -n "$_accel" ]; then
+		_accel_other=$(printf '%s' "$_accel" | awk -F, '{for(i=1;i<=NF;i++) if($i!="ecm" && $i!="qca_nss_ecm" && $i!="nft_flow_offload" && $i!="") {printf "%s%s", (n++?",":""), $i}}')
+	fi
+	_c2_dt="nft=$_has_nft iptables=$_has_ipt nfqueue=$_nfq flow_offloading=${_fo:-0} hw=${_fo_hw:-0} accel=${_accel:-none} ecm_9296=$_ecm_9296 fw4_exempt=$_fw4_exempt"
 	if [ "$_has_nft" -eq 0 ] && [ "$_has_ipt" -eq 0 ]; then
 		_c2_st="fail"
 		_c2_zh="缺少 nft / iptables 护栏工具"
@@ -799,10 +985,24 @@ cmd_diag_static() {
 		_c2_st="fail"
 		_c2_zh="跨网段缺少 nft_queue / xt_NFQUEUE"
 		_c2_en="Missing nft_queue / xt_NFQUEUE for L3"
-	elif [ "${_fo:-0}" = "1" ] || [ "${_fo_hw:-0}" = "1" ] || [ -n "$_accel" ]; then
+	elif [ "${_fo:-0}" = "1" ] || [ "${_fo_hw:-0}" = "1" ]; then
+		if [ "$_cross_subnet" -eq 1 ] && [ "$_fw4_exempt" = "1" ] && [ -z "$_accel_other" ]; then
+			_c2_st="pass"
+			_c2_zh="护栏就绪 (nftables+fw4单流豁免)"
+			_c2_en="Guard ready (nftables + fw4 UDP/9296 exempt)"
+		elif [ "$_cross_subnet" -eq 1 ] && [ "$_nfq" -eq 1 ]; then
+			_c2_st="warn"
+			_c2_zh="fw4 流卸载开启，L3 启动时将自动单流豁免 UDP/9296"
+			_c2_en="fw4 flow offload active; L3 auto-exempts UDP/9296 on start"
+		else
+			_c2_st="warn"
+			_c2_zh="fw4 流卸载开启，L2 抓包可能被绕过，异常时请关闭流卸载"
+			_c2_en="fw4 flow offload active; L2 capture may be bypassed"
+		fi
+	elif [ -n "$_accel_other" ] || { [ -n "$_accel" ] && [ "$_ecm_9296" != "1" ]; }; then
 		_c2_st="warn"
-		_c2_zh="已开启流卸载加速，异常时可关闭或切兼容"
-		_c2_en="Flow offload active; disable or use Compat if issues occur"
+		_c2_zh="检测到加速模块 (${_accel})，异常时可关闭加速或切兼容模式"
+		_c2_en="Accel modules active (${_accel}); disable or use Compat if issues occur"
 	else
 		_guard_lbl="iptables"
 		[ "$_has_nft" -eq 1 ] && _guard_lbl="nftables"
@@ -824,7 +1024,12 @@ cmd_diag_static() {
 		_c3_en="Engine binary missing"
 		_c3_dt="/usr/bin/portal_engine missing or not executable"
 	else
-		_probe_out=$(/usr/bin/portal_engine --probe-ps5 "$_ps5_ip" "${_d_ps5:-$_iface}" 2>/dev/null || true)
+		if [ "$_cross_subnet" -eq 1 ]; then
+			# Let the kernel route table pick the egress interface for cross-subnet probes.
+			_probe_out=$(/usr/bin/portal_engine --probe-ps5 "$_ps5_ip" 2>/dev/null || true)
+		else
+			_probe_out=$(/usr/bin/portal_engine --probe-ps5 "$_ps5_ip" "$_iface" 2>/dev/null || true)
+		fi
 		_p_state=$(json_extract_field "$_probe_out" "state")
 		_p_tcp=$(json_extract_field "$_probe_out" "tcp9295_ok")
 		_p_rtt=$(json_extract_field "$_probe_out" "rtt_ms")
@@ -1013,6 +1218,9 @@ case "${1:-}" in
 	status) cmd_status ;;
 	validate) cmd_validate ;;
 	alive) get_alive_pid >/dev/null 2>&1 ;;
+	has_nfqueue) has_nfqueue_support ;;
+	install_nfqueue_start) cmd_install_nfqueue_start ;;
+	install_nfqueue_status) cmd_install_nfqueue_status ;;
 	clear_log) cmd_clear_log ;;
 	disable_gro) shift; cmd_disable_gro "$@" ;;
 	restore_gro) cmd_restore_gro ;;

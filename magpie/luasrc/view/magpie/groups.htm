@@ -1,0 +1,80 @@
+<%
+	local u = require "uci"
+	local c = u.cursor()
+	local addr = c:get("magpie", "main", "web_addr") or "0.0.0.0:3430"
+	local port = addr:match(":(%d+)$") or "3430"
+	local key = c:get("magpie", "main", "web_key") or ""
+	c:close()
+%>
+<%+header%>
+
+<div class="cbi-map">
+	<h2 name="content">Magpie 路由分组</h2>
+	<div class="cbi-map-descr">
+		一个分组把几个供应商的模型当成同一个模型名对外提供：排在前面的不可用时自动换下一个。
+		分组的成员顺序和策略在 magpie 自己的界面里改，这里看它们的就绪情况。
+	</div>
+
+	<div class="cbi-section">
+		<h3>分组</h3>
+		<div id="mp-groups">读取中…</div>
+	</div>
+
+	<div class="cbi-section">
+		<h3>在 magpie 界面里管理</h3>
+		<p><a id="mp-open" href="#" target="_blank" rel="noopener">打开 magpie 控制台</a> 调整分组成员与回退策略。</p>
+	</div>
+</div>
+
+<script type="text/javascript">//<![CDATA[
+(function () {
+	var PORT = "<%=port%>";
+	var KEY = "<%=key%>";
+	var API = window.location.pathname.replace(/\/[^\/]*$/, "/api");
+
+	function api(p, q) {
+		var u = API + "?p=" + encodeURIComponent(p);
+		if (q) u += "&q=" + encodeURIComponent(q);
+		return fetch(u, { credentials: "same-origin" }).then(function (r) { return r.json(); });
+	}
+	function esc(s) {
+		return String(s == null ? "" : s).replace(/[&<>"']/g, function (ch) {
+			return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+		});
+	}
+
+	var open = document.getElementById("mp-open");
+	if (open) open.href = window.location.protocol + "//" + window.location.hostname + ":" + PORT + "/?k=" + encodeURIComponent(KEY);
+
+	api("groups").then(function (d) {
+		var gs = Array.isArray(d) ? d : ((d && d.groups) || []);
+		var box = document.getElementById("mp-groups");
+		if (!gs.length) { box.textContent = "还没有路由分组。"; return; }
+
+		var rows = gs.map(function (g) {
+			var st = g.ready
+				? '<span style="color:#2a7d2a">就绪</span>'
+				: '<span style="color:#b33">不可用</span>';
+			var mem = (g.memberInfo || []).map(function (m) {
+				var mark = m.ready ? ' style="color:#2a7d2a"' : ' style="color:#999"';
+				return '<span' + mark + '><code>' + esc(m.id) + "</code></span>";
+			}).join("<br>");
+			if (!mem) {
+				mem = (g.members || []).map(function (m) {
+					return "<code>" + esc(m) + "</code>";
+				}).join("<br>");
+			}
+			return "<tr><td>" + esc(g.name || g.id) + "</td><td>" + st + "</td><td>" + mem + "</td></tr>";
+		}).join("");
+
+		var ready = gs.filter(function (g) { return g.ready; }).length;
+		box.innerHTML = "<p>" + ready + " / " + gs.length + " 就绪</p>" +
+			'<table class="table"><tr><th width="28%">分组</th><th width="14%">状态</th><th>成员</th></tr>' +
+			rows + "</table>";
+	}).catch(function () {
+		document.getElementById("mp-groups").textContent = "读取失败";
+	});
+})();
+//]]></script>
+
+<%+footer%>

@@ -1,0 +1,7 @@
+config magpie 'main'
+	option enabled '1'
+	option gateway_addr '0.0.0.0:3425'
+	option web_enabled '1'
+	option web_addr '0.0.0.0:3430'
+	option web_key ''
+	option auto_update '1'

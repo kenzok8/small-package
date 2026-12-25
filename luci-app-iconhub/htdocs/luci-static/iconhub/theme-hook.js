@@ -179,8 +179,19 @@
     return '';
   }
 
+  function isMaofanNative() {
+    if (window.__MAOFAN_NATIVE_ICONHUB__ === true) return true;
+    var root = document.documentElement;
+    return !!(root && root.getAttribute && root.getAttribute('data-iconhub-native') === '1');
+  }
+
+  function isInsideMaofanUi(el) {
+    return !!(el && el.closest && el.closest('.mf-dashboard, .mf-table, .mf-dev-cell, aside.mf-drawer, .mf-modal, #mf-root'));
+  }
+
   function syncRepairMutations(mutations) {
     if (!mutations || !mutations.length) return false;
+    var maofanNative = isMaofanNative();
     var needFullScan = false;
     isMutating = true;
     try {
@@ -191,15 +202,19 @@
           needFullScan = true;
           continue;
         }
+        if (maofanNative && isInsideMaofanUi(el)) continue;
         if (el.classList.contains('mf-dev-name') || el.classList.contains('mf-dr-name')) {
+          if (maofanNative) continue;
           var mac = resolveMacForMaofanEl(el);
           if (mac) applyAlias(el, mac);
           else needFullScan = true;
         } else if (el.classList.contains('mf-dev-ico-box')) {
+          if (maofanNative) continue;
           var bMac = resolveMacForMaofanEl(el);
           if (bMac) applyBoxIcon(el, bMac, el.dataset.iconhubImgCls || 'iconhub-mf-img', el.dataset.iconhubRadius || '8px');
           else needFullScan = true;
         } else if (el.classList.contains('mf-dr-big-ico')) {
+          if (maofanNative) continue;
           var dMac = resolveMacForMaofanEl(el);
           if (dMac) applyBoxIcon(el, dMac, 'iconhub-mf-drawer-img', '12px');
           else needFullScan = true;
@@ -215,6 +230,7 @@
 
   // Layer 1A: MaoFan theme dashboard rows & device drawer
   function scanMaofanDashboard() {
+    if (isMaofanNative()) return;
     var cells = document.querySelectorAll('.mf-dev-cell');
     for (var i = 0; i < cells.length; i++) {
       var cell = cells[i];
@@ -272,10 +288,12 @@
 
   // Layer 1B: Generic third-party theme cards/drawers carrying data-mac / data-device-mac
   function scanDataMacContainers() {
+    var maofanNative = isMaofanNative();
     var containers = document.querySelectorAll('[data-mac], [data-device-mac]');
     for (var i = 0; i < containers.length; i++) {
       var el = containers[i];
       if (el.tagName === 'TR' || el.closest('.ih_wrap')) continue;
+      if (maofanNative && (el.closest('.mf-dev-cell') || el.closest('aside.mf-drawer') || el.querySelector('.mf-dev-cell'))) continue;
       var mac = extractMacFromAttr(el.getAttribute('data-mac') || el.getAttribute('data-device-mac'));
       if (!mac) continue;
       var entry = manifestData.icons ? manifestData.icons[mac] : null;
@@ -349,10 +367,12 @@
   }
 
   function scanGenericTables() {
+    var maofanNative = isMaofanNative();
     var tables = document.querySelectorAll('table, .table');
     for (var t = 0; t < tables.length; t++) {
       var table = tables[t];
       if (table.parentElement && table.parentElement.closest('table, .table')) continue;
+      if (maofanNative && (table.classList.contains('mf-table') || table.closest('.mf-dashboard, .mf-modal, aside.mf-drawer, #mf-root'))) continue;
       if (!isClientTable(table)) continue;
       if (table.querySelector('.mf-dev-cell')) continue;
 

@@ -1,4 +1,4 @@
-/* SYNCED FROM portal-engine-core v0.2.2 — DO NOT EDIT DIRECTLY */
+/* SYNCED FROM portal-engine-core v0.2.5 — DO NOT EDIT DIRECTLY */
 #ifdef __linux__
 #define _GNU_SOURCE
 #endif
@@ -2742,7 +2742,18 @@ static int run_l3_nfqueue_mode(const char *profile_num) {
     emit_event("{\"type\":\"state\",\"state\":\"watching\",\"result\":\"l3_nfqueue\"}");
     fflush(stdout);
 
+    LinuxNfqDdpRelay ddp;
+    if (linux_nfq_ddp_init(&ddp) == 0) {
+        debug_log("L3 DDP 发现代发已就绪 (UDP/9302)");
+    } else {
+        debug_log("L3 DDP 发现代发未启用 (UDP/9302, errno=%d)，继续运行 NFQUEUE", errno);
+    }
+
     int streaming_active = 0;
+    int ct_sampled = 0;
+    int ct_has_pkts = 0;
+    uint64_t ct_prev_pkts = 0;
+    long ct_prev_ttl = -1;
     double last_pkt_at = 0.0;
     double next_ct_check_at = 0.0;
     double l3_session_start = 0.0;
@@ -2776,11 +2787,41 @@ static int run_l3_nfqueue_mode(const char *profile_num) {
 #endif
 
         double now_s = monotonic_seconds();
-        if (streaming_active && last_pkt_at > 0.0 && (now_s - last_pkt_at) >= 10.0) {
+        if (streaming_active && last_pkt_at > 0.0 && (now_s - last_pkt_at) >= 6.0) {
             if (now_s >= next_ct_check_at) {
                 next_ct_check_at = now_s + 3.0;
-                int ct_alive = linux_nfq_conntrack_udp9296_active(g_portal_ip, g_ps5_ip);
-                if (ct_alive == 0 || (ct_alive < 0 && (now_s - last_pkt_at) >= 60.0)) {
+                uint64_t cur_pkts = 0;
+                int has_pkts = 0;
+                long cur_ttl = -1;
+                int ct_alive = linux_nfq_conntrack_udp9296_active(g_portal_ip, g_ps5_ip,
+                                                                    &cur_pkts, &has_pkts, &cur_ttl);
+                int ended = 0;
+                if (ct_alive == 0) {
+                    ended = 1;
+                } else if (ct_alive < 0) {
+                    if ((now_s - last_pkt_at) >= 15.0) ended = 1;
+                } else if (!ct_sampled) {
+                    ct_sampled = 1;
+                    ct_has_pkts = has_pkts;
+                    ct_prev_pkts = cur_pkts;
+                    ct_prev_ttl = cur_ttl;
+                } else if (has_pkts && ct_has_pkts) {
+                    if (cur_pkts == ct_prev_pkts) {
+                        ended = 1;
+                    } else {
+                        ct_prev_pkts = cur_pkts;
+                        ct_prev_ttl = cur_ttl;
+                    }
+                } else if (cur_ttl >= 0 && ct_prev_ttl >= 0) {
+                    if (cur_ttl < ct_prev_ttl) {
+                        ended = 1;
+                    } else {
+                        ct_prev_ttl = cur_ttl;
+                    }
+                } else if ((now_s - last_pkt_at) >= 15.0) {
+                    ended = 1;
+                }
+                if (ended) {
                     DiagFunnelSnap fs;
                     memset(&fs, 0, sizeof(fs));
                     fs.phase = "stream_end";
@@ -2794,23 +2835,73 @@ static int run_l3_nfqueue_mode(const char *profile_num) {
                     emit_diag_funnel(&fs);
 
                     streaming_active = 0;
+                    ct_sampled = 0;
+                    ct_has_pkts = 0;
+                    ct_prev_pkts = 0;
+                    ct_prev_ttl = -1;
                     unique_seqs = 0;
                     l3_udp9296_cnt = 0;
                     l3_udp9296_large_cnt = 0;
                     l3_session_start = 0.0;
+                    l3_next_miss_emit = 0.0;
                     next_ct_check_at = 0.0;
-                    emit_event("{\"type\":\"state\",\"state\":\"watching\",\"result\":\"l3_nfqueue\"}");
+                    emit_event("{\"type\":\"state\",\"state\":\"watching\",\"result\":\"stream_ended\"}");
                     fflush(stdout);
                 }
             }
         }
 
-        struct pollfd pfd;
-        pfd.fd = nfq_fd;
-        pfd.events = POLLIN;
-        pfd.revents = 0;
-        int pr = poll(&pfd, 1, 250);
+        struct pollfd pfds[3];
+        nfds_t nfds = 0;
+        pfds[nfds].fd = nfq_fd;
+        pfds[nfds].events = POLLIN;
+        pfds[nfds].revents = 0;
+        nfds++;
+        int ddp_rx_idx = -1, ddp_tx_idx = -1;
+        if (ddp.rx_fd >= 0) {
+            ddp_rx_idx = (int)nfds;
+            pfds[nfds].fd = ddp.rx_fd;
+            pfds[nfds].events = POLLIN;
+            pfds[nfds].revents = 0;
+            nfds++;
+        }
+        if (ddp.tx_fd >= 0) {
+            ddp_tx_idx = (int)nfds;
+            pfds[nfds].fd = ddp.tx_fd;
+            pfds[nfds].events = POLLIN;
+            pfds[nfds].revents = 0;
+            nfds++;
+        }
+        int pr = poll(pfds, nfds, 250);
         if (pr <= 0) {
+            continue;
+        }
+        double poll_now = monotonic_seconds();
+        if (ddp_rx_idx >= 0 && (pfds[ddp_rx_idx].revents & POLLIN)) {
+            char kind[16] = "";
+            uint16_t sp = 0;
+            int fwd = linux_nfq_ddp_on_portal_rx(&ddp, g_portal_ip, g_ps5_ip, poll_now,
+                                                 kind, sizeof(kind), &sp);
+            if (fwd > 0 && (poll_now - ddp.last_log_tx_at) >= 3.0) {
+                ddp.last_log_tx_at = poll_now;
+                debug_log("L3 DDP 代发 %s (%s:%u -> %s:9302, %d 包)", kind, portal_s, (unsigned)sp, ps5_s, fwd);
+            }
+        }
+        if (ddp_tx_idx >= 0 && (pfds[ddp_tx_idx].revents & POLLIN)) {
+            char st_line[96] = "";
+            uint16_t dp = 0;
+            int raw_err = 0;
+            int rel = linux_nfq_ddp_on_ps5_rx(&ddp, g_portal_ip, g_ps5_ip, poll_now,
+                                              st_line, sizeof(st_line), &dp, &raw_err);
+            if (rel > 0 && (poll_now - ddp.last_log_rx_at) >= 3.0) {
+                ddp.last_log_rx_at = poll_now;
+                debug_log("L3 DDP 回送 %s:9302 -> %s:%u (%s)", ps5_s, portal_s, (unsigned)dp, st_line);
+            } else if (rel == 0 && raw_err != 0 && (poll_now - ddp.last_log_err_at) >= 3.0) {
+                ddp.last_log_err_at = poll_now;
+                debug_log("L3 DDP 原始回包发送失败 (errno=%d: %s)", raw_err, strerror(raw_err));
+            }
+        }
+        if (!(pfds[0].revents & POLLIN)) {
             continue;
         }
 
@@ -2847,6 +2938,10 @@ static int run_l3_nfqueue_mode(const char *profile_num) {
                         if (udp_len >= sizeof(struct udp_header) && ip_hl + udp_len <= ip_tot) {
                             last_pkt_at = monotonic_seconds();
                             next_ct_check_at = 0.0;
+                            ct_sampled = 0;
+                            ct_has_pkts = 0;
+                            ct_prev_pkts = 0;
+                            ct_prev_ttl = -1;
                             uint8_t *payload = (uint8_t *)udp + sizeof(struct udp_header);
                             size_t payload_len = udp_len - sizeof(struct udp_header);
                             l3_udp9296_cnt++;
@@ -2880,9 +2975,10 @@ static int run_l3_nfqueue_mode(const char *profile_num) {
                                     emit_event("{\"type\":\"stream_enhanced\",\"bitrate\":\"%s\"}", profile_num);
                                     debug_log("L3 NFQUEUE 已改写 LaunchSpec 目标码率为 %s Mbps (%s)", profile_num, diag_buf);
                                 }
-                                if (!streaming_active) {
+                                double now_mut = monotonic_seconds();
+                                if (!streaming_active || (!already_seen && (now_mut - l3_session_start) >= 10.0)) {
                                     streaming_active = 1;
-                                    l3_session_start = monotonic_seconds();
+                                    l3_session_start = now_mut;
                                     DiagFunnelSnap fs;
                                     memset(&fs, 0, sizeof(fs));
                                     fs.phase = "l3_active";
@@ -2896,7 +2992,7 @@ static int run_l3_nfqueue_mode(const char *profile_num) {
                                     emit_event("{\"type\":\"state\",\"state\":\"streaming\",\"bitrate\":\"%s\",\"mode\":\"l3\"}", profile_num);
                                     fflush(stdout);
                                 }
-                            } else if (payload_len >= 1000 && diag_buf[0]) {
+                            } else if (!streaming_active && payload_len >= 1000 && diag_buf[0]) {
                                 double now_p = monotonic_seconds();
                                 if (now_p >= l3_next_miss_emit) {
                                     l3_next_miss_emit = now_p + 5.0;
@@ -2929,6 +3025,7 @@ static int run_l3_nfqueue_mode(const char *profile_num) {
         }
     }
 
+    linux_nfq_ddp_close(&ddp);
     linux_remove_nfqueue_rules();
     close(nfq_fd);
     g_mode_l3 = 0;
@@ -3185,6 +3282,9 @@ int main(int argc, char *argv[]) {
             }
         }
         g_bpf_fd = open_bpf_device(g_iface, g_ps5_ip, g_portal_ip);
+#if defined(__linux__) && defined(PORTAL_ENABLE_NFQUEUE)
+        linux_remove_nfqueue_rules();
+#endif
         restore_network_state(1);
         printf(PORTAL_LOG_TAG " 网络直连已恢复。\n");
         fflush(stdout);

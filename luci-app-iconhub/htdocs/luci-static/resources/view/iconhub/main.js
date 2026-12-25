@@ -60,6 +60,37 @@ var callProxyIndex = rpc.declare({
 var INDEX_CACHE_PREFIX = 'ih_openwrt_idx_v1_';
 var INDEX_CACHE_TTL_MS = 30 * 60 * 1000;
 var ICON_PAGE_SIZE = 80;
+var ICONHUB_REPO_URL = 'https://github.com/Rabbit-Spec/IconHub-iStoreOS';
+
+function ensureHeaderStyles() {
+	if (document.getElementById('ih-header-style')) return;
+	var style = document.createElement('style');
+	style.id = 'ih-header-style';
+	style.textContent = [
+		'.ih-gh-ver { display:inline-flex; align-items:center; gap:5px; padding:2px 6px; border-radius:6px; color:inherit; text-decoration:none; font-size:13px; font-weight:600; line-height:1.2; transition:background-color 0.15s ease; }',
+		'.ih-gh-ver:hover { background:rgba(125,125,125,0.12); text-decoration:none; }',
+		'.ih-gh-ver svg { width:16px; height:16px; flex-shrink:0; fill:currentColor; opacity:0.62; transition:opacity 0.15s ease; }',
+		'.ih-gh-ver:hover svg { opacity:1; }'
+	].join('\n');
+	document.head.appendChild(style);
+}
+
+function createGithubVersionLink(ver, repoUrl) {
+	var svgNS = 'http://www.w3.org/2000/svg';
+	var svg = document.createElementNS(svgNS, 'svg');
+	svg.setAttribute('viewBox', '0 0 16 16');
+	svg.setAttribute('aria-hidden', 'true');
+	var path = document.createElementNS(svgNS, 'path');
+	path.setAttribute('d', 'M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z');
+	svg.appendChild(path);
+	return E('a', {
+		class: 'ih-gh-ver',
+		href: repoUrl,
+		target: '_blank',
+		rel: 'noopener noreferrer',
+		title: 'GitHub: ' + repoUrl.replace(/^https?:\/\/github\.com\//, '')
+	}, [svg, E('span', {}, 'v' + ver)]);
+}
 
 var MIRROR_LABELS = {
 	auto: '自动选择',
@@ -158,7 +189,21 @@ var CLIENT_ALIAS_TOKENS = {
 	openclaw: ['openclaw'],
 	'小氪': ['饮水机', '米家'],
 	asus: ['asus', '华硕', '路由器'],
-	rog: ['rog', '玩家国度', '华硕']
+	rog: ['rog', '玩家国度', '华硕'],
+	narwal: ['云鲸', 'narwal', '扫拖'],
+	narwa: ['云鲸', 'narwal', '扫拖'],
+	qnap: ['qnap', '威联通', 'nas'],
+	tplink: ['tp-link', 'tplink', '普联', '交换机', '路由器'],
+	'tp-link': ['tp-link', 'tplink', '普联', '交换机', '路由器'],
+	seekwan: ['兮克', 'xikestor', '交换机'],
+	xikestor: ['兮克', 'xikestor', '交换机'],
+	mercury: ['水星', 'mercury', '路由器'],
+	easepi: ['easepi', '易有云', 'istoreos'],
+	ireader: ['掌阅', 'ireader'],
+	micar: ['小米汽车', 'su7', 'yu7'],
+	su7: ['su7', '小米汽车'],
+	yu7: ['yu7', '小米汽车'],
+	'8h': ['8h', '床', '智能家居']
 };
 
 var IOT_CAT_TOKENS = {
@@ -190,7 +235,22 @@ var IOT_CAT_TOKENS = {
 	kettle: ['水壶'],
 	waterpuri: ['净水器'],
 	bhf: ['浴霸'],
-	tv: ['电视']
+	tv: ['电视'],
+	airer: ['晾衣机'],
+	dishwasher: ['洗碗机'],
+	hood: ['油烟机', '净烟机'],
+	derh: ['除湿机'],
+	heater: ['取暖器', '暖风机'],
+	waterheater: ['热水器'],
+	feeder: ['喂食器'],
+	pet_waterer: ['饮水机'],
+	fishbowl: ['鱼缸'],
+	oven: ['微蒸烤', '烤箱'],
+	fryer: ['空气炸锅'],
+	coffee: ['咖啡机'],
+	toilet: ['马桶'],
+	mop: ['洗地机'],
+	blanket: ['电热毯']
 };
 
 var GENERIC_BRAND_TOKENS = {
@@ -449,12 +509,18 @@ return view.extend({
 	subcatsExpanded: false,
 	previewRound: false,
 	activeMirrorKey: '',
+	thumbFailCount: 0,
+	autoHealDone: false,
+	indexLoadSeq: 0,
+	clientsLoadSeq: 0,
 	applyBusy: false,
 	searchTimer: null,
 	toastTimer: null,
 	uploadImageEl: null,
 	uploadFileName: '',
+	uploadTargetMac: '',
 	pendingApplyIcon: null,
+	editTargetMac: '',
 	editOrigNameInput: '',
 	rootEl: null,
 
@@ -524,8 +590,7 @@ return view.extend({
 			if (self.rootEl.isConnected) {
 				everConnected = true;
 			} else if (everConnected) {
-				if (observer) observer.disconnect();
-				if (postTimer) { clearTimeout(postTimer); postTimer = null; }
+				cleanup();
 				return;
 			}
 			self.applyThemeContrast();
@@ -547,10 +612,37 @@ return view.extend({
 			}, 260);
 		};
 
+		var onMaofanTheme = function (ev) {
+			if (ev && ev.detail && typeof ev.detail.isDark === 'boolean' && self.rootEl) {
+				self.rootEl.classList.toggle('ih_light', !ev.detail.isDark);
+			}
+			scheduleCheck();
+		};
+
+		var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+		var cleanup = function () {
+			if (observer) observer.disconnect();
+			if (postTimer) { clearTimeout(postTimer); postTimer = null; }
+			if (window.removeEventListener) {
+				window.removeEventListener('maofan-theme-change', onMaofanTheme);
+			}
+			if (mq) {
+				if (mq.removeEventListener) {
+					mq.removeEventListener('change', scheduleCheck);
+				} else if (mq.removeListener) {
+					mq.removeListener(scheduleCheck);
+				}
+			}
+		};
+
 		scheduleCheck();
 
-		if (window.matchMedia) {
-			var mq = window.matchMedia('(prefers-color-scheme: dark)');
+		if (window.addEventListener) {
+			window.addEventListener('maofan-theme-change', onMaofanTheme);
+		}
+
+		if (mq) {
 			if (mq.addEventListener) {
 				mq.addEventListener('change', scheduleCheck);
 			} else if (mq.addListener) {
@@ -561,14 +653,13 @@ return view.extend({
 		if (typeof MutationObserver === 'function') {
 			observer = new MutationObserver(function () {
 				if (!self.rootEl) {
-					observer.disconnect();
+					cleanup();
 					return;
 				}
 				if (self.rootEl.isConnected) {
 					everConnected = true;
 				} else if (everConnected) {
-					observer.disconnect();
-					if (postTimer) { clearTimeout(postTimer); postTimer = null; }
+					cleanup();
 					return;
 				}
 				scheduleCheck();
@@ -636,6 +727,31 @@ return view.extend({
 		return INDEX_CACHE_PREFIX + rb.repo + '@' + rb.branch + '|' + mode + '|' + custom;
 	},
 
+	clearIndexCaches: function () {
+		try {
+			if (!window.sessionStorage) return;
+			for (var i = window.sessionStorage.length - 1; i >= 0; i--) {
+				var k = window.sessionStorage.key(i);
+				if (k && k.indexOf(INDEX_CACHE_PREFIX) === 0) {
+					window.sessionStorage.removeItem(k);
+				}
+			}
+		} catch (e) {}
+	},
+
+	writeIndexCache: function (cacheKey, payload) {
+		try {
+			if (!window.sessionStorage) return;
+			this.clearIndexCaches();
+			window.sessionStorage.setItem(cacheKey, JSON.stringify(payload));
+		} catch (e) {
+			try {
+				this.clearIndexCaches();
+				window.sessionStorage.setItem(cacheKey, JSON.stringify(payload));
+			} catch (e2) {}
+		}
+	},
+
 	setSourceStatus: function (html) {
 		var el = this.el('ih_source_status');
 		if (el) el.innerHTML = html;
@@ -650,11 +766,6 @@ return view.extend({
 			dhcpIgnored: !!res.dhcp_ignored,
 			hasQuickstart: !!res.has_quickstart
 		};
-
-		var modeBadge = this.el('ih_mode_badge');
-		if (modeBadge) {
-			modeBadge.textContent = this.lanInfo.hasQuickstart ? 'QuickStart 自动联动' : '通用 OpenWrt 模式';
-		}
 
 		var dhcpWarn = this.el('ih_dhcp_warn');
 		if (dhcpWarn) {
@@ -708,20 +819,34 @@ return view.extend({
 
 	refreshClients: function () {
 		var self = this;
+		var seq = ++this.clientsLoadSeq;
 		var box = this.el('ih_client_list');
-		if (box) box.innerHTML = "<div class='ih_empty'>正在读取局域网设备...</div>";
+		if (box && this.clientsList.length === 0) {
+			box.innerHTML = "<div class='ih_empty'>正在读取局域网设备...</div>";
+		}
 		return callListClients().then(function (res) {
+			if (seq !== self.clientsLoadSeq) return;
 			self.ingestClientPayload(res);
 		}).catch(function (err) {
-			if (box) box.innerHTML = "<div class='ih_empty'>读取设备列表失败: " + escapeHtml(err && err.message || err) + '</div>';
+			if (seq !== self.clientsLoadSeq) return;
+			if (box && self.clientsList.length === 0) {
+				box.innerHTML = "<div class='ih_empty'>读取设备列表失败: " + escapeHtml(err && err.message || err) + '</div>';
+			} else {
+				self.showToast('刷新设备列表失败: ' + (err && err.message || err), 'err');
+			}
 		});
 	},
 
-	getSelectedClient: function () {
+	getClientByMac: function (mac) {
+		if (!mac) return null;
 		for (var i = 0; i < this.clientsList.length; i++) {
-			if (this.clientsList[i].mac === this.selectedMac) return this.clientsList[i];
+			if (this.clientsList[i].mac === mac) return this.clientsList[i];
 		}
 		return null;
+	},
+
+	getSelectedClient: function () {
+		return this.getClientByMac(this.selectedMac);
 	},
 
 	renderClientFilterBar: function () {
@@ -825,11 +950,16 @@ return view.extend({
 		if (delBtnTop) delBtnTop.style.display = target.hasIcon ? '' : 'none';
 	},
 
-	loadIconIndex: function (forceRefresh) {
+	loadIconIndex: function (forceRefresh, opts) {
 		var self = this;
+		opts = opts || {};
+		var seq = ++this.indexLoadSeq;
+		var prevVersion = (this.iconIndex && this.iconIndex.version) || '';
+		var prevMirror = this.activeMirrorKey || '';
 		var cacheKey = this.getIndexCacheKey();
 		if (forceRefresh) {
-			try { window.sessionStorage && window.sessionStorage.removeItem(cacheKey); } catch (e) {}
+			if (!opts.isAutoHeal) this.autoHealDone = false;
+			this.clearIndexCaches();
 		} else {
 			try {
 				if (window.sessionStorage) {
@@ -848,13 +978,36 @@ return view.extend({
 		}
 
 		var candidates = this.getCandidateMirrors();
-		this.setSourceStatus("<span class='ih_status_warn'>正在探测可用源...</span>");
+		if (opts.preferFreshOrigin) {
+			var customEl = this.el('ih_custom_mirror');
+			var custom = ((customEl && customEl.value) || this.cfg.custom_mirror || '').trim();
+			var freshList = [];
+			if (custom) freshList.push('custom');
+			freshList = freshList.concat(['ghfast', 'ghproxy', 'raw', 'gcore', 'cdn', 'fastly']);
+			var seen = {};
+			var merged = [];
+			for (var fi = 0; fi < freshList.length; fi++) {
+				var fk = freshList[fi];
+				if (!seen[fk]) { seen[fk] = true; merged.push(fk); }
+			}
+			for (var ci = 0; ci < candidates.length; ci++) {
+				var ck = candidates[ci];
+				if (!seen[ck]) { seen[ck] = true; merged.push(ck); }
+			}
+			candidates = merged;
+		}
+		this.setSourceStatus("<span class='ih_status_warn'>" + (opts.isAutoHeal ? '检测到旧索引缩略图失效，正在自动更新索引...' : '正在探测可用源...') + '</span>');
 		var grid = this.el('ih_icon_grid');
-		if (grid) grid.innerHTML = "<div class='ih_empty'>正在加载图标索引 (dist/icons.json)...</div>";
+		if (grid && !opts.isAutoHeal) grid.innerHTML = "<div class='ih_empty'>正在加载图标索引 (dist/icons.json)...</div>";
 
 		var idx = 0;
 		function tryNext() {
+			if (seq !== self.indexLoadSeq) return;
 			if (idx >= candidates.length) {
+				if (opts.isAutoHeal) {
+					self.setSourceStatus("<span class='ih_status_warn'>自动刷新索引失败，已保留当前列表，可稍后点击「刷新图标库」重试。</span>");
+					return;
+				}
 				self.setSourceStatus("<span class='ih_status_err'>直连源全部不可达</span>");
 				if (grid) {
 					grid.innerHTML =
@@ -866,73 +1019,125 @@ return view.extend({
 			}
 			var mKey = candidates[idx++];
 			var url = self.buildAssetUrl(mKey, 'dist/icons.json');
-			if (forceRefresh) url += (url.indexOf('?') === -1 ? '?' : '&') + '_t=' + Date.now();
+			if (forceRefresh || opts.bypassCdnCache) url += (url.indexOf('?') === -1 ? '?' : '&') + '_t=' + Date.now();
 			self.setSourceStatus("<span class='ih_status_warn'>正在尝试: " + escapeHtml(MIRROR_LABELS[mKey] || mKey) + '...</span>');
 
 			var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
 			var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 5500) : null;
 			fetch(url, {
 				method: 'GET',
-				cache: forceRefresh ? 'no-store' : 'default',
+				cache: 'no-store',
 				signal: ctrl ? ctrl.signal : undefined
 			}).then(function (r) {
 				if (!r.ok) throw new Error('HTTP ' + r.status);
 				return r.json();
 			}).then(function (data) {
 				if (timer) clearTimeout(timer);
+				if (seq !== self.indexLoadSeq) return;
 				if (data && Array.isArray(data.icons)) {
 					self.activeMirrorKey = mKey;
-					try {
-						if (window.sessionStorage) {
-							window.sessionStorage.setItem(cacheKey, JSON.stringify({
-								ts: Date.now(), mirrorKey: mKey, sourceKey: mKey, data: data
-							}));
-						}
-					} catch (e) {}
-					self.onIndexLoaded(data, mKey, false);
+					self.writeIndexCache(cacheKey, {
+						ts: Date.now(), mirrorKey: mKey, sourceKey: mKey, data: data
+					});
+					if (opts.isAutoHeal && prevVersion && data.version === prevVersion && mKey === prevMirror) {
+						var verSame = data.version ? (' v' + data.version) : '';
+						self.setSourceStatus(
+							"<span class='ih_status_ok'>已连接: " + escapeHtml(MIRROR_LABELS[mKey] || mKey) +
+							'</span> &nbsp;|&nbsp; 共 <b>' + data.icons.length + '</b> 个图标' + escapeHtml(verSame)
+						);
+						return;
+					}
+					self.onIndexLoaded(data, mKey, false, { preserveFilter: !!opts.isAutoHeal });
 				} else {
 					tryNext();
 				}
 			}).catch(function () {
 				if (timer) clearTimeout(timer);
+				if (seq !== self.indexLoadSeq) return;
 				tryNext();
 			});
 		}
 		tryNext();
 	},
 
-	loadIndexViaRouter: function () {
-		var self = this;
-		var candidates = this.getCandidateMirrors();
-		var tryUrl = this.buildAssetUrl(candidates[0] || 'raw', 'dist/icons.json');
-		this.setSourceStatus("<span class='ih_status_warn'>路由器正在中转拉取索引...</span>");
-		callProxyIndex(tryUrl).then(function (res) {
-			if (!res || !res.ok || !res.url) {
-				self.setSourceStatus("<span class='ih_status_err'>中转拉取失败: " + escapeHtml((res && res.error) || '未知错误') + '</span>');
-				return;
-			}
-			return fetch(res.url, { cache: 'no-store', credentials: 'same-origin' })
-				.then(function (r) {
-					if (!r.ok) throw new Error('HTTP ' + r.status);
-					return r.json();
-				})
-				.then(function (data) {
-					if (data && Array.isArray(data.icons)) {
-						self.activeMirrorKey = candidates[0] || 'raw';
-						self.onIndexLoaded(data, 'router', false);
-					} else {
-						self.setSourceStatus("<span class='ih_status_err'>中转索引格式无效</span>");
-					}
-				});
-		}).catch(function (err) {
-			self.setSourceStatus("<span class='ih_status_err'>中转请求失败: " + escapeHtml(err && err.message || err) + '</span>');
-		});
+	getProxyMirrorChain: function (preferredMirror) {
+		var customEl = this.el('ih_custom_mirror');
+		var custom = ((customEl && customEl.value) || this.cfg.custom_mirror || '').trim();
+		var rawList = [];
+		if (preferredMirror) rawList.push(preferredMirror);
+		if (custom) rawList.push('custom');
+		rawList = rawList.concat(['ghfast', 'ghproxy', 'fastly', 'gcore', 'cdn', 'raw']);
+		var seen = {};
+		var out = [];
+		for (var i = 0; i < rawList.length; i++) {
+			var k = rawList[i];
+			if (k && !seen[k]) { seen[k] = true; out.push(k); }
+		}
+		return out;
 	},
 
-	onIndexLoaded: function (data, sourceKey, fromCache) {
+	loadIndexViaRouter: function () {
+		var self = this;
+		var seq = ++this.indexLoadSeq;
+		var candidates = this.getProxyMirrorChain(this.getCandidateMirrors()[0] || '');
+		var idx = 0;
+
+		function tryProxyNext() {
+			if (seq !== self.indexLoadSeq) return;
+			if (idx >= candidates.length) {
+				self.setSourceStatus("<span class='ih_status_err'>路由器中转所有源均拉取失败</span>");
+				return;
+			}
+			var mKey = candidates[idx++];
+			var tryUrl = self.buildAssetUrl(mKey, 'dist/icons.json');
+			self.setSourceStatus("<span class='ih_status_warn'>路由器中转尝试: " + escapeHtml(MIRROR_LABELS[mKey] || mKey) + '...</span>');
+			callProxyIndex(tryUrl).then(function (res) {
+				if (seq !== self.indexLoadSeq) return;
+				if (!res || !res.ok || !res.url) {
+					tryProxyNext();
+					return;
+				}
+				return fetch(res.url, { cache: 'no-store', credentials: 'same-origin' })
+					.then(function (r) {
+						if (!r.ok) throw new Error('HTTP ' + r.status);
+						return r.json();
+					})
+					.then(function (data) {
+						if (seq !== self.indexLoadSeq) return;
+						if (data && Array.isArray(data.icons)) {
+							self.activeMirrorKey = mKey;
+							self.autoHealDone = false;
+							self.writeIndexCache(self.getIndexCacheKey(), {
+								ts: Date.now(), mirrorKey: mKey, sourceKey: 'router', data: data
+							});
+							self.onIndexLoaded(data, 'router', false);
+						} else {
+							tryProxyNext();
+						}
+					});
+			}).catch(function () {
+				if (seq !== self.indexLoadSeq) return;
+				tryProxyNext();
+			});
+		}
+		tryProxyNext();
+	},
+
+	onIndexLoaded: function (data, sourceKey, fromCache, opts) {
+		opts = opts || {};
 		this.iconIndex = data;
-		this.activeGroup = 'ALL';
-		this.activeCat = 'ALL';
+		if (!opts.preserveFilter) {
+			this.activeGroup = 'ALL';
+			this.activeCat = 'ALL';
+		} else {
+			var cats = Array.isArray(data.categories) ? data.categories : [];
+			if (this.activeGroup !== 'ALL' && !cats.some(function (c) { return c.group === this.activeGroup; }, this)) {
+				this.activeGroup = 'ALL';
+				this.activeCat = 'ALL';
+			} else if (this.activeCat !== 'ALL' && !cats.some(function (c) { return c.id === this.activeCat; }, this)) {
+				this.activeCat = 'ALL';
+			}
+		}
 		var ver = data.version ? (' v' + data.version) : '';
 		var cacheTag = fromCache ? ' · 已缓存' : '';
 		this.setSourceStatus(
@@ -1015,26 +1220,56 @@ return view.extend({
 
 	onThumbError: function (imgEl) {
 		if (!imgEl) return;
-		var tried = parseInt(imgEl.getAttribute('data-retry') || '0', 10);
 		var rel = imgEl.getAttribute('data-rel') || '';
-		var fallbacks = ['fastly', 'gcore', 'cdn', 'raw'];
 		var curMirror = imgEl.getAttribute('data-mirror') || this.activeMirrorKey || 'fastly';
-		while (tried < fallbacks.length && fallbacks[tried] === curMirror) tried++;
-		if (rel && tried < fallbacks.length) {
-			var nextMirror = fallbacks[tried];
-			imgEl.setAttribute('data-retry', String(tried + 1));
+		var triedAttr = imgEl.getAttribute('data-tried') || '';
+		var triedMap = {};
+		if (triedAttr) {
+			var parts = triedAttr.split(',');
+			for (var p = 0; p < parts.length; p++) {
+				if (parts[p]) triedMap[parts[p]] = true;
+			}
+		}
+		if (curMirror) triedMap[curMirror] = true;
+
+		var customEl = this.el('ih_custom_mirror');
+		var custom = ((customEl && customEl.value) || this.cfg.custom_mirror || '').trim();
+		var fallbacks = [];
+		if (custom) fallbacks.push('custom');
+		fallbacks = fallbacks.concat(['fastly', 'gcore', 'cdn', 'ghfast', 'ghproxy', 'raw']);
+
+		var nextMirror = '';
+		for (var i = 0; i < fallbacks.length; i++) {
+			if (!triedMap[fallbacks[i]]) {
+				nextMirror = fallbacks[i];
+				break;
+			}
+		}
+		if (rel && nextMirror) {
+			triedMap[nextMirror] = true;
+			imgEl.setAttribute('data-tried', Object.keys(triedMap).join(','));
 			imgEl.setAttribute('data-mirror', nextMirror);
 			imgEl.src = this.buildAssetUrl(nextMirror, rel);
 			return;
 		}
+
+		imgEl.removeAttribute('data-rel');
 		imgEl.onerror = null;
 		imgEl.style.opacity = '0.55';
 		imgEl.src = FALLBACK_SVG_URI;
+
+		this.thumbFailCount++;
+		if (!this.autoHealDone && this.thumbFailCount >= 6) {
+			this.autoHealDone = true;
+			this.setSourceStatus("<span class='ih_status_warn'>缩略图批量失效，正在自动刷新最新图标索引...</span>");
+			this.loadIconIndex(true, { isAutoHeal: true, bypassCdnCache: true, preferFreshOrigin: true });
+		}
 	},
 
 	renderIcons: function () {
 		var grid = this.el('ih_icon_grid');
 		if (!grid || !this.iconIndex || !Array.isArray(this.iconIndex.icons)) return;
+		this.thumbFailCount = 0;
 		var kw = (this.el('ih_icon_search').value || '').trim().toLowerCase();
 		var tokens = kw ? kw.split(/\s+/) : [];
 		var list = this.iconIndex.icons;
@@ -1086,7 +1321,7 @@ return view.extend({
 			var url = this.buildAssetUrl(mirror, ic.thumb);
 			html.push(
 				"<div class='ih_icon_card' data-icon-idx='" + entry.rawIdx + "' title='" + escapeHtml(ic.cat + ' / ' + ic.name) + "'>" +
-				"<div class='ih_icon_frame'><img loading='lazy' crossorigin='anonymous' data-rel='" + escapeHtml(ic.thumb) + "' data-mirror='" + escapeHtml(mirror) + "' data-retry='0' src='" + escapeHtml(url) + "' /></div>" +
+				"<div class='ih_icon_frame'><img loading='lazy' data-rel='" + escapeHtml(ic.thumb) + "' data-mirror='" + escapeHtml(mirror) + "' data-tried='" + escapeHtml(mirror) + "' src='" + escapeHtml(url) + "' /></div>" +
 				"<div class='ih_icon_name'>" + escapeHtml(ic.name) + '</div></div>'
 			);
 		}
@@ -1187,7 +1422,7 @@ return view.extend({
 			var item = picked[k];
 			var url = this.buildAssetUrl(mirror, item.ic.thumb);
 			html += "<span class='ih_rec_chip' data-icon-idx='" + item.rawIdx + "' title='" + escapeHtml(item.ic.cat + ' / ' + item.ic.name) + "'>" +
-				"<img data-rel='" + escapeHtml(item.ic.thumb) + "' data-mirror='" + escapeHtml(mirror) + "' data-retry='0' src='" + escapeHtml(url) + "' />" +
+				"<img data-rel='" + escapeHtml(item.ic.thumb) + "' data-mirror='" + escapeHtml(mirror) + "' data-tried='" + escapeHtml(mirror) + "' src='" + escapeHtml(url) + "' />" +
 				'<span>' + escapeHtml(item.ic.name) + '</span></span>';
 		}
 		bar.innerHTML = html;
@@ -1265,38 +1500,56 @@ return view.extend({
 		});
 	},
 
-	fallbackProxyAndApply: function (imgUrl, targetMac, targetSize, iconName, newName) {
+	fallbackProxyAndApply: function (ic, imgUrl, mirrorHint, targetMac, targetSize, iconName, newName) {
 		var self = this;
+		var urlList = [];
+		var seenUrl = {};
+		function pushUrl(u) {
+			if (u && !seenUrl[u]) { seenUrl[u] = true; urlList.push(u); }
+		}
+		pushUrl(imgUrl);
+		var chain = this.getProxyMirrorChain(mirrorHint);
+		for (var i = 0; i < chain.length; i++) {
+			if (ic && ic.thumb) pushUrl(this.buildAssetUrl(chain[i], ic.thumb));
+		}
+
 		this.showToast('直连跨域受限，正在通过路由器中转拉取「' + iconName + '」...', 'info');
-		callProxyFetch(imgUrl).then(function (res) {
-			if (!res || !res.ok || !res.b64) {
+		var idx = 0;
+		function tryNextProxy() {
+			if (idx >= urlList.length) {
 				self.applyBusy = false;
-				self.showToast('路由器中转拉取失败: ' + ((res && res.error) || '未知错误'), 'err');
+				self.showToast('路由器中转拉取失败: 所有镜像均不可达', 'err');
 				return;
 			}
-			var dataUri = 'data:' + detectMimeFromB64(res.b64) + ';base64,' + res.b64;
-			var localImg = new Image();
-			localImg.onload = function () {
-				try {
-					var outUri = encodeImageElementToDataUri(localImg, targetSize);
-					self.submitIconToRouter(targetMac, outUri, iconName, newName);
-				} catch (e) {
-					self.applyBusy = false;
-					self.showToast('图片 Canvas 处理失败: ' + e.message, 'err');
+			var candUrl = urlList[idx++];
+			callProxyFetch(candUrl).then(function (res) {
+				if (!res || !res.ok || !res.b64) {
+					tryNextProxy();
+					return;
 				}
-			};
-			localImg.onerror = function () {
-				self.applyBusy = false;
-				self.showToast('无法解码中转获取的图片数据', 'err');
-			};
-			localImg.src = dataUri;
-		}).catch(function (err) {
-			self.applyBusy = false;
-			self.showToast('中转请求失败: ' + (err && err.message || err), 'err');
-		});
+				var dataUri = 'data:' + detectMimeFromB64(res.b64) + ';base64,' + res.b64;
+				var localImg = new Image();
+				localImg.onload = function () {
+					try {
+						var outUri = encodeImageElementToDataUri(localImg, targetSize);
+						self.submitIconToRouter(targetMac, outUri, iconName, newName);
+					} catch (e) {
+						self.applyBusy = false;
+						self.showToast('图片 Canvas 处理失败: ' + e.message, 'err');
+					}
+				};
+				localImg.onerror = function () {
+					tryNextProxy();
+				};
+				localImg.src = dataUri;
+			}).catch(function () {
+				tryNextProxy();
+			});
+		}
+		tryNextProxy();
 	},
 
-	executeApplyCatalogIcon: function (ic, imgUrl, targetMac, targetSize, newName) {
+	executeApplyCatalogIcon: function (ic, imgUrl, mirrorHint, targetMac, targetSize, newName) {
 		var self = this;
 		this.applyBusy = true;
 		this.showToast('正在编码并应用「' + ic.name + '」...', 'info');
@@ -1307,11 +1560,11 @@ return view.extend({
 				var dataUri = encodeImageElementToDataUri(img, targetSize);
 				self.submitIconToRouter(targetMac, dataUri, ic.name, newName);
 			} catch (e) {
-				self.fallbackProxyAndApply(imgUrl, targetMac, targetSize, ic.name, newName);
+				self.fallbackProxyAndApply(ic, imgUrl, mirrorHint, targetMac, targetSize, ic.name, newName);
 			}
 		};
 		img.onerror = function () {
-			self.fallbackProxyAndApply(imgUrl, targetMac, targetSize, ic.name, newName);
+			self.fallbackProxyAndApply(ic, imgUrl, mirrorHint, targetMac, targetSize, ic.name, newName);
 		};
 		img.src = imgUrl;
 	},
@@ -1324,25 +1577,28 @@ return view.extend({
 		}
 		var ic = this.iconIndex && this.iconIndex.icons[iconIdx];
 		if (!ic) return;
+		var targetMac = this.selectedMac;
 		var mirror = this.activeMirrorKey || 'fastly';
 		var imgUrl = this.buildAssetUrl(mirror, ic.thumb);
-		this.pendingApplyIcon = { iconIdx: iconIdx, ic: ic, imgUrl: imgUrl };
+		this.pendingApplyIcon = { iconIdx: iconIdx, ic: ic, imgUrl: imgUrl, mirror: mirror, targetMac: targetMac };
 
-		var target = this.getSelectedClient();
+		var target = this.getClientByMac(targetMac);
 		var pBox = this.el('ih_apply_preview_box');
 		if (pBox) pBox.className = 'ih_apply_preview_box' + (this.previewRound ? ' round' : '');
 		var pImg = this.el('ih_apply_preview_img');
 		if (pImg) {
+			pImg.style.opacity = '';
+			pImg.removeAttribute('data-retry');
 			pImg.setAttribute('data-rel', ic.thumb || '');
 			pImg.setAttribute('data-mirror', mirror);
-			pImg.setAttribute('data-retry', '0');
+			pImg.setAttribute('data-tried', mirror);
 			pImg.src = imgUrl;
 		}
-		this.el('ih_apply_target_name').textContent = target ? target.name : formatMac(this.selectedMac);
+		this.el('ih_apply_target_name').textContent = target ? target.name : formatMac(targetMac);
 		var metaParts = [];
 		if (target && target.hostname && target.hostname !== target.name) metaParts.push('主机名: ' + target.hostname);
 		if (target && target.ip && target.ip !== '-') metaParts.push('IP: ' + target.ip);
-		metaParts.push('MAC: ' + formatMac(target ? target.mac : this.selectedMac));
+		metaParts.push('MAC: ' + formatMac(target ? target.mac : targetMac));
 		this.el('ih_apply_target_meta').textContent = metaParts.join(' · ');
 
 		var preName = String(ic.name || '').replace(/[<>"'\\;|]/g, '').trim();
@@ -1378,9 +1634,15 @@ return view.extend({
 	},
 
 	confirmApplyCatalogIcon: function (alsoRename) {
-		if (this.applyBusy || !this.pendingApplyIcon || !this.selectedMac) return;
+		if (this.applyBusy || !this.pendingApplyIcon || !this.pendingApplyIcon.targetMac) return;
 		var ic = this.pendingApplyIcon.ic;
-		var imgUrl = this.pendingApplyIcon.imgUrl;
+		var targetMac = this.pendingApplyIcon.targetMac;
+		var effMirror = this.pendingApplyIcon.mirror || this.activeMirrorKey || 'fastly';
+		var pImg = this.el('ih_apply_preview_img');
+		if (pImg && pImg.getAttribute('data-rel') && pImg.getAttribute('data-mirror')) {
+			effMirror = pImg.getAttribute('data-mirror');
+		}
+		var imgUrl = (ic && ic.thumb) ? this.buildAssetUrl(effMirror, ic.thumb) : this.pendingApplyIcon.imgUrl;
 		var newName = '';
 		if (alsoRename) {
 			newName = (this.el('ih_apply_name').value || '').trim();
@@ -1397,10 +1659,9 @@ return view.extend({
 				return;
 			}
 		}
-		var targetMac = this.selectedMac;
 		var targetSize = parseInt(this.el('ih_icon_size').value, 10) || 128;
 		this.closeApplyIconModal();
-		this.executeApplyCatalogIcon(ic, imgUrl, targetMac, targetSize, newName);
+		this.executeApplyCatalogIcon(ic, imgUrl, effMirror, targetMac, targetSize, newName);
 	},
 
 	validateLanStaticIp: function (ip, excludeMac) {
@@ -1443,6 +1704,7 @@ return view.extend({
 			this.showToast('请先在左侧点击选择一台设备', 'err');
 			return;
 		}
+		this.editTargetMac = target.mac;
 		var macFmt = formatMac(target.mac);
 		var metaRows = [
 			"<div class='ih_meta_row'><span class='ih_meta_k'>MAC 地址</span><span class='ih_meta_v'>" + macFmt + '</span></div>'
@@ -1489,6 +1751,7 @@ return view.extend({
 	closeEditClientModal: function () {
 		var m = this.el('ih_edit_modal');
 		if (m) m.style.display = 'none';
+		this.editTargetMac = '';
 		this.showEditErr('');
 	},
 
@@ -1508,7 +1771,7 @@ return view.extend({
 		var ipInput = this.el('ih_edit_dhcp_ip');
 		ipInput.disabled = !chk;
 		if (chk && !ipInput.value.trim()) {
-			var target = this.getSelectedClient();
+			var target = this.getClientByMac(this.editTargetMac);
 			if (target) {
 				var cand = (target.staticIp && target.staticIp !== '-' && ipToUint32(target.staticIp) !== null) ? target.staticIp : target.ip;
 				if (cand && ipToUint32(cand) !== null && cand !== '0.0.0.0') ipInput.value = cand;
@@ -1520,7 +1783,7 @@ return view.extend({
 	saveEditClientModal: function () {
 		var self = this;
 		if (this.applyBusy) return;
-		var target = this.getSelectedClient();
+		var target = this.getClientByMac(this.editTargetMac);
 		if (!target) { this.closeEditClientModal(); return; }
 
 		var rawName = (this.el('ih_edit_name').value || '').trim();
@@ -1589,14 +1852,22 @@ return view.extend({
 		var self = this;
 		var file = inputEl && inputEl.files && inputEl.files[0];
 		if (!file) return;
+		var targetMac = this.selectedMac;
+		if (!targetMac) {
+			this.showToast('请先在左侧选择一台设备', 'err');
+			return;
+		}
+		this.uploadTargetMac = targetMac;
 		this.uploadFileName = (file.name || '本地图标').replace(/\.[^.]+$/, '');
 		var reader = new FileReader();
 		reader.onload = function (ev) {
+			if (self.uploadTargetMac !== targetMac) return;
 			var img = new Image();
 			img.onload = function () {
+				if (self.uploadTargetMac !== targetMac) return;
 				self.uploadImageEl = img;
-				var target = self.getSelectedClient();
-				self.el('ih_up_target_label').textContent = target ? (target.name + ' (' + formatMac(target.mac) + ')') : formatMac(self.selectedMac);
+				var target = self.getClientByMac(targetMac);
+				self.el('ih_up_target_label').textContent = target ? (target.name + ' (' + formatMac(target.mac) + ')') : formatMac(targetMac);
 				self.el('ih_up_fill_bg').checked = true;
 				self.el('ih_up_scale').value = '78';
 				self.el('ih_up_scale_val').textContent = '78%';
@@ -1638,10 +1909,12 @@ return view.extend({
 		var m = this.el('ih_upload_modal');
 		if (m) m.style.display = 'none';
 		this.uploadImageEl = null;
+		this.uploadTargetMac = '';
 	},
 
 	confirmUploadModal: function () {
-		if (!this.uploadImageEl || !this.selectedMac || this.applyBusy) return;
+		var mac = this.uploadTargetMac;
+		if (!this.uploadImageEl || !mac || this.applyBusy) return;
 		var targetSize = parseInt(this.el('ih_icon_size').value, 10) || 128;
 		var fill = this.el('ih_up_fill_bg').checked;
 		var scalePct = parseInt(this.el('ih_up_scale').value, 10) || 78;
@@ -1650,7 +1923,6 @@ return view.extend({
 			fillRatio: scalePct / 100
 		});
 		var label = this.uploadFileName || '本地图标';
-		var mac = this.selectedMac;
 		this.closeUploadModal();
 		this.applyBusy = true;
 		this.submitIconToRouter(mac, uri, label, '');
@@ -1658,17 +1930,18 @@ return view.extend({
 
 	deleteSelectedIcon: function () {
 		var self = this;
-		if (!this.selectedMac || this.applyBusy) return;
-		if (!window.confirm('确认清除设备 ' + formatMac(this.selectedMac) + ' 的自定义图标并恢复默认吗？')) return;
+		var targetMac = this.selectedMac;
+		if (!targetMac || this.applyBusy) return;
+		if (!window.confirm('确认清除设备 ' + formatMac(targetMac) + ' 的自定义图标并恢复默认吗？')) return;
 		this.applyBusy = true;
-		callDeleteIcon(this.selectedMac).then(function (res) {
+		callDeleteIcon(targetMac).then(function (res) {
 			self.applyBusy = false;
 			if (!res || !res.ok) {
 				self.showToast('恢复默认失败: ' + ((res && res.error) || '未知错误'), 'err');
 				return;
 			}
 			for (var i = 0; i < self.clientsList.length; i++) {
-				if (self.clientsList[i].mac === self.selectedMac) {
+				if (self.clientsList[i].mac === targetMac) {
 					self.clientsList[i].hasIcon = false;
 					self.clientsList[i].iconUrl = '';
 					break;
@@ -1693,7 +1966,7 @@ return view.extend({
 		var statusHook = this.el('ih_status_hook').checked ? '1' : '0';
 
 		this.cfg = {
-			version: this.cfg.version || '0.0.2',
+			version: this.cfg.version || '0.0.3',
 			repo: repo, branch: branch, mirror: mirror,
 			custom_mirror: customMirror, icon_size: iconSize,
 			quickstart_hook: qsHook, luci_status_hook: statusHook,
@@ -1730,8 +2003,14 @@ return view.extend({
 
 			var clientEl = t.closest('[data-select-mac]');
 			if (clientEl) {
-				self.selectedMac = clientEl.getAttribute('data-select-mac');
-				self.renderClients();
+				var nextMac = clientEl.getAttribute('data-select-mac');
+				if (nextMac === self.selectedMac) return;
+				self.selectedMac = nextMac;
+				var rows = root.querySelectorAll('.ih_client_item[data-select-mac]');
+				for (var ri = 0; ri < rows.length; ri++) {
+					rows[ri].classList.toggle('active', rows[ri].getAttribute('data-select-mac') === nextMac);
+				}
+				self.updateSelectedBar();
 				self.renderRecommendations();
 				return;
 			}
@@ -1826,7 +2105,15 @@ return view.extend({
 		}, true);
 
 		this.el('ih_mirror').addEventListener('change', function () {
-			if (this.value === 'custom') self.el('ih_settings_box').style.display = 'block';
+			if (this.value === 'custom') {
+				self.el('ih_settings_box').style.display = 'block';
+				var cInp = self.el('ih_custom_mirror');
+				if (!(cInp && cInp.value.trim())) {
+					if (cInp) cInp.focus();
+					self.showToast('请先填写自定义加速前缀，再点击「保存并应用」', 'info');
+					return;
+				}
+			}
 			self.saveSettings(true);
 		});
 
@@ -1903,7 +2190,7 @@ return view.extend({
 		var clientsRes = data[1] || {};
 
 		this.cfg = {
-			version: cfgRes.version || '0.0.2',
+			version: cfgRes.version || '0.0.3',
 			repo: cfgRes.repo || 'Rabbit-Spec/ASUS_Router_Icon',
 			branch: cfgRes.branch || 'main',
 			mirror: cfgRes.mirror || 'auto',
@@ -1925,8 +2212,7 @@ return view.extend({
 			"    <div>",
 			"      <div class='ih_title_row'>",
 			"        <span class='ih_title'>IconHub 图标补完计划</span>",
-			"        <span id='ih_ver_badge' class='ih_badge'>v0.0.2</span>",
-			"        <span id='ih_mode_badge' class='ih_badge'>检测中</span>",
+			"        <span id='ih_ver_badge'></span>",
 			"      </div>",
 			"      <div class='ih_desc'>自定义设备图标、设备备注与 DHCP 静态绑定；自动同步至 iStoreOS 终端管理与 LuCI 状态概览。</div>",
 			"    </div>",
@@ -2093,8 +2379,11 @@ return view.extend({
 
 		this.rootEl = wrap;
 
+		ensureHeaderStyles();
 		var verBadge = this.el('ih_ver_badge');
-		if (verBadge) verBadge.textContent = 'v' + this.cfg.version;
+		if (verBadge && verBadge.parentNode) {
+			verBadge.parentNode.replaceChild(createGithubVersionLink(this.cfg.version, ICONHUB_REPO_URL), verBadge);
+		}
 
 		this.el('ih_repo').value = this.cfg.repo;
 		this.el('ih_branch').value = this.cfg.branch;
@@ -2122,7 +2411,8 @@ return view.extend({
 		this.watchThemeChanges();
 		this.bindEvents();
 		this.ingestClientPayload(clientsRes);
-		this.loadIconIndex(false);
+		var self = this;
+		setTimeout(function () { self.loadIconIndex(false); }, 0);
 
 		return wrap;
 	}

@@ -2,7 +2,7 @@
 
 . /usr/share/libubox/jshn.sh
 
-ICONHUB_VERSION="0.0.2"
+ICONHUB_VERSION="0.0.3"
 ICONHUB_DIR="/etc/iconhub"
 ICONS_DIR="/etc/iconhub/icons"
 META_FILE="/etc/iconhub/meta.json"
@@ -12,6 +12,40 @@ CACHE_LINK="/www/luci-static/iconhub/cache"
 QS_PROFILE_FILE="/etc/quickstart/device-profiles.json"
 QS_SOCK="/var/run/quickstart/http.sock"
 QS_VIEW="/usr/lib/lua/luci/view/quickstart/main.htm"
+META_LOCK_FILE="/tmp/ih_meta.lock"
+META_LOCK_DIR="/tmp/ih_meta.lock.d"
+
+acquire_meta_lock() {
+	if which lock >/dev/null 2>&1; then
+		lock "$META_LOCK_FILE"
+		return 0
+	fi
+	local tries=0
+	while ! mkdir "$META_LOCK_DIR" 2>/dev/null; do
+		tries=$((tries + 1))
+		if [ "$tries" -ge 50 ]; then
+			# Recover from crashed holder after 5s wait if lock dir is stale
+			local now_ts lock_ts
+			now_ts=$(date +%s 2>/dev/null || printf '0')
+			lock_ts=$(date -r "$META_LOCK_DIR" +%s 2>/dev/null || printf '0')
+			if [ "$now_ts" -gt 0 ] && [ "$lock_ts" -gt 0 ] && [ $((now_ts - lock_ts)) -gt 30 ]; then
+				rmdir "$META_LOCK_DIR" 2>/dev/null || true
+				continue
+			fi
+			return 1
+		fi
+		sleep 0.1 2>/dev/null || sleep 1
+	done
+	return 0
+}
+
+release_meta_lock() {
+	if which lock >/dev/null 2>&1; then
+		lock -u "$META_LOCK_FILE" 2>/dev/null || true
+	else
+		rmdir "$META_LOCK_DIR" 2>/dev/null || true
+	fi
+}
 
 norm_mac() {
 	printf '%s' "$1" | tr -d ': \r\n\t-' | tr 'a-f' 'A-F'
@@ -806,15 +840,18 @@ save_icon() {
 		return
 	fi
 
+	acquire_meta_lock || true
 	rm -f "${ICONS_DIR}/${mac}.webp" "${ICONS_DIR}/${mac}.png" "${ICONS_DIR}/${mac}.jpg" "${ICONS_DIR}/${mac}.jpeg"
 	chmod 0644 "$tmp_file" 2>/dev/null || true
-	mv -f "$tmp_file" "${ICONS_DIR}/${mac}.${ext}" || {
+	if ! mv -f "$tmp_file" "${ICONS_DIR}/${mac}.${ext}"; then
+		release_meta_lock
 		rm -f "$tmp_file"
 		printf '{"ok":false,"error":"WRITE_FAILED"}\n'
 		return
-	}
+	fi
 
 	rebuild_manifest
+	release_meta_lock
 	json_cleanup
 	json_init
 	json_add_boolean ok 1
@@ -832,8 +869,10 @@ delete_icon() {
 		printf '{"ok":false,"error":"INVALID_MAC"}\n'
 		return
 	fi
+	acquire_meta_lock || true
 	rm -f "${ICONS_DIR}/${mac}.webp" "${ICONS_DIR}/${mac}.png" "${ICONS_DIR}/${mac}.jpg" "${ICONS_DIR}/${mac}.jpeg"
 	rebuild_manifest
+	release_meta_lock
 	printf '{"ok":true}\n'
 }
 
@@ -998,6 +1037,7 @@ sync_maofan_alias() {
 	json_add_string name "$new_name"
 	json_add_string icon "$old_icon"
 	json_add_string access "$old_access"
+	json_add_boolean from_iconhub 1
 	payload=$(json_dump)
 	json_cleanup
 
@@ -1048,8 +1088,10 @@ save_client_meta() {
 	fi
 
 	if [ "$name_set" = "1" ]; then
+		acquire_meta_lock || true
 		update_meta_json "$mac" "$name"
 		rebuild_manifest
+		release_meta_lock
 		sync_maofan_alias "$mac" "$name"
 		if printf '%s' "$name" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9-]{0,62}$'; then
 			rfc_name="$name"
@@ -1060,6 +1102,33 @@ save_client_meta() {
 		apply_uci_dhcp_host "$mac" "$dhcp_mode" "$dhcp_ip" "$rfc_name"
 	fi
 
+	printf '{"ok":true}\n'
+}
+
+sync_alias() {
+	local input mac name blen
+	input=$(cat 2>/dev/null || true)
+	mac=$(norm_mac "$(printf '%s' "$input" | jsonfilter -e '@.mac' 2>/dev/null || true)")
+	name=$(printf '%s' "$input" | jsonfilter -e '@.name' 2>/dev/null | tr -d '\000-\037\177' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' || true)
+
+	if ! is_valid_mac "$mac"; then
+		printf '{"ok":false,"error":"INVALID_MAC"}\n'
+		return
+	fi
+	if printf '%s' "$name" | grep -Eq '[<>"'\''\\;|]'; then
+		printf '{"ok":false,"error":"INVALID_NAME_CHAR"}\n'
+		return
+	fi
+	blen=$(printf '%s' "$name" | wc -c | tr -d ' ')
+	if [ "$blen" -gt 64 ]; then
+		printf '{"ok":false,"error":"NAME_TOO_LONG"}\n'
+		return
+	fi
+
+	acquire_meta_lock || true
+	update_meta_json "$mac" "$name"
+	rebuild_manifest
+	release_meta_lock
 	printf '{"ok":true}\n'
 }
 
@@ -1087,7 +1156,7 @@ proxy_fetch() {
 	fi
 
 	tmp_bin="/tmp/ih_fetch_$$.bin"
-	if ! curl -fsSL --connect-timeout 8 --max-time 15 "$url" 2>/dev/null | head -c 524289 > "$tmp_bin"; then
+	if ! curl -fsSL --connect-timeout 6 --max-time 12 "$url" 2>/dev/null | head -c 524289 > "$tmp_bin"; then
 		rm -f "$tmp_bin"
 		printf '{"ok":false,"error":"FETCH_FAILED"}\n'
 		return
@@ -1150,7 +1219,7 @@ proxy_index() {
 	fi
 
 	tmp_idx="${CACHE_DIR}/.icons.json.tmp.$$"
-	if ! curl -fsSL --connect-timeout 10 --max-time 30 -o "$tmp_idx" "$url" 2>/dev/null; then
+	if ! curl -fsSL --connect-timeout 6 --max-time 18 -o "$tmp_idx" "$url" 2>/dev/null; then
 		rm -f "$tmp_idx"
 		printf '{"ok":false,"error":"FETCH_FAILED"}\n'
 		return
@@ -1191,7 +1260,7 @@ proxy_index() {
 
 case "$1" in
 	list)
-		printf '{"list_clients":{},"get_config":{},"save_config":{"repo":"str","branch":"str","mirror":"str","custom_mirror":"str","icon_size":"str","quickstart_hook":"str","luci_status_hook":"str"},"save_icon":{"mac":"str","data_uri":"str"},"delete_icon":{"mac":"str"},"save_client_meta":{"mac":"str","name_set":"str","name":"str","dhcp_mode":"str","dhcp_ip":"str"},"proxy_fetch":{"url":"str"},"proxy_index":{"url":"str"}}\n'
+		printf '{"list_clients":{},"get_config":{},"save_config":{"repo":"str","branch":"str","mirror":"str","custom_mirror":"str","icon_size":"str","quickstart_hook":"str","luci_status_hook":"str"},"save_icon":{"mac":"str","data_uri":"str"},"delete_icon":{"mac":"str"},"save_client_meta":{"mac":"str","name_set":"str","name":"str","dhcp_mode":"str","dhcp_ip":"str"},"sync_alias":{"mac":"str","name":"str"},"proxy_fetch":{"url":"str"},"proxy_index":{"url":"str"}}\n'
 		;;
 	call)
 		case "$2" in
@@ -1201,6 +1270,7 @@ case "$1" in
 			save_icon) save_icon ;;
 			delete_icon) delete_icon ;;
 			save_client_meta) save_client_meta ;;
+			sync_alias) sync_alias ;;
 			proxy_fetch) proxy_fetch ;;
 			proxy_index) proxy_index ;;
 			*) printf '{"error":"unknown_method"}\n' ;;

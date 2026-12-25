@@ -1,0 +1,32 @@
+<%
+	local uci = require "luci.model.uci".cursor()
+	local web = uci:get("magpie", "main", "web_enabled") or "1"
+	local addr = uci:get("magpie", "main", "web_addr") or "0.0.0.0:3430"
+	local port = string.match(addr, ":(%d+)$") or "3430"
+	local key = uci:get("magpie", "main", "web_key") or ""
+%>
+<%+header%>
+<div class="cbi-map">
+	<h2 name="content">Magpie 控制台</h2>
+	<div class="cbi-map-descr">
+		magpie 自己的 Web UI 是它的完整界面（供应商、网关密钥、路由策略、会话等）。
+		它不在 LuCI 里嵌入显示——点下面的按钮，单独开一个浏览器标签页。
+	</div>
+	<% if web == "0" then %>
+	<div class="alert-message warning">Web UI 当前已关闭（/etc/config/magpie 的 web_enabled=0）。请到「服务设置」页打开「启用浏览器界面」。</div>
+	<% else %>
+	<p>
+		<a id="mp-open" class="cbi-button cbi-button-apply" target="_blank" rel="noopener" href="#">在新标签页打开 Magpie 控制台</a>
+	</p>
+	<p style="color:#666">链接（含登录密钥，别外传）：<code id="mp-url">…</code></p>
+	<script type="text/javascript">//<![CDATA[
+		(function () {
+			var url = window.location.protocol + "//" + window.location.hostname + ":" + "<%=port%>" +
+				"/?k=" + encodeURIComponent("<%=key%>");
+			document.getElementById("mp-open").href = url;
+			document.getElementById("mp-url").textContent = url;
+		})();
+	//]]></script>
+	<% end %>
+</div>
+<%+footer%>

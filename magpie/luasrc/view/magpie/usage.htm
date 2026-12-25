@@ -1,0 +1,124 @@
+<%
+	local u = require "uci"
+	local c = u.cursor()
+	local addr = c:get("magpie", "main", "web_addr") or "0.0.0.0:3430"
+	local port = addr:match(":(%d+)$") or "3430"
+	local key = c:get("magpie", "main", "web_key") or ""
+	c:close()
+%>
+<%+header%>
+
+<div class="cbi-map">
+	<h2 name="content">Magpie 用量</h2>
+	<div class="cbi-map-descr">
+		调用次数、Token 与花费，按 magpie 自己的统计口径（<code>/api/usage</code>）。
+	</div>
+
+	<div class="cbi-section">
+		<div style="margin-bottom:.8em">
+			<label style="margin-right:1em"><input type="radio" name="mp-period" value="today" checked> 今天</label>
+			<label style="margin-right:1em"><input type="radio" name="mp-period" value="7d"> 近 7 天</label>
+			<label style="margin-right:1em"><input type="radio" name="mp-period" value="30d"> 近 30 天</label>
+			<label><input type="radio" name="mp-period" value="all"> 全部</label>
+		</div>
+		<div id="mp-totals">读取中…</div>
+	</div>
+
+	<div class="cbi-section">
+		<h3>按供应商</h3>
+		<div id="mp-by-provider">读取中…</div>
+	</div>
+
+	<div class="cbi-section">
+		<h3>按模型</h3>
+		<div id="mp-by-model">读取中…</div>
+	</div>
+
+	<div class="cbi-section">
+		<h3>在 magpie 界面里查看</h3>
+		<p><a id="mp-open" href="#" target="_blank" rel="noopener">打开 magpie 控制台</a> 查看更细的用量曲线与账单。</p>
+	</div>
+</div>
+
+<script type="text/javascript">//<![CDATA[
+(function () {
+	var PORT = "<%=port%>";
+	var KEY = "<%=key%>";
+	var API = window.location.pathname.replace(/\/[^\/]*$/, "/api");
+
+	function api(p, q) {
+		var u = API + "?p=" + encodeURIComponent(p);
+		if (q) u += "&q=" + encodeURIComponent(q);
+		return fetch(u, { credentials: "same-origin" }).then(function (r) { return r.json(); });
+	}
+	function esc(s) {
+		return String(s == null ? "" : s).replace(/[&<>"']/g, function (ch) {
+			return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+		});
+	}
+	function n(v) { return Number(v || 0); }
+	function tok(v) {
+		var x = n(v);
+		if (x >= 1e9) return (x / 1e9).toFixed(2) + "B";
+		if (x >= 1e6) return (x / 1e6).toFixed(2) + "M";
+		if (x >= 1e3) return (x / 1e3).toFixed(1) + "K";
+		return String(x);
+	}
+
+	var open = document.getElementById("mp-open");
+	if (open) open.href = window.location.protocol + "//" + window.location.hostname + ":" + PORT + "/?k=" + encodeURIComponent(KEY);
+
+	function table(box, rows, head) {
+		if (!rows.length) { box.textContent = "这个时间段没有记录。"; return; }
+		box.innerHTML = "<table class=\"table\"><tr>" +
+			head.map(function (h) { return "<th>" + esc(h) + "</th>"; }).join("") +
+			"</tr>" + rows.join("") + "</table>";
+	}
+
+	function load(period) {
+		document.getElementById("mp-totals").textContent = "读取中…";
+		api("usage", "period=" + encodeURIComponent(period)).then(function (u) {
+			if (!u || u.error) {
+				document.getElementById("mp-totals").textContent = "读取失败：magpie 没有响应。";
+				document.getElementById("mp-by-provider").textContent = "—";
+				document.getElementById("mp-by-model").textContent = "—";
+				return;
+			}
+			var tokAll = n(u.input) + n(u.output) + n(u.cache_read) + n(u.cache_write);
+			document.getElementById("mp-totals").innerHTML =
+				"<table class=\"table\">" +
+				"<tr><th width=\"22%\">调用</th><td>" + n(u.calls) + "</td>" +
+				"<th width=\"22%\">错误</th><td>" + n(u.errors) + "</td></tr>" +
+				"<tr><th>输入 Token</th><td>" + tok(u.input) + "</td>" +
+				"<th>输出 Token</th><td>" + tok(u.output) + "</td></tr>" +
+				"<tr><th>缓存读</th><td>" + tok(u.cache_read) + "</td>" +
+				"<th>缓存写</th><td>" + tok(u.cache_write) + "</td></tr>" +
+				"<tr><th>合计 Token</th><td>" + tok(tokAll) + "</td>" +
+				"<th>花费</th><td>$" + n(u.cost).toFixed(4) + "</td></tr>" +
+				"</table>";
+
+			table(document.getElementById("mp-by-provider"),
+				(u.providers || []).map(function (p) {
+					return "<tr><td>" + esc(p.name || p.provider || p.id) + "</td><td>" + n(p.calls) + "</td><td>" +
+						tok(n(p.input) + n(p.output)) + "</td><td>$" + n(p.cost).toFixed(4) + "</td></tr>";
+				}), ["供应商", "调用", "Token", "花费"]);
+
+			table(document.getElementById("mp-by-model"),
+				(u.models || []).map(function (m) {
+					return "<tr><td><code>" + esc(m.name || m.model || m.id) + "</code></td><td>" + n(m.calls) + "</td><td>" +
+						tok(n(m.input) + n(m.output)) + "</td><td>$" + n(m.cost).toFixed(4) + "</td></tr>";
+				}), ["模型", "调用", "Token", "花费"]);
+		}).catch(function () {
+			document.getElementById("mp-totals").textContent = "读取失败";
+		});
+	}
+
+	Array.prototype.forEach.call(document.querySelectorAll("input[name=mp-period]"), function (r) {
+		r.addEventListener("change", function () { if (r.checked) load(r.value); });
+	});
+
+	load("today");
+})();
+//]]></script>
+
+<%+footer%>

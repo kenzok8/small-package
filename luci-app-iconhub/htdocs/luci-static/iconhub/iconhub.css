@@ -94,21 +94,6 @@
 	color: var(--ih-text-strong);
 }
 
-.ih_badge {
-	display: inline-block;
-	font-size: 11px;
-	font-weight: 600;
-	padding: 1px 8px;
-	border-radius: 999px;
-	background: var(--ih-accent-glow);
-	color: var(--ih-accent-border);
-	border: 1px solid var(--ih-accent-border);
-}
-
-.ih_wrap.ih_light .ih_badge {
-	color: var(--ih-accent-strong);
-}
-
 .ih_desc {
 	font-size: 12px;
 	color: var(--ih-text-muted);

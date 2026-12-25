@@ -1,0 +1,103 @@
+<%
+	local u = require "uci"
+	local c = u.cursor()
+	local addr = c:get("magpie", "main", "web_addr") or "0.0.0.0:3430"
+	local port = addr:match(":(%d+)$") or "3430"
+	local key = c:get("magpie", "main", "web_key") or ""
+	c:close()
+%>
+<%+header%>
+
+<div class="cbi-map">
+	<h2 name="content">Magpie 供应商</h2>
+	<div class="cbi-map-descr">
+		每个供应商就是一份已付费的订阅或 API 计划。密钥、账号登录、模型开关在 magpie 自己的界面里改，
+		这里显示它们的状态。
+	</div>
+
+	<div class="cbi-section">
+		<h3>API 供应商</h3>
+		<div id="mp-providers">读取中…</div>
+	</div>
+
+	<div class="cbi-section">
+		<h3>插件供应商</h3>
+		<div id="mp-plugins">读取中…</div>
+	</div>
+
+	<div class="cbi-section">
+		<h3>在 magpie 界面里管理</h3>
+		<p><a id="mp-open" href="#" target="_blank" rel="noopener">打开 magpie 控制台</a> 添加供应商、填密钥、登录账号。</p>
+	</div>
+</div>
+
+<script type="text/javascript">//<![CDATA[
+(function () {
+	var PORT = "<%=port%>";
+	var KEY = "<%=key%>";
+	var API = window.location.pathname.replace(/\/[^\/]*$/, "/api");
+
+	function api(p, q) {
+		var u = API + "?p=" + encodeURIComponent(p);
+		if (q) u += "&q=" + encodeURIComponent(q);
+		return fetch(u, { credentials: "same-origin" }).then(function (r) { return r.json(); });
+	}
+	function esc(s) {
+		return String(s == null ? "" : s).replace(/[&<>"']/g, function (ch) {
+			return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+		});
+	}
+	function n(v) { return Number(v || 0); }
+
+	var open = document.getElementById("mp-open");
+	if (open) open.href = window.location.protocol + "//" + window.location.hostname + ":" + PORT + "/?k=" + encodeURIComponent(KEY);
+
+	api("providers").then(function (d) {
+		var ps = (d && d.providers) || [];
+		var box = document.getElementById("mp-providers");
+		if (!ps.length) { box.textContent = "还没有 API 供应商。"; }
+		else {
+			var ready = ps.filter(function (p) { return p.ready; }).length;
+			var rows = ps.map(function (p) {
+				var k = (p.key && p.key.set) ? (p.key.masked || "已设置")
+					: (p.key && p.key.optional ? "可选" : "未设置");
+				var st = p.ready
+					? '<span style="color:#2a7d2a">就绪</span>'
+					: '<span style="color:#b33">不可用</span>';
+				return "<tr><td>" + esc(p.name || p.id) + "</td>" +
+					"<td><code>" + esc(p.id) + "</code></td>" +
+					"<td>" + st + "</td>" +
+					"<td>" + esc(k) + "</td>" +
+					"<td>" + n((p.models || []).length) + "</td></tr>";
+			}).join("");
+			box.innerHTML = "<p>" + ready + " / " + ps.length + " 就绪</p>" +
+				'<table class="table"><tr><th>名称</th><th>ID</th><th>状态</th><th>密钥</th><th>模型</th></tr>' + rows + "</table>";
+		}
+
+		var plugs = (d && d.plugins) || [];
+		var pbox = document.getElementById("mp-plugins");
+		if (!plugs.length) {
+			pbox.innerHTML = "还没有插件。在路由器上执行 <code>magpie plugin add &lt;名字&gt;</code> 添加" +
+				"（如 workbuddy、trae-cn）。";
+		} else {
+			var prow = plugs.map(function (p) {
+				var si = p.signedIn
+					? '<span style="color:#2a7d2a">已登录</span>'
+					: '<span style="color:#b33">未登录</span>';
+				var hint = p.signedIn ? "" :
+					'<br><small>登录：<code>magpie plugin login ' + esc(p.id) + '</code></small>';
+				return "<tr><td>" + esc(p.name || p.id) + "</td>" +
+					"<td>" + si + hint + "</td>" +
+					"<td>" + n(p.models) + "</td>" +
+					"<td><code>" + esc(p.spec || "") + "</code></td></tr>";
+			}).join("");
+			pbox.innerHTML = '<table class="table"><tr><th>名称</th><th>登录</th><th>模型</th><th>包</th></tr>' + prow + "</table>";
+		}
+	}).catch(function () {
+		document.getElementById("mp-providers").textContent = "读取失败";
+		document.getElementById("mp-plugins").textContent = "读取失败";
+	});
+})();
+//]]></script>
+
+<%+footer%>

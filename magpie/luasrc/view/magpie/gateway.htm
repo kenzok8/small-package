@@ -1,0 +1,92 @@
+<%
+	local u = require "uci"
+	local c = u.cursor()
+	local addr = c:get("magpie", "main", "web_addr") or "0.0.0.0:3430"
+	local port = addr:match(":(%d+)$") or "3430"
+	local key = c:get("magpie", "main", "web_key") or ""
+	local gw = c:get("magpie", "main", "gateway_addr") or "0.0.0.0:3425"
+	c:close()
+%>
+<%+header%>
+
+<div class="cbi-map">
+	<h2 name="content">Magpie 网关</h2>
+	<div class="cbi-map-descr">
+		网关是 Agent 调用 magpie 的入口，兼容 OpenAI / Anthropic / Gemini 接口。
+		本机调用不需要密钥；其他电脑需要带一个启用的网关密钥（caller key）。
+	</div>
+
+	<div class="cbi-section">
+		<h3>网关</h3>
+		<table class="table">
+			<tr><th width="22%">监听地址</th><td><code><%=gw%></code></td></tr>
+			<tr><th>客户端地址</th><td><code id="mp-gw-url">—</code></td></tr>
+			<tr><th>状态</th><td id="mp-gw-state">读取中…</td></tr>
+		</table>
+	</div>
+
+	<div class="cbi-section">
+		<h3>网关密钥</h3>
+		<div id="mp-keys">读取中…</div>
+	</div>
+
+	<div class="cbi-section">
+		<h3>在 magpie 界面里管理</h3>
+		<p><a id="mp-open" href="#" target="_blank" rel="noopener">打开 magpie 控制台</a> 的「网关」页：新建、改名、限额、停用网关密钥。</p>
+	</div>
+</div>
+
+<script type="text/javascript">//<![CDATA[
+(function () {
+	var PORT = "<%=port%>";
+	var KEY = "<%=key%>";
+	var API = window.location.pathname.replace(/\/[^\/]*$/, "/api");
+
+	function api(p, q) {
+		var u = API + "?p=" + encodeURIComponent(p);
+		if (q) u += "&q=" + encodeURIComponent(q);
+		return fetch(u, { credentials: "same-origin" }).then(function (r) { return r.json(); });
+	}
+	function esc(s) {
+		return String(s == null ? "" : s).replace(/[&<>"']/g, function (ch) {
+			return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+		});
+	}
+	function n(v) { return Number(v || 0); }
+
+	document.getElementById("mp-gw-url").textContent =
+		window.location.protocol + "//" + window.location.hostname + ":" + (String("<%=gw%>").match(/:(\d+)$/) || [0, "3425"])[1] + "/v1";
+
+	var open = document.getElementById("mp-open");
+	if (open) open.href = window.location.protocol + "//" + window.location.hostname + ":" + PORT + "/?k=" + encodeURIComponent(KEY);
+
+	api("settings").then(function (s) {
+		var el = document.getElementById("mp-gw-state");
+		el.innerHTML = s.gatewayOn
+			? '<span style="color:#2a7d2a;font-weight:600">● 已开启</span>'
+			: '<span style="color:#b33;font-weight:600">○ 已关闭</span>';
+	}).catch(function () { document.getElementById("mp-gw-state").textContent = "读取失败"; });
+
+	api("callerkeys").then(function (d) {
+		var ks = (d && d.keys) || [];
+		var box = document.getElementById("mp-keys");
+		if (!ks.length) {
+			box.innerHTML = "还没有网关密钥。没有密钥时只有本机（同机）可以直连网关；" +
+				"其他电脑的 Agent 需要到 magpie 控制台的「网关」页新建一个。";
+			return;
+		}
+		var rows = ks.map(function (k) {
+			var st = k.off
+				? '<span style="color:#b33">已停用</span>'
+				: '<span style="color:#2a7d2a">启用</span>';
+			return "<tr><td>" + esc(k.name || "—") + "</td>" +
+				"<td><code>" + esc(k.masked || "—") + "</code></td>" +
+				"<td>" + st + "</td></tr>";
+		}).join("");
+		box.innerHTML = "<p>" + ks.length + " 个网关密钥</p>" +
+			'<table class="table"><tr><th>名称</th><th>密钥</th><th>状态</th></tr>' + rows + "</table>";
+	}).catch(function () { document.getElementById("mp-keys").textContent = "读取失败"; });
+})();
+//]]></script>
+
+<%+footer%>

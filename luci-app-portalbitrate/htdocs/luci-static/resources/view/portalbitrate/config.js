@@ -43,6 +43,12 @@ var callDiagPoll = rpc.declare({
 	expect: {}
 });
 
+var callNfqueueInstallStatus = rpc.declare({
+	object: 'luci.portalbitrate',
+	method: 'nfqueue_install_status',
+	expect: {}
+});
+
 function parseBgLuminance(el) {
 	if (!el || !window.getComputedStyle)
 		return null;
@@ -144,6 +150,14 @@ var I18N = {
 		err_same_ip: 'PS5 与 PS Portal 的 IPv4 地址不能相同。',
 		err_invalid_iface: '所选局域网网桥或接口不可用，请检查配置。',
 		err_start_failed: '引擎启动失败，请展开下方日志或导出诊断报告排查。',
+		err_out_of_lan_no_nfqueue: '当前目标设备跨网段，且系统缺少 kmod-nft-queue 内核模块。可点击上方「一键安装 kmod-nft-queue」启用三层 NFQUEUE 模式。',
+		nfq_warn_text: '检测到当前目标设备跨网段，系统缺少 kmod-nft-queue 内核模块，无法启用三层 NFQUEUE 模式（手动命令：%s）。',
+		nfq_install_btn: '一键安装 kmod-nft-queue',
+		nfq_installing_btn: '正在安装 kmod-nft-queue...',
+		nfq_retry_btn: '重试安装 kmod-nft-queue',
+		nfq_install_ok: 'kmod-nft-queue 安装完成，三层 NFQUEUE 模式已就绪。',
+		nfq_install_fail: 'kmod-nft-queue 安装失败。若使用自编译或第三方固件，请在固件编译配置中勾选 kmod-nft-queue，或将设备接入同网段。',
+		nfq_no_pkg_mgr: '未检测到 apk 或 opkg 包管理器，请手动在固件中集成 kmod-nft-queue。',
 		rpc_err: 'RPC 调用异常：%s',
 		diag_err: '导出诊断报告失败：%s',
 		diag_btn: '连接诊断',
@@ -274,6 +288,14 @@ var I18N = {
 		err_same_ip: 'PS5 and PS Portal IPv4 addresses must be different.',
 		err_invalid_iface: 'Selected LAN bridge/interface does not exist.',
 		err_start_failed: 'Engine failed to start. Check Engine Log or Export Diagnostics.',
+		err_out_of_lan_no_nfqueue: 'Target devices span subnets and kmod-nft-queue is missing. Click "Install kmod-nft-queue" above to enable L3 NFQUEUE mode.',
+		nfq_warn_text: 'Target devices span subnets, but kmod-nft-queue is missing so L3 NFQUEUE mode cannot start (manual command: %s).',
+		nfq_install_btn: 'Install kmod-nft-queue',
+		nfq_installing_btn: 'Installing kmod-nft-queue...',
+		nfq_retry_btn: 'Retry Install',
+		nfq_install_ok: 'kmod-nft-queue installed. L3 NFQUEUE mode is ready.',
+		nfq_install_fail: 'Failed to install kmod-nft-queue. For custom/third-party builds, include kmod-nft-queue in firmware or place both devices in the same subnet.',
+		nfq_no_pkg_mgr: 'Neither apk nor opkg found; include kmod-nft-queue in firmware manually.',
 		rpc_err: 'RPC error: %s',
 		diag_err: 'Failed to export diagnostics: %s',
 		diag_btn: 'Connection Diagnostics',
@@ -402,6 +424,7 @@ function actionErrorText(lang, code) {
 	if (code === 'invalid_ip') return tr(lang, 'err_invalid_ip');
 	if (code === 'same_ip') return tr(lang, 'err_same_ip');
 	if (code === 'invalid_iface') return tr(lang, 'err_invalid_iface');
+	if (code === 'out_of_lan_no_nfqueue') return tr(lang, 'err_out_of_lan_no_nfqueue');
 	if (code === 'start_failed') return tr(lang, 'err_start_failed');
 	return tr(lang, 'action_fail');
 }
@@ -452,6 +475,14 @@ function isPublicIPv6(raw) {
 	if (!isValidIPv6Syntax(addr)) return false;
 	var lower = addr.toLowerCase();
 	if (lower === '::' || lower === '::1') return false;
+	// Handle hex IPv4-mapped IPv6 (e.g. ::ffff:0102:0304 or 0:0:0:0:0:ffff:0102:0304)
+	var mHex = lower.match(/^(?:::|(?:0+:){5})ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+	if (mHex) {
+		var hi = parseInt(mHex[1], 16);
+		var lo = parseInt(mHex[2], 16);
+		var mappedIp = ((hi >> 8) & 0xff) + '.' + (hi & 0xff) + '.' + ((lo >> 8) & 0xff) + '.' + (lo & 0xff);
+		return isPublicIPv4(mappedIp);
+	}
 	var first = lower.split(':')[0] || '0';
 	if (lower.indexOf('::') === 0) return false;
 	var v = parseInt(first, 16);
@@ -776,7 +807,7 @@ function buildDiagCopyReport(staticData, df, verdict, pollLog, versionStr) {
 	var lines = [];
 	var s = (staticData && staticData.summary) ? staticData.summary : {};
 	lines.push('=== Portal High Bitrate Diagnostic Info ===');
-	lines.push('Version: v' + (versionStr || '0.0.4'));
+	lines.push('Version: v' + (versionStr || '0.1.1'));
 	lines.push('OS: ' + (s.os || '-') + ' | Kernel: ' + (s.kernel || '-') + ' | Arch: ' + (s.arch || '-'));
 	lines.push('Config: iface=' + (s.iface || '-') + ' mode=' + (s.mode || '-') + ' bitrate=' + (s.bitrate || '-') +
 		' ps5_ip=' + (s.ps5_ip || '-') + ' portal_ip=' + (s.portal_ip || '-'));
@@ -799,12 +830,197 @@ function buildDiagCopyReport(staticData, df, verdict, pollLog, versionStr) {
 	return sanitizeDiagText(lines.join('\n'));
 }
 
+function ensureHeaderStyles() {
+	if (document.getElementById('pb-header-style')) return;
+	var style = document.createElement('style');
+	style.id = 'pb-header-style';
+	style.textContent = [
+		'.pb-gh-ver { display:inline-flex; align-items:center; gap:5px; padding:2px 6px; border-radius:6px; color:inherit; text-decoration:none; font-size:13px; font-weight:600; line-height:1.2; transition:background-color 0.15s ease; }',
+		'.pb-gh-ver:hover { background:rgba(125,125,125,0.12); text-decoration:none; }',
+		'.pb-gh-ver svg { width:16px; height:16px; flex-shrink:0; fill:currentColor; opacity:0.62; transition:opacity 0.15s ease; }',
+		'.pb-gh-ver:hover svg { opacity:1; }'
+	].join('\n');
+	document.head.appendChild(style);
+}
+
+function createGithubVersionLink(ver) {
+	var svgNS = 'http://www.w3.org/2000/svg';
+	var svg = document.createElementNS(svgNS, 'svg');
+	svg.setAttribute('viewBox', '0 0 16 16');
+	svg.setAttribute('aria-hidden', 'true');
+	var path = document.createElementNS(svgNS, 'path');
+	path.setAttribute('d', 'M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z');
+	svg.appendChild(path);
+	return E('a', {
+		class: 'pb-gh-ver',
+		href: 'https://github.com/Rabbit-Spec/Portal-High-Bitrate-iStoreOS',
+		target: '_blank',
+		rel: 'noopener noreferrer',
+		title: 'GitHub: Rabbit-Spec/Portal-High-Bitrate-iStoreOS'
+	}, [svg, E('span', {}, 'v' + (ver || '0.1.1'))]);
+}
+
 return view.extend({
 	lang: 'zh',
 	statusData: {},
 	formMap: null,
 	statusEls: {},
 	_diagState: null,
+	_nfqInstall: { status: 'idle', output: '', timer: null, startedAt: 0 },
+	_nfqBannerKey: '',
+
+	_nfqManualCmd: function(pkgMgr) {
+		if (pkgMgr === 'apk') return 'apk add kmod-nft-queue';
+		if (pkgMgr === 'opkg') return 'opkg update && opkg install kmod-nft-queue';
+		return 'kmod-nft-queue';
+	},
+
+	_clearNfqTimer: function() {
+		if (this._nfqInstall && this._nfqInstall.timer) {
+			clearTimeout(this._nfqInstall.timer);
+			this._nfqInstall.timer = null;
+		}
+	},
+
+	_renderNfqBanner: function() {
+		var el = this.statusEls && this.statusEls.nfqBanner;
+		var st = this.statusData || {};
+		var nfqSt = this._nfqInstall;
+		var pm = st.pkg_mgr || 'none';
+		var needBanner = !!(st.cross_subnet && !st.nfqueue_supported) ||
+			nfqSt.status === 'running' ||
+			nfqSt.status === 'failed';
+
+		if (st.nfqueue_supported && nfqSt.status !== 'running') {
+			nfqSt.status = 'idle';
+			nfqSt.output = '';
+			needBanner = false;
+		}
+
+		var nextKey = (needBanner ? '1' : '0') + '|' + this.lang + '|' + nfqSt.status + '|' + pm + '|' + nfqSt.output;
+		if (el && this._nfqBannerKey !== nextKey) {
+			this._nfqBannerKey = nextKey;
+			while (el.firstChild) el.removeChild(el.firstChild);
+			if (!needBanner) {
+				el.style.display = 'none';
+			} else {
+				var isFail = (nfqSt.status === 'failed');
+				var isRun = (nfqSt.status === 'running');
+				var borderColor = isFail ? '#dc2626' : '#d97706';
+				var bgColor = isFail ? 'rgba(220,38,38,0.09)' : 'rgba(217,119,6,0.1)';
+				var box = E('div', {
+					class: 'alert-message ' + (isFail ? 'error' : 'warning'),
+					style: 'margin-top: 8px; padding: 8px 12px; border-left: 4px solid ' + borderColor + '; background: ' + bgColor + ';'
+				}, []);
+				box.appendChild(E('div', { style: 'font-size:12.5px; line-height:1.45;' },
+					isFail ? tr(this.lang, 'nfq_install_fail') : tr(this.lang, 'nfq_warn_text', this._nfqManualCmd(pm))
+				));
+				if (pm === 'none' && !isRun) {
+					box.appendChild(E('div', { style: 'margin-top:6px; font-size:12px; opacity:0.85;' }, tr(this.lang, 'nfq_no_pkg_mgr')));
+				} else {
+					var self = this;
+					var btnLabel = isRun
+						? tr(this.lang, 'nfq_installing_btn')
+						: (isFail ? tr(this.lang, 'nfq_retry_btn') : tr(this.lang, 'nfq_install_btn'));
+					var btnAttrs = {
+						type: 'button',
+						class: 'btn cbi-button cbi-button-action',
+						click: function() { self.startInstallNfqueue(); }
+					};
+					if (isRun) btnAttrs.disabled = 'disabled';
+					box.appendChild(E('div', { style: 'margin-top:8px;' }, [
+						E('button', btnAttrs, btnLabel)
+					]));
+				}
+				if (isFail && nfqSt.output) {
+					box.appendChild(E('pre', {
+						style: 'margin-top:8px; max-height:120px; overflow:auto; padding:8px; background:rgba(0,0,0,0.06); border-radius:4px; font-size:11.5px; white-space:pre-wrap; word-break:break-word;'
+					}, sanitizeDiagText(nfqSt.output)));
+				}
+				el.appendChild(box);
+				el.style.display = '';
+			}
+		}
+
+		if (this._diagState && this._diagState.open && typeof this._diagState.onNfqInstallUpdate === 'function') {
+			this._diagState.onNfqInstallUpdate();
+		}
+	},
+
+	startInstallNfqueue: function() {
+		var self = this;
+		var nfqSt = this._nfqInstall;
+		if (nfqSt.status === 'running') return;
+		this._clearNfqTimer();
+		nfqSt.status = 'running';
+		nfqSt.output = '';
+		nfqSt.startedAt = Date.now();
+		this._renderNfqBanner();
+
+		var finishDone = function() {
+			self._clearNfqTimer();
+			nfqSt.status = 'idle';
+			nfqSt.output = '';
+			ui.addNotification(null, E('p', {}, tr(self.lang, 'nfq_install_ok')), 'info');
+			return callStatus().then(function(st) {
+				self.updateStatusUI(st);
+				if (self._diagState && self._diagState.open && typeof self._diagState.runStatic === 'function') {
+					self._diagState.runStatic();
+				}
+			}).catch(function() {
+				self._renderNfqBanner();
+			});
+		};
+
+		var finishFail = function(out) {
+			self._clearNfqTimer();
+			nfqSt.status = 'failed';
+			nfqSt.output = String(out || '').trim();
+			ui.addNotification(null, E('p', {}, tr(self.lang, 'nfq_install_fail')), 'error');
+			self._renderNfqBanner();
+		};
+
+		var pollInstall = function() {
+			if (nfqSt.status !== 'running') return;
+			if ((Date.now() - nfqSt.startedAt) > 120000) {
+				finishFail('Timed out after 120s while installing kmod-nft-queue.');
+				return;
+			}
+			callNfqueueInstallStatus().then(function(r) {
+				if (nfqSt.status !== 'running') return;
+				if (!r) {
+					nfqSt.timer = setTimeout(pollInstall, 1500);
+					return;
+				}
+				if (r.nfqueue_supported === true || r.status === 'done') {
+					finishDone();
+					return;
+				}
+				if (r.status === 'failed') {
+					finishFail(r.output || '');
+					return;
+				}
+				nfqSt.timer = setTimeout(pollInstall, 1500);
+			}).catch(function() {
+				if (nfqSt.status !== 'running') return;
+				nfqSt.timer = setTimeout(pollInstall, 2000);
+			});
+		};
+
+		callAction('install_nfqueue').then(function(res) {
+			if (res && res.ok && (res.already === true || res.status === 'done')) {
+				return finishDone();
+			}
+			if (!res || !res.ok) {
+				var errCode = (res && res.error) ? res.error : 'install_failed';
+				finishFail(errCode === 'no_pkg_mgr' ? tr(self.lang, 'nfq_no_pkg_mgr') : errCode);
+				return;
+			}
+			nfqSt.timer = setTimeout(pollInstall, 1500);
+		}).catch(function(err) {
+			finishFail(err && (err.message || String(err)));
+		});
+	},
 
 	load: function() {
 		return Promise.all([
@@ -857,7 +1073,7 @@ return view.extend({
 				' | ' + tr(this.lang, 'mode') + ': ' + modeStr +
 				' | ' + tr(this.lang, 'bitrate') + ': ' + brStr +
 				' | ' + tr(this.lang, 'guard') + ': ' + guardStr +
-				' | v' + (st.version || '0.0.4');
+				' | v' + (st.version || '0.1.1');
 		}
 		if (this.statusEls.detail) {
 			this.statusEls.detail.textContent = eng.detail || (st.running ? tr(this.lang, 'running') : tr(this.lang, 'stopped'));
@@ -873,6 +1089,7 @@ return view.extend({
 				}, w));
 			}, this);
 		}
+		this._renderNfqBanner();
 		if (this.statusEls.log) {
 			var logEl = this.statusEls.log;
 			var nextLog = (st && st.log) ? st.log : tr(this.lang, 'no_log');
@@ -985,11 +1202,12 @@ return view.extend({
 		var checkOrder = ['route_topology', 'host_guard', 'ps5_probe', 'portal_mac', 'gro_mtu', 'ipv6_warn'];
 		var state = {
 			open: true,
+			starting: false,
 			running: false,
 			startedTs: 0,
 			deadlineMs: 0,
 			maxDeadlineMs: 0,
-			windowMs: 45000,
+			windowMs: 60000,
 			pollTimer: null,
 			tickTimer: null,
 			cooldownTimer: null,
@@ -1000,7 +1218,9 @@ return view.extend({
 			tempStarted: false,
 			connected: false,
 			busyStatus: this.statusData || {},
-			onStatusUpdate: null
+			onStatusUpdate: null,
+			onNfqInstallUpdate: null,
+			runStatic: null
 		};
 		this._diagState = state;
 
@@ -1037,8 +1257,22 @@ return view.extend({
 			});
 		};
 
+		var diagNfqBtn = null;
+		var syncDiagNfqBtn = function() {
+			if (!diagNfqBtn) return;
+			var nfqSt = self._nfqInstall;
+			var isRun = (nfqSt.status === 'running');
+			var isFail = (nfqSt.status === 'failed');
+			diagNfqBtn.disabled = isRun;
+			diagNfqBtn.textContent = isRun
+				? tr(lang, 'nfq_installing_btn')
+				: (isFail ? tr(lang, 'nfq_retry_btn') : tr(lang, 'nfq_install_btn'));
+		};
+		state.onNfqInstallUpdate = syncDiagNfqBtn;
+
 		var renderEnvChecks = function(res) {
 			envGrid.innerHTML = '';
+			diagNfqBtn = null;
 			var map = {};
 			if (res && Array.isArray(res.checks)) {
 				res.checks.forEach(function(c) {
@@ -1050,7 +1284,7 @@ return view.extend({
 				var st = (c.status === 'pass' || c.status === 'warn' || c.status === 'fail') ? c.status : 'warn';
 				var txt = (lang === 'en') ? (c.summary_en || c.summary_zh || '-') : (c.summary_zh || c.summary_en || '-');
 				var cleanDetail = c.detail ? sanitizeDiagText(c.detail) : '';
-				var card = E('div', { class: 'pb-diag-card pb-diag-' + st, title: cleanDetail }, [
+				var cardBody = [
 					E('div', { style: 'display:flex; align-items:center; justify-content:space-between; gap:6px; font-weight:600; font-size:12.5px;' }, [
 						E('span', { style: 'display:flex; align-items:center; min-width:0;' }, [
 							E('span', { class: 'pb-diag-dot pb-diag-dot-' + st }),
@@ -1059,7 +1293,19 @@ return view.extend({
 						E('span', { style: 'font-size:11px; opacity:0.85; flex-shrink:0;' }, tr(lang, 'diag_st_' + st))
 					]),
 					E('div', { style: 'margin-top:4px; font-size:12px; word-break:break-word;' }, txt)
-				]);
+				];
+				var pm = (self.statusData && self.statusData.pkg_mgr) ? self.statusData.pkg_mgr : 'none';
+				if (id === 'host_guard' && st === 'fail' && String(c.detail || '').indexOf('nfqueue=0') !== -1 && pm !== 'none') {
+					diagNfqBtn = E('button', {
+						type: 'button',
+						class: 'btn cbi-button cbi-button-action',
+						style: 'margin-top:6px; padding:2px 8px; font-size:11.5px;',
+						click: function() { self.startInstallNfqueue(); }
+					}, tr(lang, 'nfq_install_btn'));
+					syncDiagNfqBtn();
+					cardBody.push(diagNfqBtn);
+				}
+				var card = E('div', { class: 'pb-diag-card pb-diag-' + st, title: cleanDetail }, cardBody);
 				envGrid.appendChild(card);
 			});
 		};
@@ -1140,6 +1386,13 @@ return view.extend({
 
 		var updateStartAvailability = function(st, df) {
 			clearCooldownTimer();
+			if (state.starting) {
+				startBtn.disabled = true;
+				startBtn.style.display = '';
+				stopBtn.style.display = 'none';
+				busyHintEl.style.display = 'none';
+				return;
+			}
 			if (state.running) {
 				startBtn.style.display = 'none';
 				stopBtn.style.display = '';
@@ -1191,7 +1444,7 @@ return view.extend({
 				return;
 			}
 			state.busyStatus = st || {};
-			if (!state.running) {
+			if (!state.running && !state.starting) {
 				updateStartAvailability(state.busyStatus, state.latestDf);
 			}
 		};
@@ -1243,6 +1496,7 @@ return view.extend({
 				recheckBtn.disabled = false;
 			});
 		};
+		state.runStatic = runStatic;
 
 		var schedulePoll = function() {
 			if (!state.running || !state.open) return;
@@ -1322,6 +1576,8 @@ return view.extend({
 		};
 
 		var startTrace = function() {
+			if (state.starting || state.running) return;
+			state.starting = true;
 			clearCooldownTimer();
 			startBtn.disabled = true;
 			state.verdict = null;
@@ -1330,6 +1586,7 @@ return view.extend({
 			renderVerdict(null);
 			renderSteps(buildDiagSteps(lang, null, null, false));
 			callAction('diag_start', '', 0).then(function(res) {
+				state.starting = false;
 				if (!state.open || !envGrid.isConnected) {
 					if (res && res.ok && res.temp_started) {
 						callAction('diag_stop', '', 0).catch(function() {});
@@ -1352,9 +1609,9 @@ return view.extend({
 				state.tempStarted = !!res.temp_started;
 				state.startedTs = numVal(res.started_ts);
 				var nowMs = Date.now();
-				state.windowMs = 45000;
+				state.windowMs = 60000;
 				state.deadlineMs = nowMs + state.windowMs;
-				state.maxDeadlineMs = nowMs + 65000;
+				state.maxDeadlineMs = nowMs + 80000;
 				progressWrap.style.display = '';
 				progressBar.style.width = '100%';
 				updateStartAvailability(state.busyStatus, null);
@@ -1372,7 +1629,7 @@ return view.extend({
 						finishTrace(conn, tv, true);
 						return;
 					}
-					var denom = state.windowMs > 0 ? state.windowMs : 45000;
+					var denom = state.windowMs > 0 ? state.windowMs : 60000;
 					var pct = Math.max(0, Math.min(100, (remainMs / denom) * 100));
 					progressBar.style.width = pct.toFixed(1) + '%';
 					var remainSec = Math.ceil(remainMs / 1000);
@@ -1383,6 +1640,7 @@ return view.extend({
 
 				schedulePoll();
 			}).catch(function(err) {
+				state.starting = false;
 				if (!state.open) return;
 				updateStartAvailability(state.busyStatus, null);
 				renderVerdict({
@@ -1410,6 +1668,8 @@ return view.extend({
 					}
 				}
 			} catch (e) {}
+			state.onNfqInstallUpdate = null;
+			state.runStatic = null;
 			self._diagState = null;
 			try {
 				var ov = document.getElementById('modal_overlay');
@@ -1535,11 +1795,14 @@ return view.extend({
 		this.statusEls.meta = E('span', { style: 'font-family: monospace; font-size: 12px;' }, '');
 		this.statusEls.detail = E('div', { style: 'margin-top: 6px; font-weight: 500;' }, '');
 		this.statusEls.warns = E('div', {});
+		this.statusEls.nfqBanner = E('div', { style: 'display:none;' });
+		this._nfqBannerKey = '';
 		this.statusEls.log = E('pre', {
 			style: 'margin-top: 8px; max-height: 180px; overflow: auto; padding: 10px; background: rgba(0,0,0,0.05); border-radius: 4px; font-size: 12px; white-space: pre-wrap;'
 		}, '');
 
 		var logoStyle = 'width:42px; height:42px; border-radius:10px; flex-shrink:0; object-fit:contain;';
+		ensureHeaderStyles();
 		var logoLightImg = E('img', {
 			src: L.resource('view/portalbitrate/logo-light.png'),
 			alt: 'PS Portal High Bitrate',
@@ -1559,9 +1822,7 @@ return view.extend({
 			E('div', { style: 'min-width:0;' }, [
 				E('div', { style: 'display:flex; align-items:center; flex-wrap:wrap; gap:8px;' }, [
 					E('span', { style: 'font-size:16px; font-weight:700; line-height:1.3;' }, tr(this.lang, 'title')),
-					E('span', {
-						style: 'display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; font-family:monospace; background:rgba(125,125,125,0.16);'
-					}, 'v' + (initStatus.version || '0.0.4'))
+					createGithubVersionLink(initStatus.version || '0.1.1')
 				]),
 				E('div', { style: 'margin-top:2px; opacity:0.82; font-size:12.5px; line-height:1.45;' }, tr(this.lang, 'subtitle'))
 			])
@@ -1659,6 +1920,7 @@ return view.extend({
 				]),
 				this.statusEls.detail,
 				this.statusEls.warns,
+				this.statusEls.nfqBanner,
 				E('div', { style: 'margin-top: 12px; display:flex; flex-wrap:wrap; gap:8px;' }, [
 					E('button', {
 						type: 'button',

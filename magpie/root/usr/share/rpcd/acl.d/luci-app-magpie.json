@@ -1,0 +1,11 @@
+{
+	"luci-app-magpie": {
+		"description": "Grant UCI access for luci-app-magpie",
+		"read": {
+			"uci": [ "magpie" ]
+		},
+		"write": {
+			"uci": [ "magpie" ]
+		}
+	}
+}

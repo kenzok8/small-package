@@ -6,7 +6,7 @@ DIAG_STATE_FILE="$STATE_DIR/diag_session.state"
 
 case "$1" in
 	list)
-		printf '{"status":{},"ifaces":{},"diag":{},"diag_static":{},"diag_poll":{},"action":{"op":"str","mode":"str","keep_running":"int"}}\n'
+		printf '{"status":{},"ifaces":{},"diag":{},"diag_static":{},"diag_poll":{},"nfqueue_install_status":{},"action":{"op":"str","mode":"str","keep_running":"int"}}\n'
 		;;
 	call)
 		case "$2" in
@@ -37,6 +37,13 @@ case "$1" in
 					*) printf '{"server_ts":%s,"alive_pid":0,"running":false,"config":{},"engine":null,"diag_funnel":null,"log":""}\n' "$(date +%s 2>/dev/null || echo 0)" ;;
 				esac
 				;;
+			nfqueue_install_status)
+				out=$("$HELPER" install_nfqueue_status 2>/dev/null || true)
+				case "$out" in
+					\{*\}) printf '%s\n' "$out" ;;
+					*) printf '{"status":"idle","nfqueue_supported":false,"pkg_mgr":"none","output":""}\n' ;;
+				esac
+				;;
 			action)
 				input=$(cat 2>/dev/null || true)
 				op=$(printf '%s' "$input" | jsonfilter -e '@.op' 2>/dev/null || true)
@@ -64,10 +71,15 @@ case "$1" in
 						if [ "$alive" -eq 1 ]; then
 							printf '{"ok":true,"op":"%s"}\n' "$op"
 						else
+							prev_st=$(jsonfilter -i "$STATE_DIR/status.json" -e '@.state' 2>/dev/null || true)
 							uci -q set portalbitrate.main.enabled=0
 							uci -q commit portalbitrate
 							"$HELPER" write_stopped >/dev/null 2>&1 || true
-							printf '{"ok":false,"error":"start_failed"}\n'
+							if [ "$prev_st" = "out_of_lan" ] && [ "$("$HELPER" has_nfqueue 2>/dev/null || echo 0)" != "1" ]; then
+								printf '{"ok":false,"error":"out_of_lan_no_nfqueue"}\n'
+							else
+								printf '{"ok":false,"error":"start_failed"}\n'
+							fi
 						fi
 						;;
 					stop)
@@ -80,6 +92,9 @@ case "$1" in
 					clear_log)
 						"$HELPER" clear_log >/dev/null 2>&1 || true
 						printf '{"ok":true,"op":"clear_log"}\n'
+						;;
+					install_nfqueue)
+						"$HELPER" install_nfqueue_start 2>/dev/null || printf '{"ok":false,"error":"install_failed"}\n'
 						;;
 					diag_start)
 						v_err=$("$HELPER" validate 2>/dev/null || true)

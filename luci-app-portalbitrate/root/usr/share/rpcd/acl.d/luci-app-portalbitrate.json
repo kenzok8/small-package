@@ -3,7 +3,7 @@
 		"description": "Grant access to PS Portal High Bitrate control and diagnostics",
 		"read": {
 			"ubus": {
-				"luci.portalbitrate": [ "status", "ifaces", "diag", "diag_static", "diag_poll" ]
+				"luci.portalbitrate": [ "status", "ifaces", "diag", "diag_static", "diag_poll", "nfqueue_install_status" ]
 			},
 			"uci": [ "portalbitrate" ]
 		},

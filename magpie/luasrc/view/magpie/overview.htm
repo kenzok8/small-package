@@ -1,0 +1,153 @@
+<%
+	local u = require "uci"
+	local c = u.cursor()
+	local web = c:get("magpie", "main", "web_enabled") or "1"
+	local addr = c:get("magpie", "main", "web_addr") or "0.0.0.0:3430"
+	local port = addr:match(":(%d+)$") or "3430"
+	local key = c:get("magpie", "main", "web_key") or ""
+	local gw = c:get("magpie", "main", "gateway_addr") or "0.0.0.0:3425"
+	c:close()
+%>
+<%+header%>
+
+<div class="cbi-map">
+	<h2 name="content">Magpie 概览</h2>
+	<div class="cbi-map-descr">
+		所有已付费的 AI 订阅与 API 计划汇成一个池，由本地网关统一提供给任意 Agent。
+		数据来自 magpie 自己的 Web API（<code>127.0.0.1:<%=port%></code>）。
+	</div>
+
+	<div id="mp-warn"></div>
+
+	<div class="cbi-section">
+		<h3>服务</h3>
+		<table class="table" id="mp-status">
+			<tr><th width="22%">状态</th><td id="mp-running">读取中…</td></tr>
+			<tr><th>版本</th><td id="mp-version">—</td></tr>
+			<tr><th>网关地址</th><td><code><%=gw%></code></td></tr>
+			<tr><th>Web UI</th><td><code><%=addr%></code></td></tr>
+			<tr><th>进程</th><td id="mp-proc">—</td></tr>
+			<tr><th>操作</th><td>
+				<button class="cbi-button cbi-button-apply" data-act="restart">重启</button>
+				<button class="cbi-button cbi-button-reset" data-act="stop">停止</button>
+				<button class="cbi-button cbi-button-action" data-act="start">启动</button>
+				<span id="mp-act-msg" style="margin-left:.6em"></span>
+			</td></tr>
+		</table>
+	</div>
+
+	<div class="cbi-section">
+		<h3>供应商</h3>
+		<div id="mp-providers">读取中…</div>
+	</div>
+
+	<div class="cbi-section">
+		<h3>今日用量</h3>
+		<div id="mp-usage">读取中…</div>
+	</div>
+
+	<% if web == "1" then %>
+	<div class="cbi-section">
+		<h3>控制台</h3>
+		<p>完整功能（供应商设置、网关密钥、路由策略、会话等）在 magpie 自己的界面里：
+		   <a id="mp-open" href="#" target="_blank" rel="noopener">在新标签页打开</a>。</p>
+	</div>
+	<% end %>
+</div>
+
+<script type="text/javascript">//<![CDATA[
+(function () {
+	var PORT = "<%=port%>";
+	var KEY = "<%=key%>";
+	var API = window.location.pathname.replace(/\/[^\/]*$/, "/api");
+
+	function api(p, q) {
+		var u = API + "?p=" + encodeURIComponent(p);
+		if (q) u += "&q=" + encodeURIComponent(q);
+		return fetch(u, { credentials: "same-origin" }).then(function (r) { return r.json(); });
+	}
+	function esc(s) {
+		return String(s == null ? "" : s).replace(/[&<>"']/g, function (ch) {
+			return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+		});
+	}
+	function n(v) { return Number(v || 0); }
+
+	var open = document.getElementById("mp-open");
+	if (open) open.href = window.location.protocol + "//" + window.location.hostname + ":" + PORT + "/?k=" + encodeURIComponent(KEY);
+
+	api("status").then(function (st) {
+		var run = !!st.running;
+		document.getElementById("mp-running").innerHTML = run
+			? '<span style="color:#2a7d2a;font-weight:600">● 运行中</span>'
+			: '<span style="color:#b33;font-weight:600">○ 未运行</span>';
+		document.getElementById("mp-version").textContent = st.version || "—";
+		document.getElementById("mp-proc").textContent = run
+			? (st.role || "serve") + (st.pid ? " · pid " + st.pid : "") + (st.started ? " · 启动于 " + st.started : "")
+			: "—";
+	}).catch(function () {
+		document.getElementById("mp-running").textContent = "无法读取状态";
+	});
+
+	api("settings").then(function (s) {
+		var box = document.getElementById("mp-warn");
+		var out = [];
+		var every = s && s.updateEvery;
+		if (n(every) > 120) out.push("自动检查更新间隔是 " + esc(every) + " 分钟（默认 60）。可以到「服务设置」里调回 60。");
+		var w = "<%=addr%>";
+		if (w.indexOf("0.0.0.0:") === 0 || w.indexOf("[::]:") === 0) {
+			out.push("Web UI 监听在 " + esc(w) + "，局域网（若端口被转发，公网）可访问；建议只在可信网络里开。");
+		}
+		var g = "<%=gw%>";
+		if (g.indexOf("0.0.0.0:") === 0) {
+			out.push("网关监听在 " + esc(g) + "，非本机调用需要网关密钥（magpie gateway-key）。");
+		}
+		box.innerHTML = out.map(function (t) {
+			return '<div class="alert-message warning">' + t + "</div>";
+		}).join("");
+	}).catch(function () {});
+
+	api("providers").then(function (d) {
+		var ps = (d && d.providers) || [];
+		var box = document.getElementById("mp-providers");
+		if (!ps.length) { box.textContent = "还没有供应商。"; return; }
+		var ready = ps.filter(function (p) { return p.ready; }).length;
+		var rows = ps.map(function (p) {
+			var k = (p.key && p.key.set) ? (p.key.masked || "已设置") : (p.key && p.key.optional ? "可选" : "未设置");
+			return "<tr><td>" + esc(p.name || p.id) + "</td><td><code>" + esc(p.id) + "</code></td>" +
+				"<td>" + (p.ready ? '<span style="color:#2a7d2a">就绪</span>' : '<span style="color:#b33">不可用</span>') + "</td>" +
+				"<td>" + esc(k) + "</td><td>" + n((p.models || []).length) + "</td></tr>";
+		}).join("");
+		box.innerHTML = "<p>" + ready + " / " + ps.length + " 就绪</p>" +
+			'<table class="table"><tr><th>名称</th><th>ID</th><th>状态</th><th>密钥</th><th>模型</th></tr>' + rows + "</table>";
+	}).catch(function () { document.getElementById("mp-providers").textContent = "读取失败"; });
+
+	api("usage", "period=today").then(function (u) {
+		var tok = n(u.input) + n(u.output) + n(u.cache_read) + n(u.cache_write);
+		document.getElementById("mp-usage").innerHTML =
+			"<table class=\"table\">" +
+			"<tr><th width=\"22%\">调用</th><td>" + n(u.calls) + "</td></tr>" +
+			"<tr><th>错误</th><td>" + n(u.errors) + "</td></tr>" +
+			"<tr><th>Token</th><td>" + tok + "</td></tr>" +
+			"<tr><th>花费</th><td>$" + n(u.cost).toFixed(4) + "</td></tr>" +
+			"</table>";
+	}).catch(function () { document.getElementById("mp-usage").textContent = "读取失败"; });
+
+	Array.prototype.forEach.call(document.querySelectorAll("[data-act]"), function (b) {
+		b.addEventListener("click", function () {
+			var act = b.getAttribute("data-act");
+			var msg = document.getElementById("mp-act-msg");
+			msg.textContent = "正在处理…";
+			fetch(API + "?a=" + encodeURIComponent(act), { credentials: "same-origin" })
+				.then(function (r) { return r.json(); })
+				.then(function (r) {
+					msg.textContent = r.ok ? "已完成" : "失败";
+					setTimeout(function () { location.reload(); }, 1500);
+				})
+				.catch(function () { msg.textContent = "失败"; });
+		});
+	});
+})();
+//]]></script>
+
+<%+footer%>
