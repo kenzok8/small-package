@@ -5,12 +5,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=fastfetch
-PKG_VERSION:=2.73.0
+PKG_VERSION:=2.73.1
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/fastfetch-cli/fastfetch/tar.gz/$(PKG_VERSION)?
-PKG_HASH:=26c1ad3fd414ee645ac5a32daca853bca26d14148c65609c68d7b227a0c1864c
+PKG_HASH:=56c00419319b5d5ea33c927da7977c08fcbf52e4a330d83cbd146d653482d71e
 
 PKG_MAINTAINER:=Anya Lin <hukk1996@gmail.com>
 PKG_LICENSE:=MIT
