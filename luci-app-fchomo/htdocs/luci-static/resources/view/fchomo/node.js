@@ -1594,7 +1594,7 @@ return view.extend({
 		so.modalonly = true;
 
 		so = ss.taboption('field_tls', form.Value, 'tls_ech_query_server_name', _('ECH HTTPS record query servername'),
-			_('Overrides the domain name used for HTTPS record queries.'));
+			_('Overrides the server domain name used for HTTPS record queries.'));
 		so.depends('tls_ech', '1');
 		so.modalonly = true;
 

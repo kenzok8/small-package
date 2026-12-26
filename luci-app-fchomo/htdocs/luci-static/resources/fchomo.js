@@ -656,7 +656,10 @@ const CBIGroupDynamicList = (less_25_12 ? CBIDynamicList : form.DynamicList).ext
 		Object.keys(this.grplist).forEach((label) => {
 			const groupLi = E('li', {
 				class: "group-title",
-				style: "font-weight: bold; pointer-events: none;"
+				style: "font-weight: bold; pointer-events: none;",
+				//tabindex: -1,
+				//inert: "",
+				"aria-disabled": "true"
 			}, [label]);
 			for (const optLi of optLis)
 				if (this.grplist[label].includes(optLi.getAttribute('data-value'))) {
@@ -666,6 +669,14 @@ const CBIGroupDynamicList = (less_25_12 ? CBIDynamicList : form.DynamicList).ext
 			const firstLi = select.querySelector(`li[data-value="${this.grplist[label][0]}"]`);
 			select.insertBefore(groupLi, firstLi);
 		});
+
+		node.addEventListener('keydown', (ev) => {
+			if ((ev.keyCode === 13 || ev.keyCode === 32) &&
+			    ev.target.closest?.('li.group-title')) {
+				ev.preventDefault();
+				ev.stopImmediatePropagation();
+			}
+		}, true);
 
 		return node;
 	},

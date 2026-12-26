@@ -1650,8 +1650,8 @@ msgstr "使用嗅探到的域名覆盖连接目标。"
 msgid "Override the existing ECS in original request."
 msgstr "覆盖原始请求中已有的 ECS。"
 
-msgid "Overrides the domain name used for HTTPS record queries."
-msgstr "覆盖用于 HTTPS 记录查询的域名。"
+msgid "Overrides the server domain name used for HTTPS record queries."
+msgstr "覆盖服务器域名用于 HTTPS 记录查询。"
 
 msgid "Overview"
 msgstr "概览"

@@ -2565,7 +2565,7 @@ msgid "Override the existing ECS in original request."
 msgstr ""
 
 #: htdocs/luci-static/resources/view/fchomo/node.js:1592
-msgid "Overrides the domain name used for HTTPS record queries."
+msgid "Overrides the server domain name used for HTTPS record queries."
 msgstr ""
 
 #: htdocs/luci-static/resources/view/fchomo/global.js:160

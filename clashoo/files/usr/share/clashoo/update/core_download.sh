@@ -17,11 +17,12 @@ CORE_DOWNLOAD_LOCK_HELD=0
 CORE_INSTALLED=0
 CONNECT_TIMEOUT=15
 REQUEST_TIMEOUT=30
-DOWNLOAD_TIMEOUT=60
+DOWNLOAD_TIMEOUT=240
 LOW_SPEED_TIME=15
 LOW_SPEED_LIMIT=32768
+MIRROR_LOW_SPEED_LIMIT=131072
 ATTEMPTS_PER_MIRROR=1
-MAX_TOTAL_SECONDS=200
+MAX_TOTAL_SECONDS=360
 TAG_FETCH_RETRIES=2
 START_TS=$(date +%s)
 
@@ -193,11 +194,12 @@ download_file_try() {
 	url="$1"
 	out="$2"
 	proxy="$3"
+	low_speed_limit="${4:-$LOW_SPEED_LIMIT}"
 	if command -v curl >/dev/null 2>&1; then
 		if [ -n "$proxy" ]; then
-			curl -fsSL --connect-timeout "$CONNECT_TIMEOUT" --max-time "$DOWNLOAD_TIMEOUT" --speed-time "$LOW_SPEED_TIME" --speed-limit "$LOW_SPEED_LIMIT" --retry 0 -A "Clash/OpenWRT" --proxy "$proxy" "$url" -o "$out"
+			curl -fsSL --connect-timeout "$CONNECT_TIMEOUT" --max-time "$DOWNLOAD_TIMEOUT" --speed-time "$LOW_SPEED_TIME" --speed-limit "$low_speed_limit" --retry 0 -A "Clash/OpenWRT" --proxy "$proxy" "$url" -o "$out"
 		else
-			curl -fsSL --connect-timeout "$CONNECT_TIMEOUT" --max-time "$DOWNLOAD_TIMEOUT" --speed-time "$LOW_SPEED_TIME" --speed-limit "$LOW_SPEED_LIMIT" --retry 0 -A "Clash/OpenWRT" "$url" -o "$out"
+			curl -fsSL --connect-timeout "$CONNECT_TIMEOUT" --max-time "$DOWNLOAD_TIMEOUT" --speed-time "$LOW_SPEED_TIME" --speed-limit "$low_speed_limit" --retry 0 -A "Clash/OpenWRT" "$url" -o "$out"
 		fi
 		return $?
 	fi
@@ -758,7 +760,7 @@ fetch_expanded_asset_names() {
 	for p in $(mirror_prefixes) ""; do
 		ensure_not_timed_out || return 1
 		u="$(prefixed_url "$p" "$url")"
-		assets="$(fetch_url_try "$u" | sed -n "s#.*releases/download/${tag}/\\([^\\\"?]*\\)\\\".*#\\1#p")"
+		assets="$(fetch_url_try "$u" 2>/dev/null | sed -n "s#.*releases/download/${tag}/\\([^\\\"?]*\\)\\\".*#\\1#p")"
 		[ -n "$assets" ] && printf '%s\n' "$assets" && return 0
 	done
 
@@ -837,12 +839,30 @@ download_with_mirrors() {
 	outfile="$2"
 	verify_mode="${3:-gzip}"
 	proxy="$(detect_proxy)"
+	mirrors="$(mirror_prefixes)"
+	for extra in "https://cdn.gh-proxy.org/" "https://hk.gh-proxy.org/" "https://gh-proxy.org/"; do
+		case " $mirrors " in
+			*" $extra "*) ;;
+			*) mirrors="${mirrors}${mirrors:+ }${extra}" ;;
+		esac
+	done
 	if [ -n "$proxy" ]; then
-		download_prefixes="__direct__ $(mirror_prefixes)"
+		download_prefixes="__direct__ ${mirrors}"
 	else
-		download_prefixes="$(mirror_prefixes) __direct__"
+		download_prefixes="${mirrors} __direct__"
 	fi
+	total_sources=0
 	for p in $download_prefixes; do
+		total_sources=$((total_sources + 1))
+	done
+	source_idx=0
+	for p in $download_prefixes; do
+		source_idx=$((source_idx + 1))
+		if [ "$source_idx" -lt "$total_sources" ]; then
+			speed_limit="$MIRROR_LOW_SPEED_LIMIT"
+		else
+			speed_limit="$LOW_SPEED_LIMIT"
+		fi
 		[ "$p" = "__direct__" ] && p=""
 		ensure_not_timed_out || return 1
 		u="$(prefixed_url "$p" "$base_url")"
@@ -851,7 +871,7 @@ download_with_mirrors() {
 			ensure_not_timed_out || return 1
 			write_log "Downloading from ${u}"
 			rm -f "$outfile" 2>/dev/null
-			if download_file_try "$u" "$outfile" "$proxy"; then
+			if download_file_try "$u" "$outfile" "$proxy" "$speed_limit"; then
 				case "$verify_mode" in
 					raw)
 						if [ -s "$outfile" ]; then

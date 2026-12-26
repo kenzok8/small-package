@@ -778,15 +778,19 @@ return view.extend({
   /* install != latest = updatable (alpha compared by hash)*/
   _compUpdatable: function (comp, latestMap) {
     if (!comp) return false;
+    var isUninstalled = function (v) {
+      return !v || v === '未安装' || v === _("Not installed") || v === _("Unknown");
+    };
     /* lgbm has no version; compare local vs remote model sha256 (kind=data skips generic path) */
     if (comp.id === 'lgbm') {
       var rem = latestMap.lgbm, ins = comp.installed_version;
-      return !!(rem && ins && this._compNorm(rem) !== this._compNorm(ins));
+      if (isUninstalled(ins)) return false;
+      return !!(rem && this._compNorm(rem) !== this._compNorm(ins));
     }
     if (comp.kind === 'data') return false;
     var variant = this._compVariantOf(comp);
     var inst = this._compInstalledVersion(comp, variant);
-    if (!inst || inst === _("Not installed") || inst === _("Unknown")) return false;
+    if (isUninstalled(inst)) return false;
     var latest = latestMap[this._compLatestKey(comp, variant)];
     if (!latest) return false;
     return this._compNorm(latest) !== this._compNorm(inst);

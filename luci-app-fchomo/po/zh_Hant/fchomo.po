@@ -1651,8 +1651,8 @@ msgstr "使用嗅探到的網域覆寫連線目標。"
 msgid "Override the existing ECS in original request."
 msgstr "覆蓋原始請求中已有的 ECS。"
 
-msgid "Overrides the domain name used for HTTPS record queries."
-msgstr "覆蓋用於 HTTPS 記錄查詢的網域。"
+msgid "Overrides the server domain name used for HTTPS record queries."
+msgstr "覆蓋伺服器網域用於 HTTPS 記錄查詢。"
 
 msgid "Overview"
 msgstr "概覽"
