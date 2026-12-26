@@ -72,6 +72,14 @@ migrate() {
 		uci_remove "$CONF" "$1" port
 		uci_set "$CONF" "$1" listen_port "$port"
 	fi
+
+	# shadowquic_cwnd -> cwnd
+	if isDefined "$1" shadowquic_cwnd; then
+		local shadowquic_cwnd
+		config_get shadowquic_cwnd "$1" shadowquic_cwnd ""
+		uci_remove "$CONF" "$1" shadowquic_cwnd
+		uci_set "$CONF" "$1" cwnd "$shadowquic_cwnd"
+	fi
 }
 
 config_foreach migrate server

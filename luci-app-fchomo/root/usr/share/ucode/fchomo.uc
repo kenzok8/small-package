@@ -109,6 +109,13 @@ export function strToInt(str) {
 	return !match(str, /^\d+$/) ? str : int(str) ?? null;
 };
 
+export function strToDbl(str) {
+	if (isEmpty(str))
+		return null;
+
+	return !match(str, /^\d+(\.\d+)?$/) ? str : str-0 ?? null;
+};
+
 export function bytesizeToByte(str) {
 	if (isEmpty(str))
 		return null;
@@ -243,10 +250,10 @@ export function parseListener(cfg, proxyResolver) {
 		rule: cfg.rule,
 		proxy: proxyResolver(cfg.proxy),
 
-		/* HTTP / SOCKS / Mieru / VMess / VLESS / Trojan / AnyTLS / Tuic / Hysteria2 / TrustTunnel */
-		users: (cfg.type in ['http', 'socks', 'mixed', 'vmess', 'vless', 'trojan', 'trusttunnel']) ? [
-			(cfg.username || cfg.vmess_uuid) ? {
-				/* HTTP / SOCKS / Trojan / TrustTunnel */
+		/* HTTP / SOCKS / Mieru / Sudoku-v2 / VMess / VLESS / Trojan / AnyTLS / Naive / Tuic / Hysteria2 / TrustTunnel */
+		users: (cfg.type in ['http', 'socks', 'mixed', 'sudoku', 'vmess', 'vless', 'trojan', 'naive', 'trusttunnel']) ? [
+			...((cfg.username || cfg.vmess_uuid) ? [{
+				/* HTTP / SOCKS / Trojan / Tuic / TrustTunnel */
 				username: cfg.username,
 				password: cfg.password,
 
@@ -254,15 +261,22 @@ export function parseListener(cfg, proxyResolver) {
 				uuid: cfg.vmess_uuid,
 				flow: cfg.vless_flow,
 				alterId: strToInt(cfg.vmess_alterid)
-			} : null
+			}] : cfg.sudoku_version === '2' ?
+				/* Sudoku-v2 */
+				map(cfg.sudoku_users, (u) => {
+					const parts = split(u, ':');
+					return parts[1] ? {'key': parts[0], 'alias': parts[1]} :
+						{'key': parts[0]};
+				})
+			 : [])
 			/*{
 			}*/
 		] : (cfg.type in ['mieru', 'anytls', 'tuic', 'hysteria2']) ? {
 			/* Mieru / AnyTLS / Hysteria2 */
-			...arrToObj([[cfg.username, cfg.password]]),
+			...{[cfg.username]: cfg.password},
 
 			/* Tuic */
-			...arrToObj([[cfg.uuid, cfg.password]])
+			...{[cfg.uuid]: cfg.password},
 		} : null,
 
 		/* Shadowsocks */
@@ -275,14 +289,14 @@ export function parseListener(cfg, proxyResolver) {
 		"tcp-idle-timeout": durationToSecond(cfg.mieru_tcp_idle_timeout),
 
 		/* Sudoku */
-		key: cfg.sudoku_key,
+		key: cfg.sudoku_version === '2' ? cfg.sudoku_server_privkey : cfg.sudoku_key,
 		"aead-method": replace(cfg.sudoku_aead_method || '', 'chacha20-ietf-poly1305', 'chacha20-poly1305') || null,
-		"padding-min": strToInt(cfg.sudoku_padding_min),
-		"padding-max": strToInt(cfg.sudoku_padding_max),
+		"padding-rate": strToDbl(cfg.sudoku_padding_rate),
 		"table-type": cfg.sudoku_table_type,
 		"custom-tables": cfg.sudoku_custom_tables,
 		"handshake-timeout": strToInt(cfg.sudoku_handshake_timeout) ?? null,
 		"enable-pure-downlink": (cfg.sudoku_enable_pure_downlink === '0') ? false : null,
+		"udp-mode": cfg.sudoku_udp_mode,
 		...(cfg.type === 'sudoku' ? {
 			httpmask: (cfg.sudoku_http_mask === '0') ? { disable: true } : {
 				disable: false,
@@ -309,6 +323,8 @@ export function parseListener(cfg, proxyResolver) {
 
 		/* AnyTLS */
 		"padding-scheme": cfg.anytls_padding_scheme,
+
+		/* Naive */
 
 		/* Tuic */
 		"authentication-timeout": durationToSecond(cfg.tuic_authentication_timeout),
@@ -366,7 +382,6 @@ export function parseListener(cfg, proxyResolver) {
 			proxy: proxyResolver(cfg.plugin_opts_dest_proxy),
 			"rate-limit": strToInt(cfg.plugin_opts_rate_limit)
 		} : null,
-		cwnd: strToInt(cfg.shadowquic_cwnd),
 		"max-datagram-frame-size": strToInt(cfg.shadowquic_max_datagram_frame_size),
 		"recv-window-conn": strToInt(cfg.shadowquic_recv_window_conn),
 		"recv-window": strToInt(cfg.shadowquic_recv_window),
@@ -379,6 +394,7 @@ export function parseListener(cfg, proxyResolver) {
 
 		/* Extra fields */
 		"congestion-controller": cfg.congestion_controller,
+		cwnd: strToInt(cfg.cwnd),
 		"bbr-profile": cfg.bbr_profile,
 		"max-idle-time": durationToSecond(cfg.max_idle_time),
 

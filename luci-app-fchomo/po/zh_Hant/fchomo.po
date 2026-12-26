@@ -403,6 +403,9 @@ msgstr "客戶端認證憑證路徑"
 msgid "Client Auth type"
 msgstr "客戶端認證類型"
 
+msgid "Client credential"
+msgstr "用戶端憑證"
+
 msgid "Client fingerprint"
 msgstr "客戶端指紋"
 
@@ -429,6 +432,9 @@ msgstr "常用連接埠（繞過 P2P 流量）"
 
 msgid "Complete"
 msgstr "完成"
+
+msgid "Concurrency"
+msgstr "並發數"
 
 msgid "Configuration Document"
 msgstr "配置文檔"
@@ -478,8 +484,14 @@ msgstr "自訂直連清單"
 msgid "Custom HTTP header."
 msgstr "自訂 HTTP header。"
 
+msgid "Custom HTTP headers"
+msgstr "自訂 HTTP headers"
+
 msgid "Custom Proxy List"
 msgstr "自訂代理清單"
+
+msgid "Custom Trust Root"
+msgstr "自訂信任根"
 
 msgid "Custom byte layout"
 msgstr "自訂位元組佈局"
@@ -846,6 +858,9 @@ msgstr "防火牆"
 msgid "Flow"
 msgstr "流控"
 
+msgid "Flow idle timeout. Checked once per minute."
+msgstr "資料流閒置逾時。每分鐘檢查一次。"
+
 msgid ""
 "For details, see <a target=\"_blank\" href=\"%s\" rel=\"noreferrer "
 "noopener\">%s</a>."
@@ -978,6 +993,9 @@ msgid ""
 "HTTP3 server behavior when authentication fails.<br/>A 404 page will be "
 "returned if empty."
 msgstr "身份驗證失敗時的 HTTP3 伺服器回應。預設回傳 404 頁面。"
+
+msgid "HTTPS"
+msgstr ""
 
 msgid "HTTPUpgrade"
 msgstr ""
@@ -1194,6 +1212,11 @@ msgstr "引入所有代理節點及供應商。"
 msgid "Includes all Proxy Node."
 msgstr "引入所有代理節點。"
 
+msgid ""
+"Increasing the number of concurrent tunnels reduces the effectiveness of "
+"traffic analysis protection."
+msgstr "增加並行通道的數量會降低流量分析防護的成效。"
+
 msgid "Info"
 msgstr "訊息"
 
@@ -1392,6 +1415,9 @@ msgstr "最大 Realms 數量"
 msgid "Max realms per client IP"
 msgstr "每客戶端 IP 最大 Realms 數量"
 
+msgid "Max receive buffer per stream"
+msgstr "每條資料流的最大接收緩衝區"
+
 msgid "Max request times"
 msgstr "最大請求次數"
 
@@ -1414,14 +1440,6 @@ msgstr ""
 "在開啟新連線之前，連線中的最大多路復用流數量。<br/>與 <code>%s</code> 和 "
 "<code>%s</code> 衝突。"
 
-msgid "Maximum padding rate"
-msgstr "最大填充率"
-
-msgid ""
-"Maximum padding rate must be greater than or equal to the minimum padding "
-"rate."
-msgstr "最大填充率必須大於等于最小填充率。"
-
 msgid "Maximum streams"
 msgstr "最大流數量"
 
@@ -1443,9 +1461,6 @@ msgstr "POST 請求最小間隔時間"
 msgid ""
 "Minimum multiplexed streams in a connection before opening a new connection."
 msgstr "在開啟新連線之前，連線中的最小多路復用流數量。"
-
-msgid "Minimum padding rate"
-msgstr "最小填充率"
 
 msgid "Minimum streams"
 msgstr "最小流數量"
@@ -1501,6 +1516,9 @@ msgstr "原生 UDP"
 msgid "Native appearance"
 msgstr "原生外觀"
 
+msgid "Naïve"
+msgstr ""
+
 msgid "Network"
 msgstr ""
 
@@ -1551,6 +1569,9 @@ msgstr "過濾節點"
 
 msgid "Node switch tolerance"
 msgstr "節點切換容差"
+
+msgid "Node use the same %s and %s as this network."
+msgstr "使用與本網路相同的 %s 和 %s 的節點。"
 
 msgid "None"
 msgstr "無"
@@ -1668,6 +1689,9 @@ msgstr "數據包編碼"
 
 msgid "Padding bytes"
 msgstr "填充位元組"
+
+msgid "Padding rate"
+msgstr "填充率"
 
 msgid "Padding scheme"
 msgstr "填充方案"
@@ -2021,13 +2045,16 @@ msgid "Reuse HTTP connections to reduce RTT for each connection establishment."
 msgstr "重用 HTTP 連接以減少每次建立連接的 RTT。"
 
 msgid "Reusing a single tunnel to carry multiple target connections within it."
-msgstr "複用單條隧道使其內部承載多條目標連線。"
+msgstr "複用單條通道使其內部承載多條目標連線。"
 
 msgid "Room name"
 msgstr "房間名稱"
 
 msgid "Room secret"
 msgstr "房間密碼"
+
+msgid "Rotation cycle for HTTPS and QUIC tunnel partitions."
+msgstr "HTTPS 與 QUIC 通道分割區的輪替週期。"
 
 msgid "Routing Control"
 msgstr "路由控制"
@@ -2155,6 +2182,9 @@ msgstr "伺服器位址"
 msgid "Server hostname"
 msgstr "伺服器主機名稱"
 
+msgid "Server private key"
+msgstr "伺服器私鑰"
+
 msgid "Server public key"
 msgstr "伺服器公鑰"
 
@@ -2268,6 +2298,15 @@ msgstr "已成功上傳。"
 msgid "Sudoku"
 msgstr ""
 
+msgid "Sudoku v2 server private key."
+msgstr "Sudoku v2 伺服器私鑰"
+
+msgid "Sudoku v2 server public key."
+msgstr "Sudoku v2 伺服器公鑰"
+
+msgid "Sudoku v2 user private key."
+msgstr "Sudoku v2 用戶私鑰"
+
 msgid "Support %s, default %s."
 msgstr "支援 %s，預設 %s。"
 
@@ -2303,6 +2342,9 @@ msgid "TCP-Keep-Alive interval"
 msgstr "TCP-Keep-Alive 間隔"
 
 msgid "TCP/UDP"
+msgstr ""
+
+msgid "TCP/UDP over native UDP/QUIC"
 msgstr ""
 
 msgid "TFO"
@@ -2376,6 +2418,11 @@ msgstr "預設值為<code>%s</code>，表示僅使用外層連線逾時。"
 msgid ""
 "The first padding must have a probability of 100% and at least 35 bytes."
 msgstr "首個填充必須為 100% 的機率並且至少 35 位元組。"
+
+msgid ""
+"The limit for tunnels that have expired or been rotated is reduced to "
+"<code>1/10</code> of the original value."
+msgstr "對於已過期或已輪替的通道，其限制會降至原始數值的 <code>1/10</code>。"
 
 msgid "The matching <code>%s</code> will be deemed as not-poisoned."
 msgstr "匹配 <code>%s</code> 的將被視為未被投毒汙染。"
@@ -2478,6 +2525,9 @@ msgstr "Tun 堆栈"
 msgid "Tunnel"
 msgstr ""
 
+msgid "Tunnel timeout"
+msgstr "通道逾時"
+
 msgid "Turns TCP relay off."
 msgstr "關閉 TCP 中繼。"
 
@@ -2489,6 +2539,15 @@ msgstr "UDP"
 
 msgid "UDP NAT expiration time"
 msgstr "UDP NAT 過期時間"
+
+msgid "UDP mode"
+msgstr "UDP 模式"
+
+msgid "UDP over TCP"
+msgstr ""
+
+msgid "UDP over native UDP/QUIC"
+msgstr ""
 
 msgid "UDP over stream"
 msgstr "UDP over stream"
@@ -2556,6 +2615,11 @@ msgstr "上傳金鑰"
 msgid "Upload..."
 msgstr "上傳..."
 
+msgid ""
+"Upon expiration, the next dial attempt will trigger a rotation. existing "
+"streams may continue to be used."
+msgstr "逾期後，下一次撥號嘗試將觸發輪替。既有的資料流仍可繼續使用。"
+
 msgid "Use DHCP"
 msgstr "使用 DHCP"
 
@@ -2567,9 +2631,6 @@ msgstr "對傳出的 HELLO 封包使用 協定-13 擴充加密。"
 
 msgid "Use sub rule"
 msgstr "使用子規則"
-
-msgid "Node use the same %s and %s as this network."
-msgstr "使用與本網路相同的 %s 和 %s 的節點。"
 
 msgid "Used to forward traffic to the specified nodes for external access."
 msgstr "用於將流量轉送至指定節點，以供外部存取。"
@@ -2602,11 +2663,11 @@ msgstr "用於驗證傳回的憑證上的主機名稱。"
 msgid "User Authentication"
 msgstr "使用者認證"
 
-msgid "User-hint is mandatory"
-msgstr "User-hint 是必填項"
-
 msgid "Username"
 msgstr "使用者名稱"
+
+msgid "Users"
+msgstr "使用者"
 
 msgid "Users filter mode"
 msgstr "使用者過濾模式"

@@ -45,7 +45,8 @@ const methods = {
 		call: function(req) {
 			/* https://github.com/MetaCubeX/mihomo/blob/Alpha/component/generator/cmd.go */
 			if (!(req.args?.type in ['uuid', 'ss-password',
-				'reality-keypair', 'wg-keypair', 'sudoku-keypair',
+				'reality-keypair', 'wg-keypair',
+				'sudoku-keypair', 'sudoku-v2-keypair', 'sudoku-v2-user',
 				'age-x25519', 'age-mlkem768-x25519', 'age-convert',
 				'vless-mlkem768', 'vless-x25519',
 				'ech-keypair'])) {
@@ -75,13 +76,17 @@ const methods = {
 						result.uuid = trim(line);
 					if (type === 'ss-password')
 						result.password = trim(line);
-					else if (type in ['reality-keypair', 'wg-keypair', 'sudoku-keypair']) {
+					else if (type in ['reality-keypair', 'wg-keypair',
+							'sudoku-keypair', 'sudoku-v2-keypair', 'sudoku-v2-user']) {
 						let priv = match(trim(line), /PrivateKey: (.*)/);
 						if (priv)
 							result.private_key = priv[1];
 						let pub = match(trim(line), /PublicKey: (.*)/);
 						if (pub)
 							result.public_key = pub[1];
+						let cred = match(trim(line), /Credential: (.*)/);
+						if (cred)
+							result.credential = cred[1];
 					} else if (type in ['age-x25519', 'age-mlkem768-x25519']) {
 						let priv = match(trim(line), /AGE-SECRET-KEY-.*/);
 						if (priv)

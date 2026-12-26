@@ -9,7 +9,7 @@ import { cursor } from 'uci';
 import { urldecode, urlencode } from 'luci.http';
 
 import {
-	isEmpty, strToBool, strToInt, bytesizeToByte, durationToSecond,
+	isEmpty, strToBool, strToInt, strToDbl, bytesizeToByte, durationToSecond,
 	arrToObj, removeBlankAttrs,
 	parseListener,
 	HM_DIR, RUN_DIR, PRESET_OUTBOUND, RULES_LOGICAL_TYPE
@@ -521,7 +521,7 @@ uci.foreach(uciconf, ucinode, (cfg) => {
 		"target-rematch-name": cfg.target_rematch_name,
 		"target-sub-rule": cfg.target_sub_rule,
 
-		/* HTTP / SOCKS / Shadowsocks / VMess / VLESS / Trojan / TUIC / hysteria2 / ZeroTier / Tailscale / Masque / EasyTier */
+		/* HTTP / SOCKS / Shadowsocks / VMess / VLESS / Trojan / Naive / TUIC / hysteria2 / ZeroTier / Tailscale / Masque / EasyTier */
 		username: cfg.username,
 		uuid: cfg.vmess_uuid || cfg.uuid,
 		cipher: cfg.vmess_chipher || cfg.shadowsocks_chipher,
@@ -541,13 +541,15 @@ uci.foreach(uciconf, ucinode, (cfg) => {
 		"traffic-pattern": cfg.mieru_traffic_pattern,
 
 		/* Sudoku */
-		key: cfg.sudoku_key,
+		key: cfg.sudoku_client_privkey || cfg.sudoku_key,
+		"server-key": cfg.sudoku_server_pubkey,
 		"aead-method": replace(cfg.sudoku_aead_method || '', 'chacha20-ietf-poly1305', 'chacha20-poly1305') || null,
-		"padding-min": strToInt(cfg.sudoku_padding_min),
-		"padding-max": strToInt(cfg.sudoku_padding_max),
+		"padding-rate": strToDbl(cfg.sudoku_padding_rate),
 		"table-type": cfg.sudoku_table_type,
 		"custom-tables": cfg.sudoku_custom_tables,
 		"enable-pure-downlink": (cfg.sudoku_enable_pure_downlink === '0') ? false : null,
+		"udp-mode": cfg.sudoku_udp_mode,
+		conns: strToInt(cfg.sudoku_conns),
 		...(cfg.type === 'sudoku' ? {
 			httpmask: (cfg.sudoku_http_mask === '0') ? { disable: true } : {
 				disable: false,
@@ -585,6 +587,14 @@ uci.foreach(uciconf, ucinode, (cfg) => {
 		"idle-session-check-interval": durationToSecond(cfg.anytls_idle_session_check_interval),
 		"idle-session-timeout": durationToSecond(cfg.anytls_idle_session_timeout),
 		"min-idle-session": strToInt(cfg.anytls_min_idle_session),
+
+		/* Naive */
+		protocol: cfg.naive_protocol,
+		"idle-timeout": durationToSecond(cfg.naive_idle_timeout),
+		"tunnel-timeout": durationToSecond(cfg.naive_tunnel_timeout),
+		"insecure-concurrency": strToInt(cfg.naive_insecure_concurrency),
+		ca: cfg.naive_ca, // Custom Trust Root
+		"extra-headers": isEmpty(cfg.naive_extra_headers) ? null : join('\r\n', cfg.naive_extra_headers),
 
 		/* TUIC */
 		ip: cfg.tuic_ip,
@@ -721,13 +731,13 @@ uci.foreach(uciconf, ucinode, (cfg) => {
 		"handshake-timeout": strToInt(cfg.handshake_timeout),
 		udp: strToBool(cfg.udp),
 		"udp-over-tcp": strToBool(cfg.uot),
-		"udp-over-tcp-version": cfg.uot_version,
+		"udp-over-tcp-version": strToInt(cfg.uot_version),
 
 		/* Plugin fields */
 		...(cfg.plugin === '1' ? (
 			cfg.type in ['vmess', 'vless', 'trojan', 'anytls'] ? {
 				tls: true,
-				...arrToObj([[cfg.type in ['vmess', 'vless'] ? 'servername' : 'sni', cfg.plugin_opts_host]]),
+				[cfg.type in ['vmess', 'vless'] ? 'servername' : 'sni']: cfg.plugin_opts_host,
 				// shadow-tls
 				"shadow-tls-opts": cfg.plugin_type === 'shadow-tls' ? {
 					version: strToInt(cfg.plugin_opts_shadowtls_version),
@@ -747,26 +757,24 @@ uci.foreach(uciconf, ucinode, (cfg) => {
 			} : {
 				// snell / shadowsocks
 				plugin: cfg.type === 'snell' ? null : cfg.plugin_type,
-				...arrToObj([[cfg.type === 'snell' ? "obfs-opts" : "plugin-opts",
-					{
-						mode: (cfg.type === 'snell' && cfg.plugin_type !== 'obfs') ? cfg.plugin_type : cfg.plugin_opts_obfsmode,
-						host: cfg.plugin_opts_host,
-						username: cfg.plugin_opts_thetlsusername,
-						password: cfg.plugin_opts_thetlspassword,
-						version: strToInt(cfg.plugin_opts_shadowtls_version),
-						alpn: cfg.tls_alpn, // Array
-						"version-hint": cfg.plugin_opts_restls_versionhint,
-						"restls-script": cfg.plugin_opts_restls_script
-					}
-				]])
+				[cfg.type === 'snell' ? "obfs-opts" : "plugin-opts"]: {
+					mode: (cfg.type === 'snell' && cfg.plugin_type !== 'obfs') ? cfg.plugin_type : cfg.plugin_opts_obfsmode,
+					host: cfg.plugin_opts_host,
+					username: cfg.plugin_opts_thetlsusername,
+					password: cfg.plugin_opts_thetlspassword,
+					version: strToInt(cfg.plugin_opts_shadowtls_version),
+					alpn: cfg.tls_alpn, // Array
+					"version-hint": cfg.plugin_opts_restls_versionhint,
+					"restls-script": cfg.plugin_opts_restls_script
+				}
 			}
 		) : {}),
 
 		/* SSH / WireGuard / Masque */
 		/* TLS fields */
-		...(strToBool(cfg.tls) ? {tls: cfg.type in ['trojan', 'anytls', 'tuic', 'hysteria', 'hysteria2', 'shadowquic', 'trusttunnel', 'masque'] ? null : true} : {}),
+		...(strToBool(cfg.tls) ? {tls: cfg.type in ['trojan', 'anytls', 'naive', 'tuic', 'hysteria', 'hysteria2', 'shadowquic', 'trusttunnel', 'masque'] ? null : true} : {}),
 		"disable-sni": strToBool(cfg.tls_disable_sni),
-		...(cfg.tls_sni ? arrToObj([[cfg.type in ['vmess', 'vless'] ? 'servername' : 'sni', cfg.tls_sni]]) : {}),
+		...(cfg.tls_sni ? {[cfg.type in ['vmess', 'vless'] ? 'servername' : 'sni']: cfg.tls_sni} : {}),
 		fingerprint: cfg.tls_fingerprint,
 		alpn: strToBool(cfg.tls) ? cfg.tls_alpn : null, // Array
 		"name-cert-verify": cfg.tls_name_cert_verify,
