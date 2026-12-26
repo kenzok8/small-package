@@ -1,0 +1,280 @@
+Add deterministic CMake toggles for optional libraries (yaml, zstd, brotli,
+systemd, mnl, curl), skip unused auxiliary CLI executables when ENABLE_CLI_TOOLS=Off,
+use host compiler to generate SQLite amalgamation safely during cross-builds,
+and trim unused SQLite3 parser/VDBE subsystems.
+
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -204,7 +204,9 @@
+ endif()
+ 
+ netdata_detect_jsonc()
+-netdata_detect_libyaml()
++if(ENABLE_YAML)
++        netdata_detect_libyaml()
++endif()
+ netdata_detect_lz4()
+ netdata_detect_zstd()
+ netdata_detect_brotli()
+@@ -239,7 +241,7 @@
+     netdata_detect_protobuf()
+ endif()
+ 
+-if(OS_LINUX)
++if(OS_LINUX AND ENABLE_SYSTEMD)
+         include(NetdataDetectSystemd)
+         detect_systemd()
+ endif()
+@@ -263,7 +265,9 @@
+ # The compiled collector plugins and helper binaries, one module each: a
+ # module carries its own source list, executable, guards and install rule, so
+ # a component's whole definition is in one place.
+-include(NetdataNdRun)
++if(ENABLE_CLI_TOOLS)
++        include(NetdataNdRun)
++endif()
+ include(NetdataPluginDebugfs)
+ include(NetdataPluginApps)
+ include(NetdataPluginFreeipmi)
+@@ -281,9 +285,11 @@
+ include(NetdataPluginEBPF)
+ include(NetdataPluginLocalListeners)
+ include(NetdataPluginNetworkViewer)
+-include(NetdataSystemdCatNative)
+-include(NetdataLog2Journal)
+-include(NetdataCli)
++if(ENABLE_CLI_TOOLS)
++        include(NetdataSystemdCatNative)
++        include(NetdataLog2Journal)
++        include(NetdataCli)
++endif()
+ 
+ # Test executables, built on demand and never installed.
+ include(NetdataTests)
+--- a/packaging/cmake/config.cmake.h.in
++++ b/packaging/cmake/config.cmake.h.in
+@@ -132,6 +132,10 @@
+ 
+ #cmakedefine ENABLE_ML
+ #cmakedefine ENABLE_DBENGINE
++#cmakedefine ENABLE_ACLK
++#cmakedefine ENABLE_MCP
++#cmakedefine ENABLE_UNITTESTS
++#cmakedefine ENABLE_PLUGIN_PROFILE
+ #cmakedefine ENABLE_LZ4
+ #cmakedefine ENABLE_ZSTD
+ #cmakedefine ENABLE_BROTLI
+--- a/packaging/cmake/Modules/NetdataOptions.cmake
++++ b/packaging/cmake/Modules/NetdataOptions.cmake
+@@ -76,6 +76,15 @@
+ 
+ option(ENABLE_DBENGINE "Enable dbengine metrics storage" True)
+ option(ENABLE_DASHBOARD "Enable local dashboard" True)
++option(ENABLE_ACLK "Enable Netdata Cloud link (ACLK) and Protobuf schemas" True)
++option(ENABLE_MCP "Enable embedded AI Model Context Protocol (MCP) subsystem" True)
++option(ENABLE_UNITTESTS "Compile embedded -W unittest suites into netdata daemon" False)
++option(ENABLE_PLUGIN_PROFILE "Enable internal developer benchmark collector" False)
++option(ENABLE_CLI_TOOLS "Build auxiliary CLI binaries (netdatacli, nd-run, systemd-cat-native, log2journal)" True)
++option(ENABLE_YAML "Enable libyaml support (used by log2journal and YAML unit tests)" True)
++option(ENABLE_ZSTD "Enable Zstandard compression support" True)
++option(ENABLE_BROTLI "Enable Brotli compression support" True)
++option(ENABLE_SYSTEMD "Enable systemd integration" True)
+ mark_as_advanced(ENABLE_DASHBOARD)
+ 
+ # Data collection plugins
+--- a/packaging/cmake/Modules/NetdataDependencies.cmake
++++ b/packaging/cmake/Modules/NetdataDependencies.cmake
+@@ -71,16 +71,22 @@
+ # the plugins that consume it.
+ #
+ 
+-pkg_check_modules(CURL libcurl>=7.21 IMPORTED_TARGET)
++if(ENABLE_ACLK OR ENABLE_CLI_TOOLS)
++  pkg_check_modules(CURL libcurl>=7.21 IMPORTED_TARGET)
++endif()
+ 
+ pkg_check_modules(UUID uuid)
+ # libmnl wraps Linux netlink; a Homebrew libmnl.pc on macOS is a false positive
+ # that would hand network-viewer and local-listeners a dylib they never call.
+-if(NOT OS_MACOS)
++if(NOT OS_MACOS AND (ENABLE_PLUGIN_NFACCT OR ENABLE_PLUGIN_LOCAL_LISTENERS OR ENABLE_PLUGIN_NETWORK_VIEWER))
+   pkg_check_modules(MNL libmnl)
+ endif()
+-pkg_check_modules(SYSTEMD libsystemd)
+-pkg_check_modules(LIBUNWIND libunwind IMPORTED_TARGET)
++if(ENABLE_SYSTEMD)
++  pkg_check_modules(SYSTEMD libsystemd)
++endif()
++if(ENABLE_LIBUNWIND)
++  pkg_check_modules(LIBUNWIND libunwind IMPORTED_TARGET)
++endif()
+ 
+ # zlib is the one dependency resolved by two mechanisms, and they are not
+ # interchangeable. The macOS consumer links the ZLIB::ZLIB imported target, which
+@@ -98,8 +104,10 @@
+ # Helper binaries.
+ #
+ 
+-pkg_check_modules(PCRE2 libpcre2-8)
+-pkg_check_modules(CAP IMPORTED_TARGET libcap)
++if(ENABLE_CLI_TOOLS)
++  pkg_check_modules(PCRE2 libpcre2-8)
++  pkg_check_modules(CAP IMPORTED_TARGET libcap)
++endif()
+ 
+ #
+ # Collector plugins.
+@@ -134,8 +142,8 @@
+ # and most name the option that turns that feature off.
+ #
+ 
+-if(NOT CURL_FOUND)
+-  message(FATAL_ERROR "libcurl >= 7.21 is required for building Netdata, but could not be found.")
++if((ENABLE_ACLK OR ENABLE_CLI_TOOLS) AND NOT CURL_FOUND)
++  message(FATAL_ERROR "libcurl >= 7.21 is required when ENABLE_ACLK or ENABLE_CLI_TOOLS is enabled, but could not be found.")
+ endif()
+ 
+ if(NOT ZLIB_FOUND)
+--- a/packaging/cmake/Modules/NetdataZSTD.cmake
++++ b/packaging/cmake/Modules/NetdataZSTD.cmake
+@@ -9,5 +9,7 @@
+ # LIBZSTD_* variables the rest of the build already consumes. zstd stays
+ # optional.
+ macro(netdata_detect_zstd)
+-        pkg_check_modules(LIBZSTD libzstd)
++        if(ENABLE_ZSTD)
++                pkg_check_modules(LIBZSTD libzstd)
++        endif()
+ endmacro()
+--- a/packaging/cmake/Modules/NetdataBrotli.cmake
++++ b/packaging/cmake/Modules/NetdataBrotli.cmake
+@@ -9,5 +9,7 @@
+ # LIBBROTLI_* variables the rest of the build already consumes. brotli
+ # stays optional.
+ macro(netdata_detect_brotli)
+-        pkg_check_modules(LIBBROTLI libbrotlidec libbrotlienc libbrotlicommon)
++        if(ENABLE_BROTLI)
++                pkg_check_modules(LIBBROTLI libbrotlidec libbrotlienc libbrotlicommon)
++        endif()
+ endmacro()
+--- a/packaging/cmake/Modules/NetdataSQLite.cmake
++++ b/packaging/cmake/Modules/NetdataSQLite.cmake
+@@ -53,9 +53,9 @@
+                 ${SQLITE_FETCH_ARGS}
+                 SOURCE_DIR "${sqlite_SOURCE_DIR}"
+                 BINARY_DIR "${sqlite_BINARY_DIR}"
+-                CONFIGURE_COMMAND "${sqlite_SOURCE_DIR}/configure" --enable-update-limit
++                CONFIGURE_COMMAND "${CMAKE_COMMAND}" -E env CC=cc CXX=c++ CFLAGS= CXXFLAGS= LDFLAGS= "${sqlite_SOURCE_DIR}/configure" --enable-update-limit --disable-json --disable-math
+                 # GNU Make jobserver flags are not understood by FreeBSD make.
+-                BUILD_COMMAND "${CMAKE_COMMAND}" -E env MAKEFLAGS= make sqlite3.c sqlite3.h
++                BUILD_COMMAND "${CMAKE_COMMAND}" -E env MAKEFLAGS= CC=cc CXX=c++ CFLAGS= CXXFLAGS= LDFLAGS= make sqlite3.c sqlite3.h
+                 INSTALL_COMMAND ${CMAKE_COMMAND} -E copy
+                         "${sqlite_BINARY_DIR}/sqlite3.c"
+                         "${sqlite_BINARY_DIR}/sqlite3.h"
+@@ -89,6 +89,19 @@
+                 SQLITE_OMIT_LOAD_EXTENSION
+                 SQLITE_ENABLE_DBSTAT_VTAB
+                 SQLITE_ENABLE_DBPAGE_VTAB
++                SQLITE_DQS=0
++                SQLITE_LIKE_DOESNT_MATCH_BLOBS
++                SQLITE_MAX_EXPR_DEPTH=0
++                SQLITE_USE_ALLOCA
++                SQLITE_OMIT_AUTHORIZATION
++                SQLITE_OMIT_DECLTYPE
++                SQLITE_OMIT_DEPRECATED
++                SQLITE_OMIT_DESERIALIZE
++                SQLITE_OMIT_PROGRESS_CALLBACK
++                SQLITE_OMIT_SHARED_CACHE
++                SQLITE_OMIT_TCL_VARIABLE
++                SQLITE_OMIT_TRACE
++                SQLITE_OMIT_UTF16
+         )
+ 
+         target_compile_options(sqlite3 PRIVATE -Wno-unused-parameter)
+--- a/src/libnetdata/CMakeLists.txt
++++ b/src/libnetdata/CMakeLists.txt
+@@ -52,6 +52,10 @@
+ list(APPEND LIBNETDATA_FILES ${INICFG_FILES})
+ list(APPEND LIBNETDATA_FILES ${LIBNETDATA_CONFIG_FILES})
+ 
++if(NOT ENABLE_YAML)
++    list(FILTER LIBNETDATA_FILES EXCLUDE REGEX "^yaml/")
++endif()
++
+ #
+ # build libjudy
+ #
+@@ -253,7 +257,9 @@
+ 
+ netdata_add_jsonc_to_target(libnetdata)
+ 
+-netdata_add_libyaml_to_target(libnetdata)
++if(ENABLE_YAML)
++    netdata_add_libyaml_to_target(libnetdata)
++endif()
+ 
+ # libunwind
+ if(ENABLE_LIBUNWIND)
+@@ -303,19 +309,23 @@
+ target_link_libraries(libnetdata PUBLIC ${LIBLZ4_LDFLAGS})
+ 
+ # zstd
+-if(LIBZSTD_FOUND)
++if(ENABLE_ZSTD AND LIBZSTD_FOUND)
+         set(ENABLE_ZSTD On)
+         target_include_directories(libnetdata BEFORE PUBLIC ${LIBZSTD_INCLUDE_DIRS})
+         target_compile_options(libnetdata PUBLIC ${LIBZSTD_CFLAGS_OTHER})
+         target_link_libraries(libnetdata PUBLIC ${LIBZSTD_LDFLAGS})
++else()
++        set(ENABLE_ZSTD Off)
+ endif()
+ 
+ # brotli
+-if(LIBBROTLI_FOUND)
++if(ENABLE_BROTLI AND LIBBROTLI_FOUND)
+         set(ENABLE_BROTLI On)
+         target_include_directories(libnetdata PUBLIC ${LIBBROTLI_INCLUDE_DIRS})
+         target_compile_options(libnetdata PUBLIC ${LIBBROTLI_CFLAGS_OTHER})
+         target_link_libraries(libnetdata PUBLIC ${LIBBROTLI_LDFLAGS})
++else()
++        set(ENABLE_BROTLI Off)
+ endif()
+ 
+ # uuid
+@@ -348,10 +358,12 @@
+ # put it in <build>/src/libnetdata, so the output directory is pinned to
+ # keep that path working.
+ #
+-add_executable(spawn-tester spawn_server/spawn-tester.c)
+-target_link_libraries(spawn-tester libnetdata)
+-set_target_properties(spawn-tester PROPERTIES
+-                      RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
++if(ENABLE_CLI_TOOLS)
++    add_executable(spawn-tester spawn_server/spawn-tester.c)
++    target_link_libraries(spawn-tester libnetdata)
++    set_target_properties(spawn-tester PROPERTIES
++                          RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
++endif()
+ 
+ #
+ # exported to the parent scope
+@@ -367,6 +379,7 @@
+ # missing export costs no error: config.h emits #undef and the feature
+ # disappears.
+ #
++set(HAVE_LIBYAML   "${HAVE_LIBYAML}"   PARENT_SCOPE)
+ set(ENABLE_LZ4     "${ENABLE_LZ4}"     PARENT_SCOPE)
+ set(ENABLE_ZSTD    "${ENABLE_ZSTD}"    PARENT_SCOPE)
+ set(ENABLE_BROTLI  "${ENABLE_BROTLI}"  PARENT_SCOPE)
+--- a/src/libnetdata/libnetdata.h
++++ b/src/libnetdata/libnetdata.h
+@@ -129,7 +129,9 @@
+ #include "url/url.h"
+ #include "json/json.h"
+ #include "json/json-c-parser-inline.h"
++#ifdef HAVE_LIBYAML
+ #include "yaml/yaml.h"
++#endif
+ #include "string/utf8.h"
+ #include "libnetdata/aral/aral.h"
+ #include "onewayalloc/onewayalloc.h"

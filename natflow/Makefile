@@ -9,11 +9,11 @@ include $(TOPDIR)/rules.mk
 include $(INCLUDE_DIR)/kernel.mk
 
 PKG_NAME:=natflow
-PKG_VERSION:=20270104
-PKG_RELEASE:=2
+PKG_VERSION:=20270105
+PKG_RELEASE:=1
 
 PKG_SOURCE_URL:=https://codeload.github.com/ptpt52/natflow/tar.gz/$(PKG_VERSION)?
-PKG_HASH:=92f948c9481f7b88b1ecccdf0c691e53691df7a1109598d67789214bd50574c5
+PKG_HASH:=a2adf3a519f80bc19bb4c391ff8ee112ab1c67907c4223d7f02a15b4b2c07a20
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 
 PKG_MAINTAINER:=Chen Minqiang <ptpt52@gmail.com>

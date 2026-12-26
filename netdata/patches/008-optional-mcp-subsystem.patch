@@ -1,0 +1,87 @@
+Allow disabling the embedded AI Model Context Protocol (MCP) subsystem
+(-DENABLE_MCP=Off) to save ~560 KiB of daemon code and JSON tool schemas.
+
+--- a/packaging/cmake/Modules/NetdataDaemon.cmake
++++ b/packaging/cmake/Modules/NetdataDaemon.cmake
+@@ -36,6 +36,11 @@
+     )
+ endif()
+ 
++if(NOT ENABLE_MCP)
++    list(FILTER WEB_PLUGIN_FILES EXCLUDE REGEX "^src/web/(mcp/|api/mcp_auth)")
++    list(APPEND WEB_PLUGIN_FILES src/web/mcp/mcp_disabled.c)
++endif()
++
+ if(NOT ENABLE_ACLK)
+     list(FILTER RRD_PLUGIN_FILES EXCLUDE REGEX "sqlite_aclk")
+     list(FILTER CLAIM_PLUGIN_FILES EXCLUDE REGEX "claim-with-api\.c$")
+--- a/src/database/contexts/api_v2_contexts_alerts.c
++++ b/src/database/contexts/api_v2_contexts_alerts.c
+@@ -623,10 +623,12 @@
+ }
+ 
+ void contexts_v2_alerts_to_json(BUFFER *wb, struct rrdcontext_to_json_v2_data *ctl, bool debug) {
++#ifdef ENABLE_MCP
+     if(ctl->request->options & CONTEXTS_OPTION_MCP) {
+         contexts_v2_alerts_to_json_mcp(wb, ctl, debug);
+         return;
+     }
++#endif
+ 
+     if(ctl->request->options & CONTEXTS_OPTION_SUMMARY) {
+         buffer_json_member_add_array(wb, "alerts");
+--- /dev/null
++++ b/src/web/mcp/mcp_disabled.c
+@@ -0,0 +1,52 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++#include "daemon/common.h"
++#include "web/mcp/mcp.h"
++#include "web/mcp/adapters/mcp-http.h"
++#include "web/mcp/adapters/mcp-sse.h"
++#include "web/mcp/adapters/mcp-websocket.h"
++#include "web/api/mcp_auth.h"
++
++void mcp_initialize_subsystem(void) {
++}
++
++void mcp_functions_registry_cleanup(void) {
++}
++
++void mcp_api_key_initialize(void) {
++}
++
++bool mcp_api_key_verify(const char *api_key __maybe_unused, bool silent __maybe_unused) {
++    return false;
++}
++
++const char *mcp_api_key_get(void) {
++    return "";
++}
++
++int mcp_http_handle_request(struct rrdhost *host __maybe_unused, struct web_client *w) {
++    if (w && w->response.data) {
++        w->response.data->content_type = CT_TEXT_PLAIN;
++        buffer_strcat(w->response.data, "MCP support is disabled in this build.");
++    }
++    return HTTP_RESP_NOT_FOUND;
++}
++
++int mcp_sse_handle_request(struct rrdhost *host, struct web_client *w) {
++    return mcp_http_handle_request(host, w);
++}
++
++void mcp_websocket_adapter_initialize(void) {
++}
++
++void mcp_websocket_on_connect(struct websocket_server_client *wsc __maybe_unused) {
++}
++
++void mcp_websocket_on_message(struct websocket_server_client *wsc __maybe_unused, const char *message __maybe_unused, size_t length __maybe_unused, WEBSOCKET_OPCODE opcode __maybe_unused) {
++}
++
++void mcp_websocket_on_close(struct websocket_server_client *wsc __maybe_unused, WEBSOCKET_CLOSE_CODE code __maybe_unused, const char *reason __maybe_unused) {
++}
++
++void mcp_websocket_on_disconnect(struct websocket_server_client *wsc __maybe_unused) {
++}

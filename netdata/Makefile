@@ -1,5 +1,5 @@
 #
-# Copyright (C) 2008-2024 OpenWrt.org
+# Copyright (C) 2008-2026 OpenWrt.org
 #
 # This is free software, licensed under the GNU General Public License v2.
 # See /LICENSE for more information.
@@ -9,7 +9,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=netdata
 PKG_VERSION:=2.13.1
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_MAINTAINER:=Josef Schlehofer <pepe.schlehofer@gmail.com>, Daniel Engberg <daniel.engberg.lists@pyret.net>
 PKG_LICENSE:=GPL-3.0-or-later
@@ -18,8 +18,13 @@ PKG_CPE_ID:=cpe:/a:netdata:netdata
 
 PKG_SOURCE:=$(PKG_NAME)-v$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://github.com/netdata/netdata/releases/download/v$(PKG_VERSION)
-PKG_HASH:=skip
+PKG_HASH:=510db7699c76c44f3d4bcebec854d5a29ecdc3cf3bfadfe78e27ee7ea87f8491
 PKG_BUILD_DIR=$(BUILD_DIR)/$(PKG_NAME)-v$(PKG_VERSION)
+
+SQLITE_VERSION_YEAR:=2026
+SQLITE_VERSION_NUMBER:=3530400
+SQLITE_SOURCE:=sqlite-src-$(SQLITE_VERSION_NUMBER).zip
+SQLITE_HASH:=d18fa15aec74d8c17e1463f861095adc01b5ad190256acb4f91d22f0368d232b
 
 PKG_INSTALL:=1
 PKG_BUILD_PARALLEL:=1
@@ -27,11 +32,13 @@ PKG_BUILD_FLAGS:=no-mips16 gc-sections lto
 
 PKG_CONFIG_DEPENDS:= \
 	CONFIG_NETDATA_HEADLESS \
+	CONFIG_NETDATA_ACLK \
+	CONFIG_NETDATA_MCP \
 	CONFIG_NETDATA_DBENGINE \
 	CONFIG_NETDATA_PYTHON \
 	CONFIG_NETDATA_CHARTS
 
-PKG_BUILD_DEPENDS:=protobuf/host
+PKG_BUILD_DEPENDS:=$(if $(CONFIG_NETDATA_ACLK),protobuf/host)
 
 include $(INCLUDE_DIR)/package.mk
 include $(INCLUDE_DIR)/cmake.mk
@@ -40,7 +47,8 @@ include $(INCLUDE_DIR)/nls.mk
 define Package/netdata
   SECTION:=admin
   CATEGORY:=Administration
-  DEPENDS:=+zlib +libuuid +libuv +libmnl +liblz4 +libjson-c +libyaml +libopenssl +libcurl +protobuf +libzstd \
+  DEPENDS:=+zlib +libuuid +libuv +liblz4 +libjson-c +libopenssl \
+	$(if $(CONFIG_NETDATA_ACLK),+libcurl +protobuf +libstdcpp) \
 	$(if $(CONFIG_NETDATA_PYTHON),+python3-light +python3-yaml +python3-urllib3)
   TITLE:=Real-time performance monitoring tool
   URL:=https://www.netdata.cloud/
@@ -59,9 +67,23 @@ define Package/netdata/config
 		bool "Build headless agent without local web dashboard"
 		default n
 		help
-		  Exclude the local /usr/share/netdata/web UI (~10+ MB compressed)
-		  for nodes monitored exclusively via Netdata Cloud, parent streaming,
-		  or Prometheus/Grafana scraping.
+		  Exclude the local /usr/share/netdata/web UI for nodes monitored
+		  exclusively via parent streaming or Prometheus/Grafana scraping.
+
+	config NETDATA_ACLK
+		bool "Enable Netdata Cloud link (ACLK, Protobuf & libcurl)"
+		default n
+		help
+		  Compile Netdata Cloud Agent-Cloud Link (MQTT-over-WebSockets +
+		  Protobuf schemas + libcurl claiming). Disabled by default to shrink
+		  the daemon binary and drop protobuf/libstdcpp/libcurl dependencies.
+
+	config NETDATA_MCP
+		bool "Enable embedded AI Model Context Protocol (MCP) server"
+		default n
+		help
+		  Compile the embedded /mcp JSON-RPC/SSE/WebSocket server and tool
+		  schemas (~560 KB). Disabled by default on embedded routers.
 
 	config NETDATA_DBENGINE
 		bool "Enable multi-tier disk database engine (dbengine)"
@@ -84,19 +106,53 @@ define Package/netdata/config
   endif
 endef
 
-TARGET_LDFLAGS += -L$(STAGING_DIR)/usr/lib
-TARGET_CXXFLAGS += -fvisibility-inlines-hidden
+define Download/netdata-sqlite
+  URL:=https://www.sqlite.org/$(SQLITE_VERSION_YEAR)
+  FILE:=$(SQLITE_SOURCE)
+  HASH:=$(SQLITE_HASH)
+endef
+$(eval $(call Download,netdata-sqlite))
+
+ifndef CONFIG_NETDATA_HEADLESS
+define Download/netdata-dashboard
+  URL:=https://app.netdata.cloud
+  URL_FILE:=agent.tar.gz
+  FILE:=netdata-dashboard-agent.tar.gz
+  HASH:=skip
+endef
+$(eval $(call Download,netdata-dashboard))
+endif
+
+define Build/Prepare
+	$(call Build/Prepare/Default)
+	unzip -q -o $(DL_DIR)/$(SQLITE_SOURCE) -d $(PKG_BUILD_DIR)/
+endef
+
+TARGET_CFLAGS += -ffunction-sections -fdata-sections -fvisibility=hidden
+TARGET_CXXFLAGS += -ffunction-sections -fdata-sections -fvisibility=hidden -fvisibility-inlines-hidden
+TARGET_LDFLAGS += -L$(STAGING_DIR)/usr/lib -Wl,--gc-sections -Wl,--as-needed
 
 CMAKE_OPTIONS += \
 	-DCMAKE_INSTALL_PREFIX="/" \
 	-DCMAKE_CROSSCOMPILING=True \
 	-DCMAKE_C_FLAGS_RELEASE="-DNDEBUG" \
 	-DCMAKE_CXX_FLAGS_RELEASE="-DNDEBUG" \
-	-DProtobuf_PROTOC_EXECUTABLE=$(STAGING_DIR_HOSTPKG)/bin/protoc \
+	$(if $(CONFIG_NETDATA_ACLK),-DProtobuf_PROTOC_EXECUTABLE=$(STAGING_DIR_HOSTPKG)/bin/protoc) \
+	-DNETDATA_SQLITE_SOURCE_DIR="$(PKG_BUILD_DIR)/sqlite-src-$(SQLITE_VERSION_NUMBER)" \
 	-DNETDATA_PACKAGE_KIND=bundle \
 	-DDEFAULT_FEATURE_STATE=Off \
+	-DDISABLE_HARDENING=On \
 	-DUSE_LTO=Off \
 	-DUSE_MOLD=Off \
+	-DENABLE_ACLK=$(if $(CONFIG_NETDATA_ACLK),On,Off) \
+	-DENABLE_MCP=$(if $(CONFIG_NETDATA_MCP),On,Off) \
+	-DENABLE_UNITTESTS=Off \
+	-DENABLE_PLUGIN_PROFILE=Off \
+	-DENABLE_CLI_TOOLS=Off \
+	-DENABLE_YAML=Off \
+	-DENABLE_ZSTD=Off \
+	-DENABLE_BROTLI=Off \
+	-DENABLE_SYSTEMD=Off \
 	-DENABLE_ALARM_NOTIFY_GO=Off \
 	-DENABLE_CGROUPS_LOOKUP_SERVER=Off \
 	-DENABLE_DASHBOARD=$(if $(CONFIG_NETDATA_HEADLESS),Off,On) \
@@ -133,7 +189,6 @@ CMAKE_OPTIONS += \
 	-DENABLE_PLUGIN_SYSTEMD_UNITS=Off \
 	-DENABLE_PLUGIN_XENSTAT=Off \
 	-DENABLE_PLUGIN_NETWORK_VIEWER=Off \
-	-DSQLITE_USE_GIT=On \
 	-DENABLE_WEBRTC=Off
 
 define Package/netdata/conffiles
@@ -142,20 +197,26 @@ define Package/netdata/conffiles
 endef
 
 define Package/netdata/install
-	# netdata binary
-	$(INSTALL_DIR) $(1)/usr/sbin
+	# netdata binary & required stock data directory (prevents headless startup abort)
+	$(INSTALL_DIR) $(1)/usr/sbin $(1)/usr/share/netdata/web
 	$(INSTALL_BIN) $(PKG_INSTALL_DIR)/usr/sbin/netdata $(1)/usr/sbin
 
-	# netdata stock configs (prune disabled plugins & enterprise-only alert rules)
+	# netdata stock configs (prune disabled plugins, unused schemas & enterprise alert rules)
 	$(INSTALL_DIR) $(1)/usr/lib/netdata/conf.d
 	$(CP) $(PKG_INSTALL_DIR)/usr/lib/netdata/conf.d/* $(1)/usr/lib/netdata/conf.d/
 	rm -rf \
 		$(1)/usr/lib/netdata/conf.d/apps_groups.conf \
 		$(1)/usr/lib/netdata/conf.d/ebpf.d* \
 		$(1)/usr/lib/netdata/conf.d/go.d* \
+		$(1)/usr/lib/netdata/conf.d/health_alarm_notify.conf \
+		$(1)/usr/lib/netdata/conf.d/health_email_recipients.conf \
+		$(1)/usr/lib/netdata/conf.d/ioping.conf \
 		$(1)/usr/lib/netdata/conf.d/log2journal.d \
 		$(1)/usr/lib/netdata/conf.d/logsmanagement.d \
+		$(1)/usr/lib/netdata/conf.d/netdata.conf \
+		$(1)/usr/lib/netdata/conf.d/netdata-updater.conf \
 		$(1)/usr/lib/netdata/conf.d/otel* \
+		$(1)/usr/lib/netdata/conf.d/schema.d/systemd-journal* \
 		$(1)/usr/lib/netdata/conf.d/statsd.d \
 		$(1)/usr/lib/netdata/conf.d/vnodes \
 		$(1)/usr/lib/netdata/conf.d/*.sample
@@ -196,6 +257,7 @@ endif
 	$(INSTALL_DIR) $(1)/usr/libexec/netdata/plugins.d
 	$(CP) $(PKG_INSTALL_DIR)/usr/libexec/netdata/plugins.d/* $(1)/usr/libexec/netdata/plugins.d/
 	rm -rf \
+		$(1)/usr/libexec/netdata/plugins.d/alarm-notify.sh \
 		$(1)/usr/libexec/netdata/plugins.d/anonymous-statistics.sh \
 		$(1)/usr/libexec/netdata/plugins.d/cgroup-* \
 		$(1)/usr/libexec/netdata/plugins.d/get-kubernetes-labels.sh \
@@ -225,6 +287,11 @@ ifdef CONFIG_NETDATA_PYTHON
 else
 	rm -rf $(1)/usr/libexec/netdata/plugins.d/python.d*
 endif
+ifdef CONFIG_NETDATA_ACLK
+	if [ -f "$(PKG_INSTALL_DIR)/usr/sbin/netdata-claim.sh" ]; then \
+		$(INSTALL_BIN) $(PKG_INSTALL_DIR)/usr/sbin/netdata-claim.sh $(1)/usr/sbin/; \
+	fi
+endif
 
 	# netdata configuration (keep /etc/netdata minimal for sysupgrade backups)
 	$(INSTALL_DIR) $(1)/etc/netdata
@@ -235,47 +302,10 @@ endif
 	touch $(1)/etc/netdata/.opt-out-from-anonymous-statistics
 
 ifndef CONFIG_NETDATA_HEADLESS
-	# netdata web UI (keep v3 SPA, splash.css & SVG icons; strip swagger, promo images, OS logos, maps & licenses)
+	# netdata web UI: prune Cloud/NetFlow/RUM/docs assets, stub lazy chunks, and pre-compress to .gz
 	$(INSTALL_DIR) $(1)/usr/share/netdata/web
 	$(CP) $(PKG_INSTALL_DIR)/usr/share/netdata/web/* $(1)/usr/share/netdata/web/
-	rm -rf \
-		$(1)/usr/share/netdata/web/v0 \
-		$(1)/usr/share/netdata/web/v1 \
-		$(1)/usr/share/netdata/web/v2 \
-		$(1)/usr/share/netdata/web/old \
-		$(1)/usr/share/netdata/web/demo*.html \
-		$(1)/usr/share/netdata/web/infographic.html \
-		$(1)/usr/share/netdata/web/netdata-swagger.* \
-		$(1)/usr/share/netdata/web/robots.txt \
-		$(1)/usr/share/netdata/web/sitemap.xml \
-		$(1)/usr/share/netdata/web/.well-known
-	if [ -d "$(1)/usr/share/netdata/web/v3" ]; then \
-		$(CP) $(1)/usr/share/netdata/web/v3/* $(1)/usr/share/netdata/web/; \
-		rm -rf $(1)/usr/share/netdata/web/v3; \
-	fi
-	rm -rf \
-		$(1)/usr/share/netdata/web/static/.well-known \
-		$(1)/usr/share/netdata/web/static/email \
-		$(1)/usr/share/netdata/web/static/img/logos/os \
-		$(1)/usr/share/netdata/web/static/img/logos/services \
-		$(1)/usr/share/netdata/web/static/img/onboarding \
-		$(1)/usr/share/netdata/web/static/img/referral \
-		$(1)/usr/share/netdata/web/static/site/pages
-	find "$(1)/usr/share/netdata/web" -type f \( \
-		-name '*.map' -o \
-		-name '*.LICENSE.txt' -o \
-		-name '*LICENSES*' -o \
-		-name '*.md' \
-	\) -delete
-	if [ -d "$(1)/usr/share/netdata/web/static" ]; then \
-		find "$(1)/usr/share/netdata/web/static" -type f \( \
-			-name '*.png' -o \
-			-name '*.gif' -o \
-			-name '*.jpg' -o \
-			-name '*.jpeg' -o \
-			-name '*.webp' \
-		\) -delete; \
-	fi
+	$(SHELL) ./files/slim-web.sh "$(1)/usr/share/netdata/web"
 endif
 
 	$(INSTALL_DIR) $(1)/etc/init.d
@@ -286,15 +316,5 @@ endif
 	$(INSTALL_DATA) ./files/netdata.locations $(1)/etc/nginx/conf.d/netdata.locations
 	$(INSTALL_DATA) ./files/netdata.htpasswd $(1)/etc/nginx/conf.d/netdata.htpasswd
 endef
-
-ifndef CONFIG_NETDATA_HEADLESS
-define Download/netdata-dashboard
-  URL:=https://app.netdata.cloud
-  URL_FILE:=agent.tar.gz
-  FILE:=netdata-dashboard-agent.tar.gz
-  HASH:=skip
-endef
-$(eval $(call Download,netdata-dashboard))
-endif
 
 $(eval $(call BuildPackage,netdata))

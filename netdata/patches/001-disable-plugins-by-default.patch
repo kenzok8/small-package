@@ -1,11 +1,4 @@
-From 51571c36d02c9ccdb26156bd56a2298c69bc110f Mon Sep 17 00:00:00 2001
-From: Tiago Gaspar <tiagogaspar8@gmail.com>
-Date: Thu, 7 Nov 2024 22:00:16 +0000
-Subject: [PATCH] Update python.d.conf
-
----
- src/collectors/python.d.plugin/python.d.conf | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+Disable python.d.plugin by default to save resources on embedded targets.
 
 --- a/src/collectors/python.d.plugin/python.d.conf
 +++ b/src/collectors/python.d.plugin/python.d.conf

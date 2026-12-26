@@ -1,0 +1,228 @@
+Support serving pre-compressed <asset>.gz dashboard files directly from
+/usr/share/netdata/web with zero-CPU passthrough (and zlib gunzip fallback).
+
+--- a/src/web/server/web_client.c
++++ b/src/web/server/web_client.c
+@@ -397,7 +397,23 @@
+     return -1;
+ }
+ 
+-static bool find_filename_to_serve(const char *filename, char *dst, size_t dst_len, struct stat *statbuf, struct web_client *w, bool *is_dir) {
++static bool stat_file_or_gz(char *dst, size_t dst_len, struct stat *statbuf, bool *is_gz) {
++    if (stat(dst, statbuf) == 0)
++        return true;
++
++    size_t len = strlen(dst);
++    if (len + 3 < dst_len && (len < 3 || strcmp(&dst[len - 3], ".gz") != 0)) {
++        memcpy(&dst[len], ".gz", 4);
++        if (stat(dst, statbuf) == 0 && S_ISREG(statbuf->st_mode)) {
++            *is_gz = true;
++            return true;
++        }
++        dst[len] = '\0';
++    }
++    return false;
++}
++
++static bool find_filename_to_serve(const char *filename, char *dst, size_t dst_len, struct stat *statbuf, struct web_client *w, bool *is_dir, bool *is_gz) {
+     int d_version = dashboard_version(w);
+     bool has_extension = web_client_flag_check(w, WEB_CLIENT_FLAG_PATH_HAS_FILE_EXTENSION);
+ 
+@@ -434,24 +450,24 @@
+         fallback = 3;
+     }
+ 
+-    if (stat(dst, statbuf) != 0) {
++    if (!stat_file_or_gz(dst, dst_len, statbuf, is_gz)) {
+         if(fallback == 1) {
+             snprintfz(dst, dst_len, "%s/%s", netdata_configured_web_dir, filename);
+-            if (stat(dst, statbuf) != 0)
++            if (!stat_file_or_gz(dst, dst_len, statbuf, is_gz))
+                 return false;
+         }
+         else if(fallback == 2) {
+             if(filename && *filename)
+                 web_client_flag_set(w, WEB_CLIENT_FLAG_PATH_HAS_TRAILING_SLASH);
+             snprintfz(dst, dst_len, "%s/v%d", netdata_configured_web_dir, d_version);
+-            if (stat(dst, statbuf) != 0)
++            if (!stat_file_or_gz(dst, dst_len, statbuf, is_gz))
+                 return false;
+         }
+         else if(fallback == 3) {
+             if(filename && *filename)
+                 web_client_flag_set(w, WEB_CLIENT_FLAG_PATH_HAS_TRAILING_SLASH);
+             snprintfz(dst, dst_len, "%s", netdata_configured_web_dir);
+-            if (stat(dst, statbuf) != 0)
++            if (!stat_file_or_gz(dst, dst_len, statbuf, is_gz))
+                 return false;
+         }
+         else
+@@ -460,12 +476,12 @@
+ 
+     if((statbuf->st_mode & S_IFMT) == S_IFDIR) {
+         size_t len = strlen(dst);
+-        if(len > dst_len - 11)
++        if(len > dst_len - 15)
+             return false;
+ 
+         strncpyz(&dst[len], "/index.html", dst_len - len);
+ 
+-        if (stat(dst, statbuf) != 0)
++        if (!stat_file_or_gz(dst, dst_len, statbuf, is_gz))
+             return false;
+ 
+         *is_dir = true;
+@@ -512,11 +528,12 @@
+         return HTTP_RESP_BAD_REQUEST;
+     }
+ 
+-    // find the physical file on disk
++    // find the physical file on disk (including pre-compressed .gz static assets)
+     bool is_dir = false;
++    bool is_precompressed_gz = false;
+     char web_filename[FILENAME_MAX + 1];
+     struct stat statbuf;
+-    if(!find_filename_to_serve(filename, web_filename, FILENAME_MAX, &statbuf, w, &is_dir)) {
++    if(!find_filename_to_serve(filename, web_filename, FILENAME_MAX, &statbuf, w, &is_dir, &is_precompressed_gz)) {
+         w->response.data->content_type = CT_TEXT_HTML;
+         buffer_strcat(w->response.data, "File does not exist, or is not accessible: ");
+         buffer_strcat_htmlescape(w->response.data, filename);
+@@ -552,42 +569,84 @@
+         fd = -1;
+     }
+ 
++    bool fd_closed_by_zlib = false;
+     if(fd != -1) {
+-        size_t file_size = (size_t)statbuf.st_size;
+-
+         buffer_flush(w->response.data);
+-        buffer_need_bytes(w->response.data, file_size + 1);
+ 
+-        size_t bytes_read = 0;
+-        while(bytes_read < file_size) {
+-            size_t bytes_to_read = file_size - bytes_read;
+-            if(bytes_to_read > (size_t)SSIZE_MAX)
+-                bytes_to_read = (size_t)SSIZE_MAX;
+-
+-            ssize_t r = read(fd, &w->response.data->buffer[bytes_read], bytes_to_read);
+-            if(likely(r > 0)) {
+-                bytes_read += (size_t)r;
+-                continue;
++        if(is_precompressed_gz && !web_client_flag_check(w, WEB_CLIENT_ENCODING_GZIP)) {
++            gzFile gz = gzdopen(fd, "rb");
++            if(!gz) {
++                close(fd);
++                errno = ENOMEM;
++                fd = -1;
+             }
++            else {
++                fd_closed_by_zlib = true;
++                char gz_buf[16384];
++                int r;
++                while((r = gzread(gz, gz_buf, sizeof(gz_buf))) > 0)
++                    buffer_memcat(w->response.data, gz_buf, (size_t)r);
++
++                int gz_err = Z_OK;
++                gzerror(gz, &gz_err);
++                gzclose(gz);
++                if(r < 0 || (gz_err != Z_OK && gz_err != Z_STREAM_END)) {
++                    errno = EIO;
++                    fd = -1;
++                }
++            }
++        }
++        else {
++            size_t file_size = (size_t)statbuf.st_size;
++            buffer_need_bytes(w->response.data, file_size + 1);
+ 
+-            if(unlikely(r == -1 && errno == EINTR))
+-                continue;
+-
+-            if(r == 0)
+-                errno = EIO;
++            size_t bytes_read = 0;
++            while(bytes_read < file_size) {
++                size_t bytes_to_read = file_size - bytes_read;
++                if(bytes_to_read > (size_t)SSIZE_MAX)
++                    bytes_to_read = (size_t)SSIZE_MAX;
++
++                ssize_t r = read(fd, &w->response.data->buffer[bytes_read], bytes_to_read);
++                if(likely(r > 0)) {
++                    bytes_read += (size_t)r;
++                    continue;
++                }
++
++                if(unlikely(r == -1 && errno == EINTR))
++                    continue;
++
++                if(r == 0)
++                    errno = EIO;
++
++                // cannot read the whole file
++                nd_log(NDLS_DAEMON, NDLP_ERR, "Web server failed to read file '%s'", web_filename);
++                int saved_errno = errno;
++                close(fd);
++                errno = saved_errno;
++                fd = -1;
++                break;
++            }
+ 
+-            // cannot read the whole file
+-            nd_log(NDLS_DAEMON, NDLP_ERR, "Web server failed to read file '%s'", web_filename);
+-            int saved_errno = errno;
+-            close(fd);
+-            errno = saved_errno;
+-            fd = -1;
+-            break;
+-        }
+-
+-        if(fd != -1) {
+-            w->response.data->len = bytes_read;
+-            w->response.data->buffer[w->response.data->len] = '\0';
++            if(fd != -1) {
++                w->response.data->len = bytes_read;
++                w->response.data->buffer[w->response.data->len] = '\0';
++                if(is_precompressed_gz) {
++                    if(w->response.zinitialized) {
++                        deflateEnd(&w->response.zstream);
++                        w->response.zsent = 0;
++                        w->response.zhave = 0;
++                        web_client_reset_zchunk_send_state(w);
++                        w->response.zstream.avail_in = 0;
++                        w->response.zstream.avail_out = 0;
++                        w->response.zstream.total_in = 0;
++                        w->response.zstream.total_out = 0;
++                        w->response.zinitialized = false;
++                    }
++                    w->response.zoutput = false;
++                    web_client_flag_clear(w, WEB_CLIENT_CHUNKED_TRANSFER);
++                    buffer_strcat(w->response.header, "Content-Encoding: gzip\r\nVary: Accept-Encoding\r\n");
++                }
++            }
+         }
+     }
+ 
+@@ -611,10 +670,21 @@
+             return HTTP_RESP_NOT_FOUND;
+         }
+     }
+-    else
++    else if(!fd_closed_by_zlib)
+         close(fd);
+ 
+-    w->response.data->content_type = contenttype_for_filename(web_filename);
++    if(is_precompressed_gz) {
++        size_t wf_len = strlen(web_filename);
++        if(wf_len > 3 && strcmp(&web_filename[wf_len - 3], ".gz") == 0) {
++            web_filename[wf_len - 3] = '\0';
++            w->response.data->content_type = contenttype_for_filename(web_filename);
++            web_filename[wf_len - 3] = '.';
++        }
++        else
++            w->response.data->content_type = contenttype_for_filename(web_filename);
++    }
++    else
++        w->response.data->content_type = contenttype_for_filename(web_filename);
+     netdata_log_debug(D_WEB_CLIENT_ACCESS, "%llu: Sending file '%s' (%"PRId64" bytes, fd %d).", w->id, web_filename, (int64_t)statbuf.st_size, w->fd);
+ 
+     w->mode = HTTP_REQUEST_MODE_GET;

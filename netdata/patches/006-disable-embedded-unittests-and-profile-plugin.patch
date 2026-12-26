@@ -1,0 +1,104 @@
+Exclude 90+ embedded unit/stress test suites and the internal C++ profile
+benchmark collector from production daemon builds unless ENABLE_UNITTESTS is set.
+
+--- a/packaging/cmake/Modules/NetdataDaemon.cmake
++++ b/packaging/cmake/Modules/NetdataDaemon.cmake
+@@ -53,7 +53,7 @@
+         ${WEB_PLUGIN_FILES}
+         ${CLAIM_PLUGIN_FILES}
+         ${ACLK_ALWAYS_BUILD}
+-        ${PROFILE_PLUGIN_FILES}
++        $<$<BOOL:${ENABLE_PLUGIN_PROFILE}>:${PROFILE_PLUGIN_FILES}>
+ )
+ 
+ if(OS_LINUX)
+@@ -173,7 +173,9 @@
+         configure_file(packaging/windows/resources/netdata.manifest.in ${CMAKE_SOURCE_DIR}/packaging/windows/resources/netdata.manifest @ONLY)
+ endif()
+ 
+-if(CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$" AND
++if(NOT ENABLE_UNITTESTS)
++        list(FILTER NETDATA_FILES EXCLUDE REGEX "(-unittest|unit_test|-stresstest|page_test|benchmark).*\.(c|cc|h)$")
++elseif(CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$" AND
+    NOT CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+         set_property(
+                 SOURCE src/daemon/unit_test_bridge.c
+--- a/src/libnetdata/CMakeLists.txt
++++ b/src/libnetdata/CMakeLists.txt
+@@ -56,6 +56,10 @@
+     list(FILTER LIBNETDATA_FILES EXCLUDE REGEX "^yaml/")
+ endif()
+ 
++if(NOT ENABLE_UNITTESTS)
++    list(FILTER LIBNETDATA_FILES EXCLUDE REGEX "(-unittest|benchmark).*\.(c|cc|h)$")
++endif()
++
+ #
+ # build libjudy
+ #
+--- a/src/libnetdata/gorilla/gorilla.cc
++++ b/src/libnetdata/gorilla/gorilla.cc
+@@ -479,6 +479,7 @@
+     }
+ }
+ 
++#ifdef ENABLE_UNITTESTS
+ /*
+  * -W unittest: a reader of a hot page must not skip the values the writer
+  * appends to a buffer right before it links the next one.
+@@ -589,6 +590,8 @@
+  * Internal code used for fuzzing the library
+ */
+ 
++#endif /* ENABLE_UNITTESTS */
++
+ #ifdef ENABLE_FUZZER
+ 
+ #include <vector>
+--- a/src/daemon/main.c
++++ b/src/daemon/main.c
+@@ -451,7 +451,7 @@
+                     {
+                         char* stacksize_string = "stacksize=";
+                         char* debug_flags_string = "debug_flags=";
+-#ifdef ENABLE_DBENGINE
++#if defined(ENABLE_DBENGINE) && defined(ENABLE_UNITTESTS)
+                         char* createdataset_string = "createdataset=";
+                         char* stresstest_string = "stresstest=";
+ 
+@@ -480,6 +480,7 @@
+                             return 0;
+                         }
+ 
++#ifdef ENABLE_UNITTESTS
+                         if(strcmp(optarg, "jsonctest") == 0) {
+                             unittest_running = true;
+                             if (json_c_parser_unittest()) return 1;
+@@ -953,7 +954,8 @@
+ #endif
+                         else if(strcmp(optarg, "mcpbatchtest") == 0)
+                             return mcp_jsonrpc_batch_unittest();
+-                        else if(strcmp(optarg, "simple-pattern") == 0) {
++#endif /* ENABLE_UNITTESTS */
++                        if(strcmp(optarg, "simple-pattern") == 0) {
+                             if(optind + 2 > argc) {
+                                 fprintf(stderr, "%s", "\nUSAGE: -W simple-pattern 'pattern' 'string'\n\n"
+                                         " Checks if 'pattern' matches the given 'string'.\n"
+--- a/src/daemon/static_threads.c
++++ b/src/daemon/static_threads.c
+@@ -169,6 +169,7 @@
+         .init_routine = NULL,
+         .start_routine = replication_thread_main
+     },
++#ifdef ENABLE_PLUGIN_PROFILE
+     {
+         .name = "P[PROFILE]",
+         .config_section = CONFIG_SECTION_PLUGINS,
+@@ -178,6 +179,7 @@
+         .init_routine = NULL,
+         .start_routine = profile_main
+     },
++#endif
+     {
+         .name = "BACKFILL",
+         .config_section = NULL,

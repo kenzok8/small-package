@@ -1,6 +1,9 @@
+Avoid generating ~828 KiB of unstrippable .eh_frame / .gcc_except_table unwind
+tables across all C translation units when stacktraces and C++ Protobuf/ML are disabled.
+
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -119,7 +119,7 @@ include(NetdataCompilerFlags)
+@@ -119,13 +119,15 @@
  # statement order; instrumenting everything was decided deliberately, on the
  # measurement that it costs zero bytes of shipped .text on the default build
  # and keeps a crash inside bundled code (sqlite above all) readable.
@@ -9,3 +12,26 @@
      # -fno-omit-frame-pointer = add frame pointers to all functions
      # -funwind-tables = generate unwind tables for all functions
      # -fasynchronous-unwind-tables = the unwind table generated is precise at instruction boundary, instead of function boundary
+     add_compile_options(-fno-omit-frame-pointer -funwind-tables -fasynchronous-unwind-tables)
+     add_link_options(-rdynamic)
+     message(STATUS "Added compiler and linker flags for better stack trace support")
++elseif(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
++    add_compile_options(-fno-unwind-tables -fno-asynchronous-unwind-tables)
+ endif()
+ 
+ if(OS_MACOS)
+--- a/packaging/cmake/Modules/NetdataCompilerFlags.cmake
++++ b/packaging/cmake/Modules/NetdataCompilerFlags.cmake
+@@ -191,7 +191,11 @@
+ 
+ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${CMAKE_C_FLAGS}")
+ 
+-add_required_compiler_flag("-fexceptions")
++if(ENABLE_ML OR ENABLE_ACLK OR ENABLE_EXPORTER_PROMETHEUS_REMOTE_WRITE)
++  add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-fexceptions>")
++else()
++  add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions;-fno-rtti>")
++endif()
+ 
+ if(NOT ${DISABLE_HARDENING})
+   add_double_extra_compiler_flag("stack-protector" "-fstack-protector-strong" "-fstack-protector" HAVE_STACK_PROTECTOR)

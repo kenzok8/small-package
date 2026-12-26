@@ -1,10 +1,28 @@
+Only probe Protobuf when ACLK or Prometheus remote-write is enabled, and only
+force static libprotobuf.a when STATIC_BUILD is requested (not because BUILD_SHARED_LIBS=OFF).
+
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -232,6 +232,7 @@ if(ENABLE_LIBBACKTRACE)
+@@ -234,7 +234,10 @@
  
  netdata_bundle_sqlite3()
  
-+find_package(ZLIB REQUIRED)
- netdata_detect_protobuf()
+-netdata_detect_protobuf()
++if(ENABLE_ACLK OR ENABLE_EXPORTER_PROMETHEUS_REMOTE_WRITE)
++    find_package(ZLIB REQUIRED)
++    netdata_detect_protobuf()
++endif()
  
  if(OS_LINUX)
+         include(NetdataDetectSystemd)
+--- a/packaging/cmake/Modules/NetdataProtobuf.cmake
++++ b/packaging/cmake/Modules/NetdataProtobuf.cmake
+@@ -96,7 +96,7 @@
+                 set(HAVE_PROTOBUF True)
+         else()
+                 if(NOT ENABLE_BUNDLED_PROTOBUF)
+-                        if (NOT BUILD_SHARED_LIBS)
++                        if (STATIC_BUILD)
+                                 set(Protobuf_USE_STATIC_LIBS On)
+                         endif()
+ 

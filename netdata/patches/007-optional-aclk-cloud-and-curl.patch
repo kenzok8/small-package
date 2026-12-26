@@ -1,0 +1,449 @@
+Allow building Netdata without Netdata Cloud ACLK (-DENABLE_ACLK=Off),
+eliminating Protobuf, C++ libstdc++, MQTT-over-WebSockets, and libcurl dependencies.
+
+--- a/packaging/cmake/Modules/NetdataDaemon.cmake
++++ b/packaging/cmake/Modules/NetdataDaemon.cmake
+@@ -36,6 +36,17 @@
+     )
+ endif()
+ 
++if(NOT ENABLE_ACLK)
++    list(FILTER RRD_PLUGIN_FILES EXCLUDE REGEX "sqlite_aclk")
++    list(FILTER CLAIM_PLUGIN_FILES EXCLUDE REGEX "claim-with-api\.c$")
++    set(ACLK_ALWAYS_BUILD
++            src/aclk/aclk_capas.c
++            src/aclk/aclk_capas.h
++            src/aclk/aclk_disabled.c
++    )
++    set(ACLK_FILES "")
++endif()
++
+ set(NETDATA_FILES
+         ${COLLECTORS_ALL_FILES}
+         ${DAEMON_FILES}
+@@ -93,36 +104,28 @@
+         )
+ endif()
+ 
+-set_source_files_properties(src/aclk/schema-wrappers/proto_2_json.cc PROPERTIES COMPILE_OPTIONS "-Wno-unused-result")
++if(ENABLE_ACLK)
++    set_source_files_properties(src/aclk/schema-wrappers/proto_2_json.cc PROPERTIES COMPILE_OPTIONS "-Wno-unused-result")
+ 
+-#
+-# mqtt library
+-#
+-add_library(mqttwebsockets STATIC ${MQTT_WEBSOCKETS_FILES})
++    add_library(mqttwebsockets STATIC ${MQTT_WEBSOCKETS_FILES})
+ 
+-target_compile_options(mqttwebsockets PUBLIC -DMQTT_WSS_CUSTOM_ALLOC
+-                                             -DRBUF_CUSTOM_MALLOC
+-                                             -DMQTT_WSS_CPUSTATS)
++    target_compile_options(mqttwebsockets PUBLIC -DMQTT_WSS_CUSTOM_ALLOC
++                                                 -DRBUF_CUSTOM_MALLOC
++                                                 -DMQTT_WSS_CPUSTATS)
+ 
+-target_include_directories(mqttwebsockets PUBLIC ${CMAKE_SOURCE_DIR}/aclk/helpers)
++    target_include_directories(mqttwebsockets PUBLIC ${CMAKE_SOURCE_DIR}/aclk/helpers)
+ 
+-target_link_libraries(mqttwebsockets PRIVATE libnetdata)
++    target_link_libraries(mqttwebsockets PRIVATE libnetdata)
+ 
+-#
+-# proto definitions
+-#
+-# aclk-schemas moved to Buf v2 (PR netdata/aclk-schemas#57): the module root is
+-# now "proto/" and internal imports are relative to it (e.g. "aclk/v1/lib.proto"),
+-# so protoc's include root must be the proto/ directory. Generated headers are
+-# therefore included without the "proto/" prefix (e.g. "aclk/v1/lib.pb.h").
+-netdata_protoc_generate_cpp("${CMAKE_SOURCE_DIR}/src/aclk/aclk-schemas/proto"
+-                            "${CMAKE_BINARY_DIR}/src/aclk/aclk-schemas"
+-                            ACLK_PROTO_BUILT_SRCS
+-                            ACLK_PROTO_BUILT_HDRS
+-                            ${ACLK_PROTO_DEFS})
++    netdata_protoc_generate_cpp("${CMAKE_SOURCE_DIR}/src/aclk/aclk-schemas/proto"
++                                "${CMAKE_BINARY_DIR}/src/aclk/aclk-schemas"
++                                ACLK_PROTO_BUILT_SRCS
++                                ACLK_PROTO_BUILT_HDRS
++                                ${ACLK_PROTO_DEFS})
+ 
+-list(APPEND ACLK_FILES ${ACLK_PROTO_BUILT_SRCS}
+-                       ${ACLK_PROTO_BUILT_HDRS})
++    list(APPEND ACLK_FILES ${ACLK_PROTO_BUILT_SRCS}
++                           ${ACLK_PROTO_BUILT_HDRS})
++endif()
+ 
+ #
+ # exporters
+@@ -187,12 +190,16 @@
+ 
+ add_executable(netdata
+         ${NETDATA_FILES}
+-        "${ACLK_FILES}"
++        "$<$<BOOL:${ENABLE_ACLK}>:${ACLK_FILES}>"
+         "$<$<BOOL:${ENABLE_EXPORTER_MONGODB}>:${MONGODB_EXPORTING_FILES}>"
+         "$<$<BOOL:${ENABLE_EXPORTER_PROMETHEUS_REMOTE_WRITE}>:${PROMETHEUS_REMOTE_WRITE_EXPORTING_FILES}>"
+         "$<$<BOOL:${OS_WINDOWS}>:${NETDATA_RES_FILES}>"
+ )
+ 
++if(NOT (ENABLE_ACLK OR ENABLE_ML OR ENABLE_EXPORTER_PROMETHEUS_REMOTE_WRITE OR ENABLE_PLUGIN_PROFILE OR OS_WINDOWS))
++        set_target_properties(netdata PROPERTIES LINKER_LANGUAGE C)
++endif()
++
+ if(ENABLE_ML)
+   netdata_add_dlib_to_target(netdata)
+ endif()
+@@ -212,14 +219,16 @@
+         m
+         libnetdata
+         "$<$<BOOL:${HAVE_LIBRT}>:rt>"
+-        mqttwebsockets
++        "$<$<BOOL:${ENABLE_ACLK}>:mqttwebsockets>"
+         "$<$<BOOL:${ENABLE_EXPORTER_MONGODB}>:${MONGOC_LIBRARIES}>"
+         "$<$<BOOL:${ENABLE_EXPORTER_PROMETHEUS_REMOTE_WRITE}>:${SNAPPY_LIBRARIES}>"
+         "$<$<BOOL:${OS_MACOS}>:${IOKIT};${FOUNDATION}>"
+         "$<$<BOOL:${ENABLE_SENTRY}>:sentry>"
+         "$<$<BOOL:${ENABLE_WEBRTC}>:LibDataChannel::LibDataChannelStatic>"
+-        PkgConfig::CURL
++        "$<$<BOOL:${ENABLE_ACLK}>:PkgConfig::CURL>"
+         "$<$<BOOL:${OS_WINDOWS}>:odbc32;setupapi;winspool>"
+ )
+ 
+-netdata_add_protobuf(netdata)
++if(ENABLE_ACLK OR ENABLE_EXPORTER_PROMETHEUS_REMOTE_WRITE)
++        netdata_add_protobuf(netdata)
++endif()
+--- /dev/null
++++ b/src/aclk/aclk_disabled.c
+@@ -0,0 +1,158 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++#include "daemon/common.h"
++#include "aclk/aclk.h"
++#include "aclk/aclk_contexts_api.h"
++#include "aclk/schema-wrappers/rrdcontext-context.h"
++#include "claim/claim.h"
++
++ACLK_STATUS aclk_status = ACLK_STATUS_DISABLED;
++const char *aclk_cloud_base_url = NULL;
++int aclk_ctx_based = 0;
++int aclk_disable_runtime = 0;
++int aclk_kill_link = 0;
++int aclk_connection_counter = 0;
++ACLK_DISCONNECT_ACTION disconnect_req = ACLK_NO_DISCONNECT;
++time_t last_conn_time_mqtt = 0;
++time_t last_conn_time_appl = 0;
++time_t last_disconnect_time = 0;
++time_t next_connection_attempt = 0;
++float last_backoff_value = 0.0f;
++time_t aclk_block_until = 0;
++struct aclk_shared_state aclk_shared_state = { 0 };
++uv_sem_t ctx_sem;
++static bool ctx_sem_initialized = false;
++
++const char *aclk_status_to_string(void) {
++    return "disabled";
++}
++
++bool aclk_online(void) {
++    return false;
++}
++
++bool aclk_online_for_contexts(void) {
++    return false;
++}
++
++bool aclk_online_for_alerts(void) {
++    return false;
++}
++
++bool aclk_online_for_nodes(void) {
++    return false;
++}
++
++void aclk_config_get_query_scope(void) {
++}
++
++bool aclk_query_scope_has(HTTP_ACL acl __maybe_unused) {
++    return false;
++}
++
++char *aclk_state(void) {
++    return strdupz("ACLK Available: No (disabled at build time)\n");
++}
++
++char *aclk_state_json(void) {
++    return strdupz("{\"aclk-available\":false,\"aclk-version\":2,\"claimed\":false,\"online\":false}");
++}
++
++void add_aclk_host_labels(RRDLABELS *labels) {
++    if (labels)
++        rrdlabels_add(labels, "_aclk_available", "false", RRDLABEL_SRC_ACLK);
++}
++
++void aclk_synchronization_init(void) {
++    if (!ctx_sem_initialized && uv_sem_init(&ctx_sem, 0) == 0)
++        ctx_sem_initialized = true;
++}
++
++void aclk_synchronization_shutdown(void) {
++    if (ctx_sem_initialized) {
++        uv_sem_destroy(&ctx_sem);
++        ctx_sem_initialized = false;
++    }
++}
++
++void create_aclk_config(RRDHOST *host __maybe_unused, nd_uuid_t *host_uuid __maybe_unused, nd_uuid_t *node_id __maybe_unused) {
++}
++
++void destroy_aclk_config(RRDHOST *host __maybe_unused) {
++}
++
++void schedule_node_state_update(RRDHOST *host __maybe_unused, uint64_t delay __maybe_unused) {
++}
++
++void unregister_node(const char *machine_guid __maybe_unused) {
++}
++
++void aclk_queue_node_info(RRDHOST *host __maybe_unused, bool immediate __maybe_unused) {
++}
++
++void aclk_arm_node_manifest(RRDHOST *host __maybe_unused) {
++}
++
++void aclk_arm_node_manifest_all_hosts(void) {
++}
++
++void send_node_info_with_wait(RRDHOST *host __maybe_unused) {
++}
++
++void send_node_update_with_wait(RRDHOST *host __maybe_unused, int live __maybe_unused, int queryable __maybe_unused) {
++}
++
++void aclk_send_alert_configuration(char *config_hash __maybe_unused) {
++}
++
++bool alert_hash_has_transitioned(nd_uuid_t *hash_id __maybe_unused) {
++    return false;
++}
++
++bool process_alert_pending_queue(RRDHOST *host __maybe_unused) {
++    return false;
++}
++
++void alert_queue_next_due_lower(RRDHOST *host __maybe_unused, time_t when __maybe_unused) {
++}
++
++void aclk_send_contexts_snapshot(contexts_snapshot_t data __maybe_unused) {
++}
++
++void aclk_send_contexts_updated(contexts_updated_t data __maybe_unused) {
++}
++
++contexts_snapshot_t contexts_snapshot_new(const char *claim_id __maybe_unused, const char *node_id __maybe_unused, uint64_t version __maybe_unused) {
++    return NULL;
++}
++
++void contexts_snapshot_delete(contexts_snapshot_t ctxs_snapshot __maybe_unused) {
++}
++
++void contexts_snapshot_set_version(contexts_snapshot_t ctxs_snapshot __maybe_unused, uint64_t version __maybe_unused) {
++}
++
++void contexts_snapshot_add_ctx_update(contexts_snapshot_t ctxs_snapshot __maybe_unused, struct context_updated *ctx_update __maybe_unused) {
++}
++
++contexts_updated_t contexts_updated_new(const char *claim_id __maybe_unused, const char *node_id __maybe_unused, uint64_t version_hash __maybe_unused, uint64_t created_at __maybe_unused) {
++    return NULL;
++}
++
++void contexts_updated_delete(contexts_updated_t ctxs_updated __maybe_unused) {
++}
++
++void contexts_updated_update_version_hash(contexts_updated_t ctxs_updated __maybe_unused, uint64_t version_hash __maybe_unused) {
++}
++
++void contexts_updated_add_ctx_update(contexts_updated_t ctxs_updated __maybe_unused, struct context_updated *ctx_update __maybe_unused) {
++}
++
++bool claim_agent(const char *url __maybe_unused, const char *token __maybe_unused, const char *rooms __maybe_unused, const char *proxy __maybe_unused, bool insecure __maybe_unused) {
++    claim_agent_failure_reason_set("Netdata Cloud (ACLK) support is disabled in this build");
++    return false;
++}
++
++bool claim_agent_automatically(void) {
++    return false;
++}
+--- a/src/daemon/buildinfo.c
++++ b/src/daemon/buildinfo.c
+@@ -1219,7 +1219,11 @@
+ #endif
+ 
+     build_info_set_status(BIB_FEATURE_CLOUD, true);
++#ifdef ENABLE_ACLK
+     build_info_set_status(BIB_CONNECTIVITY_ACLK, true);
++#else
++    build_info_set_status(BIB_CONNECTIVITY_ACLK, false);
++#endif
+     build_info_set_status(BIB_FEATURE_HEALTH, true);
+     build_info_set_status(BIB_FEATURE_STREAMING, true);
+     build_info_set_status(BIB_FEATURE_BACKFILLING, true);
+--- a/src/daemon/config/netdata-conf-ssl.c
++++ b/src/daemon/config/netdata-conf-ssl.c
+@@ -2,7 +2,9 @@
+ 
+ #include "daemon/common.h"
+ #include "netdata-conf-ssl.h"
++#ifdef ENABLE_ACLK
+ #include <curl/curl.h>
++#endif
+ 
+ static bool is_ca_bundle_valid(const char *ca_path) {
+     if (!ca_path || !*ca_path)
+@@ -40,7 +42,7 @@
+ }
+ 
+ const char *detect_libcurl_default_ca() {
+-#if LIBCURL_VERSION_NUM >= 0x074600  // 7.70.0 (CURLVERSION_SEVENTH)
++#if defined(ENABLE_ACLK) && (LIBCURL_VERSION_NUM >= 0x074600)  // 7.70.0 (CURLVERSION_SEVENTH)
+     curl_version_info_data *info = curl_version_info(CURLVERSION_NOW);
+     if (info) {
+         // Check built-in CA bundle
+--- a/src/daemon/daemon-shutdown.c
++++ b/src/daemon/daemon-shutdown.c
+@@ -8,7 +8,9 @@
+ #include "common.h"
+ #include "web/api/queries/weights.h"
+ 
++#ifdef ENABLE_ACLK
+ #include <curl/curl.h>
++#endif
+ 
+ #ifdef ENABLE_SENTRY
+ #include "sentry-native/sentry-native.h"
+@@ -283,9 +285,11 @@
+     aclk_synchronization_shutdown();
+     watcher_step_complete(WATCHER_STEP_ID_STOP_ACLK_SYNC_THREAD);
+ 
++#ifdef ENABLE_ACLK
+     service_signal_exit(SERVICE_ACLK);
+ 
+     service_wait_exit(SERVICE_ACLK, 3 * USEC_PER_SEC);
++#endif
+     watcher_step_complete(WATCHER_STEP_ID_STOP_ACLK_MQTT_THREAD);
+ 
+     service_wait_exit(~0, 20 * USEC_PER_SEC);
+@@ -554,7 +558,9 @@
+ #endif
+ 
+     if(!exit_when_done) {
++#ifdef ENABLE_ACLK
+         curl_global_cleanup();
++#endif
+         return;
+     }
+ 
+@@ -563,13 +569,17 @@
+         shutdown_on_fatal();
+ 
+     nd_sentry_fini();
++#ifdef ENABLE_ACLK
+     curl_global_cleanup();
++#endif
+     netdata_exit_process(abnormal ? 1 : 0);
+ #else
+     if(abnormal)
+         _exit(1);
+     else {
++#ifdef ENABLE_ACLK
+         curl_global_cleanup();
++#endif
+         netdata_exit_process(0);
+     }
+ #endif
+--- a/src/daemon/main.c
++++ b/src/daemon/main.c
+@@ -10,7 +10,9 @@
+ 
+ #include "database/engine/page_test.h"
+ #include "database/rrdset-slots.h"
++#ifdef ENABLE_ACLK
+ #include <curl/curl.h>
++#endif
+ 
+ #ifdef OS_WINDOWS
+ #include "win_system-info.h"
+@@ -383,7 +385,9 @@
+     // set the name for logging
+     program_name = "netdata";
+ 
++#ifdef ENABLE_ACLK
+     curl_global_init(CURL_GLOBAL_ALL);
++#endif
+ 
+     // parse options
+     {
+--- a/src/daemon/pulse/pulse-network.c
++++ b/src/daemon/pulse/pulse-network.c
+@@ -301,6 +301,7 @@
+         rrdset_done(st_bytes);
+     }
+ 
++#ifdef ENABLE_ACLK
+     if(aclk_online()) {
+         struct mqtt_wss_stats t = aclk_statistics();
+         if (t.bytes_rx || t.bytes_tx) {
+@@ -614,4 +615,5 @@
+             rrdset_done(st_aclk_buffer);
+         }
+     }
++#endif
+ }
+--- a/src/daemon/static_threads.c
++++ b/src/daemon/static_threads.c
+@@ -140,6 +140,7 @@
+         .start_routine = socket_listen_main_static_threaded
+     },
+ 
++#ifdef ENABLE_ACLK
+     {
+         .name = "ACLK_MAIN",
+         .config_section = NULL,
+@@ -149,6 +150,7 @@
+         .init_routine = NULL,
+         .start_routine = aclk_main
+     },
++#endif
+ 
+     {
+         .name = "RRDCONTEXT",
+--- a/src/daemon/status-file.c
++++ b/src/daemon/status-file.c
+@@ -4,7 +4,9 @@
+ #include "status-file.h"
+ #include "buildinfo.h"
+ 
++#ifdef ENABLE_ACLK
+ #include <curl/curl.h>
++#endif
+ #include <openssl/evp.h>
+ #include <openssl/pem.h>
+ #include <openssl/err.h>
+@@ -1238,6 +1240,7 @@
+     return size * nmemb;
+ }
+ 
++#ifdef ENABLE_ACLK
+ static void post_status_file(struct post_status_file_thread_data *d) {
+     daemon_status_file_startup_step("startup(crash reports json)");
+ 
+@@ -1303,6 +1306,10 @@
+     curl_easy_cleanup(curl);
+     curl_slist_free_all(headers);
+ }
++#else
++static void post_status_file(struct post_status_file_thread_data *d __maybe_unused) {
++}
++#endif
+ 
+ // --------------------------------------------------------------------------------------------------------------------
+ // check last status on startup and post-crash report
