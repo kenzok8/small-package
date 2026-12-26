@@ -58,10 +58,20 @@ var METHODS = {
 		var el = this.el, switching = this.ui.drawer && !el.drawer.hidden;
 		if (this.drawerHide) { window.clearTimeout(this.drawerHide); this.drawerHide = null; }
 		/* the walk test reads only while it is shown */
-		if (kind !== 'walk' || (this.ui.drawer && this.ui.drawer.id !== id)) this.walkPause();
+		if (this.walkPause && (kind !== 'walk' || (this.ui.drawer && this.ui.drawer.id !== id))) this.walkPause();
 		this.walkKey = null;
 		this.ui.drawer = { kind: kind, id: id };
 		this.ui.editing = null;
+		/* Only a saved walk can change the label in the client drawer.
+		   The walk module checks the session before offering Resume. */
+		if (kind === 'client' && !this.walkNow) {
+			var pending = this.ui.drawer, that = this;
+			try {
+				if (window.sessionStorage.getItem(kit.WALK_KEY)) this.loadWalk().then(function(ok) {
+					if (ok && that.ui.drawer === pending) that.paintDrawer();
+				});
+			} catch (e) {}
+		}
 		/* the address names what is shown, also when the open drawer
 		   moves on (from a radio to one of its clients) */
 		try { history.replaceState(null, '', '#' + kind + (kind === 'uplink' && !id ? '' : '=' + encodeURIComponent(id))); } catch (e) {}
@@ -90,7 +100,7 @@ var METHODS = {
 		var el = this.el, self = this;
 		if (el.drawer.hidden || !this.ui.drawer) return;
 		if (this.drawerFrame) { window.cancelAnimationFrame(this.drawerFrame); this.drawerFrame = null; }
-		this.walkPause();
+		if (this.walkPause) this.walkPause();
 		this.ui.drawer = null;
 		this.ui.editing = null;
 		el.root.classList.remove('vt-drawer-open');
@@ -130,6 +140,48 @@ var METHODS = {
 		}
 	},
 
+	/* No dependency on the walk UI before first use. Multiple opens
+	   share one request. A failed transfer leaves the dashboard usable. */
+	loadWalk: function() {
+		var self = this;
+		if (this.paintWalk) return Promise.resolve(true);
+		if (!this.walkLoad) this.walkLoad = Promise.resolve().then(function() {
+			return L.require('vantage.walk');
+		}).then(function(mod) {
+			if (!mod || typeof mod.attach !== 'function') return false;
+			mod.attach(self);
+			return true;
+		}).catch(function() { return false; }).finally(function() { self.walkLoad = null; });
+		return this.walkLoad;
+	},
+
+	walkButton: function(c) {
+		var self = this, w = this.walkNow && this.walkNow();
+		return E('button', { 'type': 'button', 'class': 'vt-btn vt-btn-ghost', 'click': function() { self.openDrawer('walk', c.mac); } }, [
+			icon('signal'), E('span', {}, [ w && !w.done && w.mac === c.mac ? _('Resume walk test') : _('Walk test') ]) ]);
+	},
+
+	openWalk: function(d) {
+		if (this.paintWalk) return this.paintWalk();
+		if (d.pending) return;
+		d.pending = true;
+		var self = this, el = this.el;
+		dom.content(el.drawerTitle, [ E('span', { 'class': 'vt-drawer-name' }, [ _('Wi-Fi walk test') ]) ]);
+		dom.content(el.drawerBody, [ E('p', { 'role': 'status' }, [ _('Loading…') ]) ]);
+		this.loadWalk().then(function(ok) {
+			if (self.ui.drawer !== d || el.drawer.hidden) return;
+			if (ok) { self.paintDrawer(); return; }
+			/* LuCI can keep a rejected module request until the page reloads. */
+			dom.content(el.drawerBody, [
+				E('p', { 'role': 'status' }, [ _('Could not load the walk test.') ]),
+				E('div', { 'class': 'vt-dactions' }, [
+					E('button', { 'type': 'button', 'class': 'vt-btn vt-btn-ghost', 'click': function() { self.openDrawer('client', d.id); } }, [ _('Back to the client') ]),
+					E('button', { 'type': 'button', 'class': 'vt-btn', 'click': function() { window.location.reload(); } }, [ _('Reload page') ])
+				])
+			]);
+		});
+	},
+
 	paintDrawer: function() {
 		var d = this.ui.drawer, el = this.el;
 		if (!d || !el.drawer || el.drawer.hidden) return;
@@ -137,7 +189,7 @@ var METHODS = {
 		/* nor a text someone selected in the details, to copy by hand */
 		var body = el.drawerBody, sel = body.contains && window.getSelection ? window.getSelection() : null;
 		if (sel && !sel.isCollapsed && sel.anchorNode && body.contains(sel.anchorNode)) return;
-		if (d.kind === 'walk') { this.paintWalk(); return; }
+		if (d.kind === 'walk') { this.openWalk(d); return; }
 		var content;
 		if (d.kind === 'client') content = this.drawerClient(d.id);
 		else if (d.kind === 'radio') content = this.drawerRadio(d.id);
@@ -248,6 +300,16 @@ var METHODS = {
 		this.m.clients.forEach(function(x) { if (x.mac === mac) c = x; });
 		/* on a cable now: that, not the Wi-Fi it left a moment ago */
 		if (!c) (this.m.wiredHosts || []).forEach(function(x) { if (x.mac === mac) c = x; });
+		/* Unnamed devices have no history. Keep just the open drawer's
+		   source so a missing AP report cannot look like a departure. */
+		var d = this.ui && this.ui.drawer, partial = this.m.clientsPartial;
+		if (d && d.kind === 'client' && d.id === mac) {
+			if (c) {
+				var sample = c.ap && st.apSamples && st.apSamples[c.ap.id];
+				d.lastAp = c.ap ? { ap: c.ap.id, at: sample ? sample.time : null, wired: typeof c.port === 'string' } : null;
+			}
+			else if (d.lastAp && !model.apObservedAfter(this.m.accessPoints, st.apSamples, d.lastAp)) partial = true;
+		}
 		if (!c) st.gone.forEach(function(g) { if (g.client.mac === mac) gone = g; });
 		if (!c && gone) c = Object.assign({}, gone.client, { gone: true, goneAt: gone.at });
 		if (c && typeof c.port === 'string') return this.drawerWired(c);
@@ -255,7 +317,9 @@ var METHODS = {
 		if (c && c.offline) return this.drawerOffline(c);
 		if (!c) return {
 			title: [ E('span', { 'class': 'vt-drawer-name' + (names.normMac(mac) ? ' vt-sens' : '') }, [ names.normMac(mac) ? fmt.mac(mac) : _('Unknown device', 'vantage') ]) ],
-			body: [ E('div', { 'class': 'vt-empty' }, [ icon('wifi'), E('p', { 'class': 'vt-empty-title' }, [ _('Not connected') ]), E('p', {}, [ _('This station is not associated right now.') ]) ]) ]
+			body: [ E('div', { 'class': 'vt-empty' }, [ icon('wifi'),
+				E('p', { 'class': 'vt-empty-title' }, [ partial ? _('Client list incomplete') : _('Not connected') ]),
+				E('p', {}, [ partial ? _('Some devices may be missing') : _('This station is not associated right now.') ]) ]) ]
 		};
 
 		var r = c.gone ? null : st.staRates[c.mac], hist = st.clientHist[c.mac] || [];
@@ -347,7 +411,7 @@ var METHODS = {
 				kv(_('Uploaded', 'vantage'), fmt.bytes(c.rxBytes)),
 				kv(_('Frames to device'), c.txPackets ? _('%s sent · %s retried · %s failed').format(fmt.count(c.txPackets), fmt.pct(c.txRetries / Math.max(1, c.txPackets) * 100, 1), fmt.pct(c.txFailed / Math.max(1, c.txPackets + c.txFailed) * 100, 1)) : fmt.DASH)
 			]) ]),
-			this.section(_('Identity'), [ E('dl', { 'class': 'vt-kvs' }, [
+			this.section(_('Identity', 'vantage'), [ E('dl', { 'class': 'vt-kvs' }, [
 				kv(_('MAC address'), this.copyLine(c.macLabel), true),
 				kv(_('Address type'), c.isPrivate ? _('Private Wi-Fi address (randomised by the device)') : (c.vendor ? _('Globally unique · %s').format(c.vendor) : _('Globally unique'))),
 				kv(_('IP addresses'), c.ips && c.ips.length ? c.ips.map(this.addrLine, this) : E('span', { 'class': 'vt-muted' }, [ _('not known to this AP') ]), true),
@@ -400,7 +464,7 @@ var METHODS = {
 				kv(_('Network'), [ c.network || c.bridge || fmt.DASH, c.vlan != null ? E('small', {}, [ _('VLAN %d').format(c.vlan) ]) : '' ]),
 				kv(_('Last heard'), c.seen == null ? _('static entry') : fmt.ago(c.seen * 1000))
 			].concat(c.behind ? [ kv(_('Access point'), [ sens(c.behind.name), E('small', {}, [ _('its port %s').format(c.behind.port) ]), alsoLine(c.behind) ]) ] : [])) ]),
-			this.section(_('Identity'), [ E('dl', { 'class': 'vt-kvs' }, [
+			this.section(_('Identity', 'vantage'), [ E('dl', { 'class': 'vt-kvs' }, [
 				kv(_('MAC address'), this.copyLine(c.macLabel), true),
 				c.own ? kv(_('Access point'), [ sens(c.own.name), E('small', {}, [].concat(this.ownText(c.own, true))) ]) : '',
 				kv(_('Address type'), c.isPrivate ? _('Private address (randomised by the device)') : (c.vendor ? _('Globally unique · %s').format(c.vendor) : _('Globally unique'))),
@@ -422,7 +486,7 @@ var METHODS = {
 			E('div', { 'class': 'vt-banner vt-banner-muted' }, [ icon('info'), E('span', {}, [ _('Not connected right now. A wired device that stays quiet is forgotten after about five minutes.') ]) ]),
 			E('div', { 'class': 'vt-dactions' }, [ rename ]),
 			this.el.renameSlot = E('div', { 'class': 'vt-rename-slot' }),
-			this.section(_('Identity'), [ E('dl', { 'class': 'vt-kvs' }, [
+			this.section(_('Identity', 'vantage'), [ E('dl', { 'class': 'vt-kvs' }, [
 				kv(_('MAC address'), sens(c.macLabel), true),
 				kv(_('Address type'), c.isPrivate ? _('Private address (randomised by the device)') : (c.vendor ? _('Globally unique · %s').format(c.vendor) : _('Globally unique'))),
 				c.ips.length ? kv(_('Last address'), sens(c.ips.join('\n')), true) : '',
@@ -462,7 +526,7 @@ var METHODS = {
 	startRename: function(c) {
 		var self = this;
 		this.nameForm({ editing: { mac: c.mac }, value: c.alias || '', icon: (this.aliases[c.mac] && this.aliases[c.mac].icon) || null, icons: names.ICONS,
-			placeholder: _('e.g. Living room TV', 'vantage'), label: _('Device name'), group: _('Device type'),
+			placeholder: _('e.g. Living room TV', 'vantage'), label: _('Device name', 'vantage'), group: _('Device type', 'vantage'),
 			save: function(name, ic) { return self.saveAlias(c.mac, name, ic); } });
 	},
 
@@ -714,6 +778,11 @@ var METHODS = {
 		var up = id ? lines.filter(function(x) { return x.iface === id; })[0] : m.uplink;
 		var r = up && up === m.uplink ? st.uplinkRate : model.lineRate(up, st.devRates);
 		var hist = up ? st.hist.net[lineKey(up)] : null, several = lines.length > 1;
+		var families = up && up.families || [];
+		var gates = families.length > 1 ? families.map(function(f) { return f.gateway; }).filter(Boolean) : up && up.gateway ? [ up.gateway ] : [];
+		var metrics = families.length > 1 ? families.map(function(f) {
+			return (f.family === 6 ? _('IPv6') : _('IPv4')) + ' ' + f.metric;
+		}).join(' · ') : up && up.metric != null ? String(up.metric) : fmt.DASH;
 		var tunR = up && up.tunnel ? st.devRates[up.tunnel.dev] || null : null;
 		function errors(n) { return fmt.N_(n, '%s error', '%s errors').format(fmt.count(n)); }
 		if (id && !up) return {
@@ -732,16 +801,18 @@ var METHODS = {
 		var nat = model.lineNat(up);
 		var natText = nat === 'private' ? sensFmt(_('This line has a private address (%s): another router, or the provider, translates addresses in front of this one (double NAT). Port forwards can be reached from the internet only where that one passes them on.'), [ sens(lineAddr(up)) ])
 			: nat === 'shared' ? sensFmt(_('This line has a shared address (%s): the provider translates addresses for many customers (carrier-grade NAT). Port forwards cannot be reached from the internet over IPv4.'), [ sens(lineAddr(up)) ]) : null;
+		var viaParent = !!(up.vlanParent && up.statsDev === up.vlanParent);
+		var countDev = viaParent ? up.statsDev : up.dev;
 		return {
 			title: [ E('span', { 'class': 'vt-drawer-ico' }, [ icon('globe') ]), E('div', { 'class': 'vt-drawer-titles' }, [
 				E('div', { 'class': 'vt-drawer-name' }, [ _('Uplink · %s').format(up.iface) ]),
-				E('div', { 'class': 'vt-drawer-sub vt-mono' }, [ up.l3dev + (up.dev !== up.l3dev ? ' → ' + up.dev : '') ])
+				E('div', { 'class': 'vt-drawer-sub vt-mono' }, [ up.l3dev + (up.dev !== up.l3dev ? ' → ' + up.dev : (viaParent && up.statsDev !== up.l3dev ? ' → ' + up.statsDev : '')) ])
 			]) ],
 			body: [
 				E('div', { 'class': 'vt-dactions' }, [ this.pageLink(insight.PAGES.network, _('Interfaces')), this.pageLink(insight.PAGES.realtime, _('Realtime graphs')) ]),
 				E('div', { 'class': 'vt-dgrid' }, [
-					E('div', { 'class': 'vt-dcard' }, [ E('div', { 'class': 'vt-dcard-label' }, [ _('From network') ]), E('div', { 'class': 'vt-dcard-value' }, [ r ? fmt.bits(r.rx) : fmt.DASH ]), E('div', { 'class': 'vt-dcard-sub' }, [ _('received on %s').format(up.dev) ]) ]),
-					E('div', { 'class': 'vt-dcard' }, [ E('div', { 'class': 'vt-dcard-label' }, [ _('To network') ]), E('div', { 'class': 'vt-dcard-value' }, [ r ? fmt.bits(r.tx) : fmt.DASH ]), E('div', { 'class': 'vt-dcard-sub' }, [ _('sent on %s').format(up.dev) ]) ])
+					E('div', { 'class': 'vt-dcard' }, [ E('div', { 'class': 'vt-dcard-label' }, [ _('From network') ]), E('div', { 'class': 'vt-dcard-value' }, [ r ? fmt.bits(r.rx) : fmt.DASH ]), E('div', { 'class': 'vt-dcard-sub' }, [ _('received on %s').format(countDev) ]) ]),
+					E('div', { 'class': 'vt-dcard' }, [ E('div', { 'class': 'vt-dcard-label' }, [ _('To network') ]), E('div', { 'class': 'vt-dcard-value' }, [ r ? fmt.bits(r.tx) : fmt.DASH ]), E('div', { 'class': 'vt-dcard-sub' }, [ _('sent on %s').format(countDev) ]) ])
 				]),
 				E('div', { 'class': 'vt-dspark' }, [ sparkline(hist || [], [ 1, 2 ], 0, 'vt-spark-up', { min: 1000, scale: bitsLabel, ceil: rateCeil }) ]),
 				natText ? E('ul', { 'class': 'vt-notes' }, [ E('li', { 'class': 'vt-note vt-note-info' }, [ icon('info', 'vt-ico-sm'), E('span', {}, [].concat(natText)) ]) ]) : '',
@@ -759,9 +830,9 @@ var METHODS = {
 					kv(_('IPv6'), up.ipv6.length ? up.ipv6.map(this.addrLine, this) : fmt.DASH, true),
 					/* the prefix the provider delegated, where there is one */
 					up.prefix6 && up.prefix6.length ? kv(_('IPv6 prefix'), sens(up.prefix6.join('\n')), true) : '',
-					kv(_('Gateway'), up.gateway ? this.addrLine(up.gateway) : fmt.DASH, true),
+					kv(_('Gateway'), gates.length ? gates.map(this.addrLine, this) : fmt.DASH, true),
 					/* beside other lines, the metric says which one the kernel takes */
-					several ? kv(_('Route metric'), up.metric != null ? String(up.metric) : fmt.DASH, true) : '',
+					several ? kv(_('Route metric'), metrics, true) : '',
 					kv(_('DNS'), up.dns.length ? up.dns.map(this.addrLine, this) : fmt.DASH, true)
 				]) ]),
 				this.section(_('Counters since boot'), [ E('dl', { 'class': 'vt-kvs' }, [
