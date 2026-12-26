@@ -599,9 +599,24 @@ curl_has_final_http_response() {
 	'
 }
 
+# 局域网 DNS 直达内核时 dnsmasq 保持原样，探测要跟着走内核端口，否则恒为 compat。
+_health_dns_port() {
+	local port=""
+	_lan_dns_split_enabled || { echo 53; return 0; }
+	if [ "$(uci -q get clashoo.config.core_type 2>/dev/null)" != "singbox" ]; then
+		if [ -s "$MIHOMO_RUNTIME_CONFIG" ]; then
+			port="$(_read_config_dns_port "$MIHOMO_RUNTIME_CONFIG")"
+		else
+			port="$(_read_config_dns_port "$CONFIG_YAML")"
+		fi
+	fi
+	[ -n "$port" ] || port="$(uci -q get clashoo.config.listen_port 2>/dev/null)"
+	echo "${port:-1053}"
+}
+
 runtime_run_health_check() {
 	local dns_state explicit_state transparent_state detail require_fakeip mixed_port _try
-	local dns_out dns_addr _url
+	local dns_out dns_addr dns_port _url
 
 	runtime_state_accepts_health_update || return 1
 
@@ -613,11 +628,12 @@ runtime_run_health_check() {
 
 	if command_exists nslookup; then
 		dns_state="fail"
+		dns_port="$(_health_dns_port)"
 		for _try in 1 2 3; do
 			if command_exists timeout; then
-				dns_out="$(timeout 3 nslookup www.google.com 127.0.0.1 2>/dev/null)"
+				dns_out="$(timeout 3 nslookup -port="$dns_port" www.google.com 127.0.0.1 2>/dev/null)"
 			else
-				dns_out="$(nslookup www.google.com 127.0.0.1 2>/dev/null)"
+				dns_out="$(nslookup -port="$dns_port" www.google.com 127.0.0.1 2>/dev/null)"
 			fi
 			dns_addr="$(echo "$dns_out" | awk '/^Address: /{print $2} /^Address [0-9]+: /{print $3}' | grep -E '^[0-9a-fA-F:.]+$' | tail -n1)"
 			if [ -n "$dns_addr" ]; then
