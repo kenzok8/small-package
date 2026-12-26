@@ -425,6 +425,12 @@ function is_running() {
 return running_core_family() != '';
 }
 
+// busybox 升级会盖掉 /sbin/ip，直接用 ip-full 本体
+function has_tun_device() {
+	let ip_bin = access('/usr/libexec/ip-full', 'x') ? '/usr/libexec/ip-full' : 'ip';
+	return system('(' + ip_bin + ' tuntap add mode tun name cotuntest >/dev/null 2>&1 && ' + ip_bin + ' link del cotuntest >/dev/null 2>&1)') == 0;
+}
+
 function get_local_ip() {
 let p = popen("ip -4 addr show br-lan 2>/dev/null | awk '/inet /{sub(/\\/.*/,\"\",$2); print $2; exit}'");
 if (!p) return '';
@@ -559,7 +565,7 @@ if (uci_get('clashoo', 'config', 'core_only') != '1') {
 	let dns_port = uci_get('clashoo', 'config', 'listen_port') || '1053';
 	let dash_port = uci_get('clashoo', 'config', 'dash_port') || '9090';
 	let dash_pass = uci_get('clashoo', 'config', 'dash_pass') || '';
-	let has_tun = system('(ip tuntap add mode tun name cotuntest >/dev/null 2>&1 && ip link del cotuntest >/dev/null 2>&1)') == 0 ? '1' : '0';
+	let has_tun = has_tun_device() ? '1' : '0';
 	let normalize_cmd = 'ucode /usr/share/clashoo/lib/normalize_singbox_config.uc ' +
 		shell_quote(tmp) + ' ' +
 		shell_quote(redir_port) + ' ' +
@@ -3205,7 +3211,7 @@ system('rm -f ' + shell_quote(tmp_tpl));
 	if (access(mixin_script, "r") && system("command -v yq >/dev/null 2>&1") == 0) {
 		let mixin_yaml = "/tmp/_clashoo_mixin.yaml";
 		let merged_out = out_path + ".merged";
-		system("ucode " + shell_quote(mixin_script) + " 2>/dev/null | yq -M -p json -o yaml > " + shell_quote(mixin_yaml) + " 2>/dev/null");
+		system("CLASHOO_HAS_TUN_DEVICE=" + (has_tun_device() ? "1" : "0") + " ucode " + shell_quote(mixin_script) + " 2>/dev/null | yq -M -p json -o yaml > " + shell_quote(mixin_yaml) + " 2>/dev/null");
 		system("yq -M eval-all '(. as $item ireduce ({}; . * $item)) as $m | [\"x-clashoo\",\"port\",\"socks-port\",\"redir-port\",\"tproxy-port\",\"mixed-port\",\"allow-lan\",\"bind-address\",\"mode\",\"log-level\",\"ipv6\",\"interface-name\",\"routing-mark\",\"external-controller\",\"external-ui\",\"secret\",\"tun\",\"listeners\",\"tunnels\",\"dns\",\"hosts\",\"profile\",\"geodata-mode\",\"geodata-loader\",\"geox-url\",\"proxy-providers\",\"proxies\",\"proxy-groups\",\"rule-providers\",\"rules\",\"sub-rules\",\"ntp\",\"authentication\",\"sniffer\",\"experimental\"] as $order | ($order | to_entries | map({\"key\": .value, \"value\": .key}) | from_entries) as $rank | $m | to_entries | sort_by(.key as $k | $rank[$k] // 999) | from_entries' " + shell_quote(out_path) + " " + shell_quote(mixin_yaml) + " > " + shell_quote(merged_out) + " 2>/dev/null");
 		if (access(merged_out, "r")) {
 			system("mv -f " + shell_quote(merged_out) + " " + shell_quote(out_path));

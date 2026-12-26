@@ -514,6 +514,15 @@ runtime_state_set() {
 	fi
 }
 
+# busybox 升级会盖掉 /sbin/ip，直接用 ip-full 本体
+ip() {
+	if [ -x /usr/libexec/ip-full ]; then
+		/usr/libexec/ip-full "$@"
+	else
+		command ip "$@"
+	fi
+}
+
 runtime_has_tun_device() {
 	ip tuntap add mode tun name cotuntest >/dev/null 2>&1 || return 1
 	ip link del cotuntest >/dev/null 2>&1 || true
@@ -1422,6 +1431,7 @@ _start_prepare_config() {
 	[ -s "$_src" ] || return 1
 	CLASHOO_RELOAD_CANDIDATE="$_reload_candidate" \
 	CLASHOO_EFFECTIVE_UDP_MODE="${EFFECTIVE_UDP_MODE:-}" \
+	CLASHOO_HAS_TUN_DEVICE="${HAS_TUN_DEVICE:-1}" \
 	ucode "$_compiler" "$_src" "$_target" >/dev/null 2>&1 || return 1
 	if [ "$_reload_candidate" != "1" ] && [ "$_src" != "$CONFIG_YAML" ] && [ -s "$_src" ]; then
 		# Keep /etc/clashoo/config.yaml pointing to tmpfs runtime config for diagnostic tools,

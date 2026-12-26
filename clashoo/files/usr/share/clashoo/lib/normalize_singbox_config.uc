@@ -8,8 +8,10 @@ let path = ARGV[0] || '';
 let redir_port = +(ARGV[1] || '7891');
 let tproxy_port = +(ARGV[2] || '7982');
 let mixed_port = +(ARGV[3] || '7890');
+// busybox 升级会盖掉 /sbin/ip，直接用 ip-full 本体
+let ip_bin = access('/usr/libexec/ip-full', 'x') ? '/usr/libexec/ip-full' : 'ip';
 let has_tun_device = (ARGV[4] || '1') == '1';
-if (has_tun_device && system('(ip tuntap add mode tun name cotuntest >/dev/null 2>&1 && ip link del cotuntest >/dev/null 2>&1)') != 0)
+if (has_tun_device && system('(' + ip_bin + ' tuntap add mode tun name cotuntest >/dev/null 2>&1 && ' + ip_bin + ' link del cotuntest >/dev/null 2>&1)') != 0)
 	has_tun_device = false;
 
 // default 6666 must match fw4.sh CORE_ROUTING_MARK (0x1a0a)

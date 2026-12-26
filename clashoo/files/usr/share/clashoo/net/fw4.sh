@@ -52,6 +52,23 @@ acl_bool() {
 	bool_enabled "$1"
 }
 
+# busybox 升级会盖掉 /sbin/ip，直接用 ip-full 本体
+ip() {
+	if [ -x /usr/libexec/ip-full ]; then
+		/usr/libexec/ip-full "$@"
+	else
+		command ip "$@"
+	fi
+}
+
+# 必需的策略路由：失败写系统日志，不中断启动
+ip_must() {
+	local err
+	err="$(ip "$@" 2>&1 >/dev/null)" && return 0
+	case "$err" in *"File exists"*) return 0 ;; esac
+	logger -t clashoo -p daemon.err "ip $* failed: $(printf '%s' "$err" | head -n 1)" 2>/dev/null || true
+}
+
 tun_available() {
 	ip tuntap add mode tun name cotuntest >/dev/null 2>&1 || return 1
 	ip link del cotuntest >/dev/null 2>&1 || true
@@ -1112,10 +1129,10 @@ apply_policy_routes() {
 	if [ "${_GEN_NEED_TPROXY:-0}" -eq 1 ]; then
 		# IPv4 source validation uses iif lo. With src_valid_mark=1 it must
 		# consult main before the TPROXY mark directs ingress to lo.
-		ip rule add pref "$TPROXY_SOURCE_PREF" iif lo fwmark "$PROXY_FWMARK" lookup main protocol static >/dev/null 2>&1 || true
-		ip rule add pref "$TPROXY_PREF" fwmark "$PROXY_FWMARK" table "$PROXY_ROUTE_TABLE" protocol static >/dev/null 2>&1 || true
+		ip_must rule add pref "$TPROXY_SOURCE_PREF" iif lo fwmark "$PROXY_FWMARK" lookup main protocol static
+		ip_must rule add pref "$TPROXY_PREF" fwmark "$PROXY_FWMARK" table "$PROXY_ROUTE_TABLE" protocol static
 		ip route show table "$PROXY_ROUTE_TABLE" 2>/dev/null | grep -q 'local 0.0.0.0/0 dev lo' ||
-			ip route add local 0.0.0.0/0 dev lo table "$PROXY_ROUTE_TABLE" >/dev/null 2>&1 || true
+			ip_must route add local 0.0.0.0/0 dev lo table "$PROXY_ROUTE_TABLE"
 		if bool_enabled "${_GEN_IPV6_PROXY:-0}"; then
 			ip -6 rule show 2>/dev/null | grep -q "fwmark ${PROXY_FWMARK}.*lookup ${route_table_dec}" ||
 				ip -6 rule add fwmark "$PROXY_FWMARK" table "$PROXY_ROUTE_TABLE" >/dev/null 2>&1 || true
@@ -1140,10 +1157,10 @@ apply_policy_routes() {
 		ip -6 rule del pref "$DNSMASQ_BYPASS_PREF" uidrange "${_GEN_DNSMASQ_UID}-${_GEN_DNSMASQ_UID}" lookup main >/dev/null 2>&1 || true
 	fi
 	if [ "${_GEN_NEED_TUN_BYPASS:-0}" -eq 1 ]; then
-		ip rule add pref "$ACL_BYPASS_PREF" fwmark "$ACL_BYPASS_FWMARK" lookup main >/dev/null 2>&1 || true
+		ip_must rule add pref "$ACL_BYPASS_PREF" fwmark "$ACL_BYPASS_FWMARK" lookup main
 		ip -6 rule add pref "$ACL_BYPASS_PREF" fwmark "$ACL_BYPASS_FWMARK" lookup main >/dev/null 2>&1 || true
 		if [ -n "${_GEN_DNSMASQ_UID:-}" ]; then
-			ip rule add pref "$DNSMASQ_BYPASS_PREF" uidrange "${_GEN_DNSMASQ_UID}-${_GEN_DNSMASQ_UID}" lookup main >/dev/null 2>&1 || true
+			ip_must rule add pref "$DNSMASQ_BYPASS_PREF" uidrange "${_GEN_DNSMASQ_UID}-${_GEN_DNSMASQ_UID}" lookup main
 			ip -6 rule add pref "$DNSMASQ_BYPASS_PREF" uidrange "${_GEN_DNSMASQ_UID}-${_GEN_DNSMASQ_UID}" lookup main >/dev/null 2>&1 || true
 		fi
 	fi
@@ -1173,7 +1190,7 @@ sync_tun_accept() {
 	tcp_mode="$(config_tcp_mode)"
 	udp_mode="$(config_udp_mode)"
 	_GEN_IS_TUN=0
-	tun_active_for "$tcp_mode" "$udp_mode" && _GEN_IS_TUN=1
+	tun_active_for "$tcp_mode" "$udp_mode" && tun_available && _GEN_IS_TUN=1
 	apply_fw4_tun_accept
 }
 

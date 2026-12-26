@@ -19,6 +19,7 @@ if (!length(src_path) || !length(out_path)) {
 const uci = cursor();
 const reload_candidate = (getenv('CLASHOO_RELOAD_CANDIDATE') || '0') == '1';
 const effective_udp_mode = getenv('CLASHOO_EFFECTIVE_UDP_MODE') || '';
+const has_tun_device = getenv('CLASHOO_HAS_TUN_DEVICE') != '0';
 const bootstrap_flag_file = getenv('CLASHOO_BOOTSTRAP_FLAG') || '/var/run/clashoo_bootstrap_pending';
 
 function b(v, def) {
@@ -312,7 +313,8 @@ const orig_dns = type(doc.dns) == 'object' ? doc.dns : {};
 const core_id = i(a('core'), 2);
 const tcp_mode = s(a('tcp_mode'), 'redirect');
 const udp_mode = s(a('udp_mode'), 'tproxy');
-const tun_enabled = ab('tun_mode', false) || tcp_mode == 'tun' || udp_mode == 'tun';
+// 防火墙降级时 TUN 必须一起关，否则 auto-route 抢走流量
+const tun_enabled = has_tun_device && (ab('tun_mode', false) || tcp_mode == 'tun' || udp_mode == 'tun');
 const enable_ipv6 = ab('enable_ipv6', false);
 const ipv6_proxy = ab('ipv6_proxy', false);
 const leak_protect = ab('dns_leak_protect', true);
