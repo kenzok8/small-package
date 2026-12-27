@@ -1329,7 +1329,7 @@ a.vt-crumb:hover { color: var(--text); }
 
 /* Appearance stays anchored under the gear as the selected page changes. */
 .vt-appearance {
-	position: fixed; z-index: 1100; container-type: inline-size;
+	position: fixed; z-index: 1100;
 	display: flex; flex-direction: column;
 	width: 22.5rem; max-width: calc(100vw - 1rem);
 	overflow-y: auto; overscroll-behavior: contain; scroll-padding-block-start: 3.75rem;
@@ -1526,15 +1526,17 @@ a.vt-crumb:hover { color: var(--text); }
 .vt-clr-clear[hidden] { display: none; }
 .vt-clr-clear svg { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 
-/* Use the panel's own width, including large text and long translations. */
-@container (width < 19rem) {
+/* WebKit 18.4 can crash when rendering a native colour input inside a
+   size container. The panel leaves 1rem outside and has two 1px borders.
+   text.js scales these viewport limits with the user's text size. */
+@media (width < 322px) {
 	.vt-pref-tab svg { display: none; }
 	.vt-pref-tab { min-height: max(44px, 2.75rem); padding: .375rem .1875rem; }
 	.vt-pref-pane { padding: .9rem .65rem; }
 	.vt-pref-tabs { gap: .125rem; padding-inline: .25rem; }
 	.vt-appear-opt { padding-inline: .125rem; gap: .125rem; }
 }
-@container (width < 16rem) {
+@media (width < 274px) {
 	.vt-pref-tab { font-size: var(--fs-micro); }
 	.vt-pref-tab > span { white-space: normal; overflow-wrap: break-word; }
 	.vt-appear-opt { font-size: var(--fs-sm); }
