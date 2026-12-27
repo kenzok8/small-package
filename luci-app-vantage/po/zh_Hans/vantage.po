@@ -676,6 +676,10 @@ msgstr "任意区域"
 msgid "Anything on the internet can reach that network. Remove the forwarding unless you mean it."
 msgstr "互联网上的任何主机都能访问该网络。除非有意如此，请删除此转发。"
 
+#: luci-app-vantage/htdocs/luci-static/resources/vantage/clients.js
+msgid "Ascending, reverse order"
+msgstr ""
+
 #: luci-app-vantage/htdocs/luci-static/resources/vantage/drawer.js
 msgid "Automatic"
 msgstr "自动"
@@ -711,6 +715,10 @@ msgstr "卧室"
 msgid "Behind %s, its port %s"
 msgstr "位于 %s 之后，其端口 %s"
 
+#: luci-app-vantage/htdocs/luci-static/resources/vantage/drawer.js
+msgid "Built locally from what this page already knows. Excludes addresses, SSIDs, names, error details and provider text; data hidden by permissions is marked unavailable."
+msgstr ""
+
 #: luci-app-vantage/htdocs/luci-static/resources/vantage/insight.js
 msgid "Busiest radio: %s of Wi-Fi traffic"
 msgstr "最繁忙射频：占 Wi-Fi 流量的 %s"
@@ -727,6 +735,10 @@ msgstr "繁忙 · 负载 %s"
 msgid "Busy; load %s on %d core; see the busiest processes"
 msgid_plural "Busy; load %s on %d cores; see the busiest processes"
 msgstr[0] "繁忙；负载 %s（%d 核）；查看最繁忙进程"
+
+#: luci-app-vantage/htdocs/luci-static/resources/vantage/clients.js
+msgid "By network"
+msgstr ""
 
 #: luci-app-vantage/htdocs/luci-static/resources/vantage/drawer.js
 #: luci-app-vantage/htdocs/luci-static/resources/vantage/insight.js
@@ -871,6 +883,10 @@ msgstr "已复制"
 msgid "Copy"
 msgstr "复制"
 
+#: luci-app-vantage/htdocs/luci-static/resources/vantage/drawer.js
+msgid "Copy summary"
+msgstr ""
+
 #: luci-app-vantage/htdocs/luci-static/resources/view/vantage/overview.js
 msgid "Core %d: %s"
 msgstr "核心 %d：%s"
@@ -945,9 +961,17 @@ msgid "Dashboard"
 msgstr "仪表盘"
 
 #: luci-app-vantage/htdocs/luci-static/resources/vantage/clients.js
+msgid "Descending, reverse order"
+msgstr ""
+
+#: luci-app-vantage/htdocs/luci-static/resources/vantage/clients.js
 #: luci-app-vantage/htdocs/luci-static/resources/vantage/drawer.js
 msgid "Device"
 msgstr "设备"
+
+#: luci-app-vantage/htdocs/luci-static/resources/vantage/drawer.js
+msgid "Device details"
+msgstr ""
 
 #: luci-app-vantage/htdocs/luci-static/resources/vantage/drawer.js
 msgctxt "vantage"
@@ -1569,6 +1593,10 @@ msgid "Loading…"
 msgstr "正在加载…"
 
 #: luci-app-vantage/htdocs/luci-static/resources/vantage/drawer.js
+msgid "Local diagnostics for bug reports"
+msgstr ""
+
+#: luci-app-vantage/htdocs/luci-static/resources/vantage/drawer.js
 msgid "Local time"
 msgstr "本地时间"
 
@@ -2171,6 +2199,10 @@ msgstr "端口"
 msgid "Ports opened for IPv6 addresses are not listed here."
 msgstr "为 IPv6 地址开放的端口不在此列出。"
 
+#: luci-app-vantage/htdocs/luci-static/resources/vantage/drawer.js
+msgid "Preview"
+msgstr ""
+
 #: luci-app-vantage/htdocs/luci-static/resources/vantage/names.js
 msgid "Private"
 msgstr "私有"
@@ -2481,6 +2513,19 @@ msgstr "太阳能板"
 msgid "Some devices may be missing"
 msgstr "部分设备可能未显示"
 
+#: luci-app-vantage/htdocs/luci-static/resources/vantage/clients.js
+msgctxt "vantage"
+msgid "Sort"
+msgstr ""
+
+#: luci-app-vantage/htdocs/luci-static/resources/vantage/clients.js
+msgid "Sort by"
+msgstr ""
+
+#: luci-app-vantage/htdocs/luci-static/resources/vantage/clients.js
+msgid "Sort clients"
+msgstr ""
+
 #: luci-app-vantage/htdocs/luci-static/resources/vantage/drawer.js
 msgctxt "vantage"
 msgid "Speed"
@@ -2528,6 +2573,11 @@ msgstr "信号强 %s，链路 %s"
 #: luci-app-vantage/htdocs/luci-static/resources/vantage/insight.js
 msgid "Strong signal, %s"
 msgstr "信号强，%s"
+
+#: luci-app-vantage/htdocs/luci-static/resources/vantage/drawer.js
+#: luci-app-vantage/htdocs/luci-static/resources/view/vantage/overview.js
+msgid "Support summary"
+msgstr ""
 
 #: luci-app-vantage/htdocs/luci-static/resources/view/vantage/overview.js
 msgctxt "vantage"

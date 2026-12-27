@@ -2345,7 +2345,7 @@ return baseclass.extend({
 		const overlay = E('div', { 'class': 'vt-pal-overlay' }, box);
 		overlay.addEventListener('mousedown', ev => { if (ev.target === overlay) this.closePalette(); });
 
-		this.pal = { overlay, input, list, count, items: [], active: 0 };
+		this.pal = { overlay, input, list, count, items: [], active: 0, answered: false };
 		input.addEventListener('input', () => this.filterPalette());
 		input.addEventListener('keydown', ev => this.handlePaletteKeys(ev));
 
@@ -2384,6 +2384,11 @@ return baseclass.extend({
 		const q = pal.input.value.trim();
 		const pool = this.entries.concat(this.actions());
 		const got = this.provided(q);
+		if (pal.answered !== got.answered) {
+			pal.answered = got.answered;
+			pal.input.setAttribute('placeholder', got.answered ? _('Jump to a page, device or action…') : _('Jump to a page or action…'));
+			pal.input.setAttribute('aria-label', got.answered ? _('Search pages and devices') : _('Search pages'));
+		}
 		const found = q ? rankPalette(q, pool) : null;
 		const results = q ? found.slice(0, 40) : pool.map(e => ({ e, idx: [] }));
 		/* without a query a provider's entries come after the pages and

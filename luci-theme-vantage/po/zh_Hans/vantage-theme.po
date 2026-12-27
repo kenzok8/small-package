@@ -503,6 +503,10 @@ msgid "Jump to a page or action…"
 msgstr "跳转到页面或操作…"
 
 #: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js
+msgid "Jump to a page, device or action…"
+msgstr ""
+
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js
 msgctxt "vantage-theme"
 msgid "Language and Style"
 msgstr "语言和界面"
@@ -852,6 +856,10 @@ msgstr "搜索"
 #: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js
 msgid "Search pages"
 msgstr "搜索页面"
+
+#: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js
+msgid "Search pages and devices"
+msgstr ""
 
 #: luci-theme-vantage/htdocs/luci-static/resources/menu-vantage.js
 msgid "See the latest release"

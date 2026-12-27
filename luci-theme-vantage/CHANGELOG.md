@@ -9,6 +9,19 @@ packages are listed at
 
 ## Unreleased
 
+- **Support summary.** Open Support summary from the System tile footer
+  or Device details to preview and copy a local plain-text summary of
+  software versions, sampling mode, observed capabilities and aggregate
+  counts for bug reports. Addresses, SSIDs, names, error details and
+  provider text are excluded, and permission-hidden data is labelled
+  unavailable.
+- **Clients on phones.** When narrow tiles switch the Clients table to
+  cards, a sort bar now offers order, direction and a "By network"
+  grouping toggle (when two or more networks are present), reusing each
+  list's saved sort order.
+- **Command palette.** Pages that answer device search (such as the
+  dashboard) now mention devices in the command palette prompt and its
+  accessible label.
 - **Network path** (#344). See the active connection count and limit
   when your login can read LuCI's status counters. IPv4 and IPv6 now
   show their own addresses, gateways, DNS and uptime on each uplink.

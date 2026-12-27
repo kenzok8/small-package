@@ -792,6 +792,7 @@ function searchHit(q, title, rest) {
 /* ================================================================= view */
 
 return view.extend(Object.assign({
+	version: VERSION,
 	handleSave: null,
 	handleSaveApply: null,
 	handleReset: null,
@@ -966,6 +967,7 @@ return view.extend(Object.assign({
 		if (this.collectorNone != null && now >= this.collectorNone && now - this.collectorNone < COLLECTOR_RETRY_MS) return Promise.resolve();
 		if (!this.collectorMay) this.collectorMay = L.resolveDefault(callAccess('access-group', 'luci-app-vantage-aps-view', 'read'), false);
 		var call = this.collectorCall = this.collectorMay.then(function(may) {
+			self.collectorPerm = may === true;
 			if (may !== true) return { none: true };
 			return callCollector().then(function(v) { return { v: v }; }, function(e) { return { none: /Object not found/.test(String(e && e.message)) }; });
 		}).then(function(a) {
@@ -3119,7 +3121,7 @@ return view.extend(Object.assign({
 	/* ----------------------------------------------------------- system */
 
 	buildSystem: function() {
-		var el = this.el;
+		var self = this, el = this.el;
 		el.sysUptime = E('span', { 'class': 'vt-hint vt-tn' });
 		el.cpuVal = E('span', { 'class': 'vt-big vt-tn' });
 		el.cpuCores = E('div', { 'class': 'vt-cores' });
@@ -3132,6 +3134,8 @@ return view.extend(Object.assign({
 		el.swap = E('div', { 'class': 'vt-swap' });
 		el.storage = E('div', { 'class': 'vt-storage' });
 		el.fw = E('div', { 'class': 'vt-fw' });
+		el.supportBtn = E('button', { 'type': 'button', 'class': 'vt-btn vt-btn-ghost vt-support-open',
+			'click': function() { self.openDrawer('support', 'support'); } }, [ _('Support summary') ]);
 		el.sysCrash = E('div', { 'class': 'vt-hint vt-sys-crash' });
 		return this.foldable('sys', E('section', { 'class': 'vt-tile vt-sys', 'aria-label': _('System') }, [
 			tileHead('cpu', _('System'), [ el.sysUptime, this.foldButton('sys', _('Show or hide system details')) ]),
@@ -3153,7 +3157,7 @@ return view.extend(Object.assign({
 				el.memHead, el.memBar, el.memLegend, el.swap
 			]),
 			E('div', { 'class': 'vt-sys-store' }, [ E('span', { 'class': 'vt-label' }, [ _('Storage') ]), el.storage ]),
-			el.fw
+			E('div', { 'class': 'vt-fw-foot' }, [ el.fw, el.supportBtn ])
 		]));
 	},
 
