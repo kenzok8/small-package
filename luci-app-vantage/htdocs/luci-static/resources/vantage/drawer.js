@@ -777,7 +777,7 @@ var METHODS = {
 	   line, and said to be down when it is no line any more (never
 	   another interface under its name) */
 	drawerUplink: function(id) {
-		var m = this.m, st = this.st, lines = m.uplinks || [];
+		var self = this, m = this.m, st = this.st, lines = m.uplinks || [];
 		var up = id ? lines.filter(function(x) { return x.iface === id; })[0] : m.uplink;
 		var r = up && up === m.uplink ? st.uplinkRate : model.lineRate(up, st.devRates);
 		var hist = up ? st.hist.net[lineKey(up)] : null, several = lines.length > 1;
@@ -826,7 +826,12 @@ var METHODS = {
 					kv(_('Interface up for'), up.uptime != null ? fmt.duration(up.uptime) : fmt.DASH),
 					/* a full-tunnel VPN over this line: ordinary traffic goes through it */
 					up.tunnel ? kv(_('Tunnel'), up.tunnel.iface + (up.tunnel.proto ? ' · ' + up.tunnel.proto : '')) : '',
-					up.tunnel ? kv(_('In the tunnel'), tunR ? '↓ ' + fmt.bits(tunR.rx) + ' · ↑ ' + fmt.bits(tunR.tx) : fmt.DASH) : ''
+					up.tunnel ? kv(_('In the tunnel'), tunR ? '↓ ' + fmt.bits(tunR.rx) + ' · ↑ ' + fmt.bits(tunR.tx) : fmt.DASH) : '',
+					m.proxies && m.proxies.length ? kv(_('Proxies'), m.proxies.map(function(p) {
+						var state = p.running ? _('running', 'vantage') : _('stopped', 'vantage');
+						var link = p.page ? self.pageLink(p.page, p.name) : '';
+						return E('div', { 'class': 'vt-dproxy' }, [ link || E('span', {}, [ p.name ]), ' ', E('small', {}, [ state ]) ]);
+					})) : ''
 				]) ]),
 				this.section(_('Addresses'), [ E('dl', { 'class': 'vt-kvs' }, [
 					kv(_('IPv4'), up.ipv4.length ? up.ipv4.map(this.addrLine, this) : fmt.DASH, true),
