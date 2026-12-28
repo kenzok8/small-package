@@ -1,0 +1,35 @@
+#!/usr/bin/ucode
+'use strict';
+import { stdin } from 'fs';
+import { methods, main, home } from '../ike-manager/compat.uc';
+import { acquire, command, message, require } from '../ike-manager/runtime.uc';
+
+if (length(ARGV) == 1 && ARGV[0] == 'list') {
+    print(sprintf('%J', methods));
+    exit(0);
+}
+
+let cli = length(ARGV) == 1 && index(['boot','rebind'], ARGV[0]) >= 0;
+let op = cli ? ARGV[0] : ARGV[1], q = {}, result, lock;
+try {
+    require(cli || (length(ARGV) == 2 && ARGV[0] == 'call' && op in methods), '参数错误');
+    if (!cli) {
+        let raw = stdin.read('line') || '{}';
+        require(length(raw) <= 16384, '请求过大');
+        q = json(raw);
+        require(type(q) == 'object', '请求无效');
+    }
+    lock = acquire(home);
+    result = main(op, q);
+} catch (e) {
+    result = {error:message(e)};
+}
+if (lock) lock.close();
+if (op != 'status') {
+    let audit = 'op=' + (cli || op in methods ? op : 'invalid') + ' result=' + (result.error ? 'failed' : 'ok');
+    if ((op == 'user' || op == 'remove') && type(q?.name) == 'string' &&
+        match(q.name, /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,39}$/))
+        audit += ' user=' + q.name;
+    try { command(['logger','-t','ike-compat',audit], 2000); } catch (ignored) {}
+}
+print(sprintf('%J', result));

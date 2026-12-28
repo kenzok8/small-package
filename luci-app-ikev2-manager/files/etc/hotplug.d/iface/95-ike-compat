@@ -1,0 +1,9 @@
+case "$ACTION" in
+    ifup|ifupdate)
+        if [ -s /etc/ike-manager/compat.json ] &&
+           [ ! -d /var/run/ike-manager-installing ] &&
+           /usr/libexec/ike-manager/package check; then
+            /usr/libexec/rpcd/ike.compat rebind >/dev/null 2>&1 </dev/null &
+        fi
+        ;;
+esac

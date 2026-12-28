@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "ikev2-manager",
+  "name": "IPsec VPN 管理",
+  "staticRoot": "/usr/share/ikev2-manager",
+  "desktop": {
+    "mode": "builtin",
+    "component": "LuciContainer",
+    "props": {
+      "initialPath": "/cgi-bin/luci/admin/vpn/ipsec",
+      "contentOnly": true,
+      "isolation": "scoped-dom-css",
+      "mountIds": ["root", "app"],
+      "hideChrome": true,
+      "preloadScripts": ["/luci-static/linkeasefull-embed/embed-prelude.js"],
+      "preloadStyles": ["/luci-static/linkeasefull-embed/embed.css"]
+    }
+  },
+  "standalone": {"url": "/cgi-bin/luci/admin/vpn/ipsec"},
+  "window": {"width": 1024, "height": 740, "singleton": true},
+  "capabilities": ["ikev2-manager", "openwrt", "luci", "network"],
+  "categories": ["network", "service", "openwrt"]
+}

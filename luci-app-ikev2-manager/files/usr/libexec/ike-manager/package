@@ -1,0 +1,113 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Called by package hooks. Never invoke apk/opkg while its lock is held.
+set -eu
+umask 077
+[ -z "${IPKG_INSTROOT:-}" ] && [ "${IPKG_NO_SCRIPT:-}" != 1 ] || exit 0
+state=/etc/ike-manager
+hold=/var/run/ike-manager-installing
+
+fail() {
+    echo "IPsec VPN Manager: $*" >&2
+    logger -t ike-manager -p daemon.err "$*" || :
+    exit 1
+}
+
+check_state() {
+    [ ! -L "$state" ] || fail 'Unexpected state directory link'
+    for file in state.json compat.json; do
+        [ ! -L "$state/$file" ] || fail "Unexpected link: $file"
+        if [ -e "$state/$file" ]; then
+            [ -f "$state/$file" ] && [ -s "$state/$file" ] || fail "Invalid $file"
+        fi
+    done
+    if [ -s /etc/swanctl/conf.d/ike-compat.conf ] && [ ! -s "$state/compat.json" ]; then
+        fail 'Missing compat.json. Restore a complete backup first.'
+    fi
+    if [ ! -s "$state/state.json" ]; then
+        for kind in private x509 x509ca x509crl; do
+            [ ! -s "/etc/swanctl/$kind/ike-manager.pem" ] ||
+                fail 'Missing state.json. Restore a complete backup first.'
+        done
+        if [ -s "$state/compat.json" ] && [ "$(jsonfilter -i "$state/compat.json" -e '@.v2')" = true ]; then
+            fail 'Missing state.json for IKEv2. Restore a complete backup first.'
+        fi
+    fi
+}
+
+wait_rpc() {
+    for n in $(seq 0 30); do
+        objects=$(ubus -t 3 list 2>/dev/null) || objects=
+        missing=
+        for obj in ike.setup ike.manager ike.compat; do
+            echo "$objects" | grep -Fxq "$obj" || missing="$missing $obj"
+        done
+        [ -n "$missing" ] || return 0
+        [ "$n" -lt 30 ] || fail "rpcd not ready:$missing"
+        sleep 1
+    done
+}
+
+activate() {
+    check_state
+    /etc/init.d/swanctl enable
+    /etc/init.d/swanctl running || /etc/init.d/swanctl start
+    n=0
+    until stats=$(swanctl --stats 2>/dev/null); do
+        [ "$n" -lt 15 ] || fail 'charon not ready, check logread'
+        n=$((n+1))
+        sleep 1
+    done
+    echo "$stats" | grep -q xauth-generic ||
+        fail 'Schedule a swanctl restart for the new plugins, then retry package install'
+    if [ -s "$state/state.json" ]; then
+        reply=$(echo '{}' | /usr/libexec/rpcd/ike.manager call refresh)
+        [ "$(echo "$reply" | jsonfilter -e '@.loaded')" = true ] ||
+            fail 'CRL publication not confirmed. Check system time and credentials.'
+    fi
+    if [ -s "$state/compat.json" ]; then
+        if [ "$(jsonfilter -i "$state/compat.json" -e '@.l2tp')" = true ] &&
+            { /etc/init.d/xl2tpd enabled || /etc/init.d/xl2tpd running; }; then
+            fail 'Independent xl2tpd detected. Resolve the UDP 1701 conflict before retrying.'
+        fi
+        reply=$(/usr/libexec/rpcd/ike.compat boot)
+        [ "$(echo "$reply" | jsonfilter -e '@.ok')" = true ] ||
+            fail 'Check network bindings, firewall and swanctl'
+    fi
+    /etc/init.d/ike-compat enable
+    /etc/init.d/ike-pki enable
+    [ ! -d "$hold" ] || rmdir "$hold"
+    if /etc/init.d/ike-pki running; then
+        /etc/init.d/ike-pki restart
+    else
+        /etc/init.d/ike-pki start
+    fi
+    rm -f /tmp/luci-indexcache*
+    /etc/init.d/rpcd restart
+    wait_rpc
+}
+
+case "${1:-}" in
+    check) check_state ;;
+    install) activate ;;
+    ready) [ ! -d "$hold" ] || fail 'Installation incomplete'; wait_rpc ;;
+    remove)
+        [ "${PKG_UPGRADE:-0}" != 1 ] || exit 0
+        # OpenWrt default_prerm may already have stopped these private services.
+        mkdir -p "$hold"
+        for service in ike-compat ike-pki; do
+            if "/etc/init.d/$service" running; then
+                "/etc/init.d/$service" stop
+            fi
+        done
+        if ! /usr/libexec/rpcd/ike.setup retire; then
+            rmdir "$hold" || :
+            /etc/init.d/ike-pki enable || :
+            /etc/init.d/ike-compat enable || :
+            /etc/init.d/ike-pki start || :
+            fail 'Retirement failed. Check the managed VPN configuration before removal.'
+        fi
+        # Keep hotplug suspended until postrm, after the files are gone.
+        ;;
+    *) echo "Usage: $0 check|install|ready|remove" >&2; exit 2 ;;
+esac

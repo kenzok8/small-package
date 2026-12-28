@@ -135,7 +135,8 @@
 		var running = (st.rebuild_running === true);
 		var sig = [st.mounted, st.pid, st.runtime, st.mem, st.cache_used_mb,
 		           st.cache_blocks, st.cache_dirs, st.rebuild_running, st.rebuild_op,
-		           st.rebuild_done, st.rebuild_files, st.rebuild_cur, st.rebuild_elapsed].join('|');
+		           st.rebuild_done, st.rebuild_files, st.rebuild_cur, st.rebuild_elapsed,
+		           st.vip, st.vip_expires, st.cap_used, st.cap_total, st.cap_pct].join('|');
 		if (sig === qm_last_sig) return;   // 无变化，不重绘
 		qm_last_sig = sig;
 
@@ -153,6 +154,11 @@
 		qm_set_text('qm_cache_used', qm_fmt(st.cache_used_mb) + ' MB');
 		qm_set_text('qm_cache_blocks', st.cache_blocks);
 		qm_set_text('qm_cache_dirs', st.cache_dirs);
+		qm_set_text('qm_vip', st.vip);
+		qm_set_text('qm_vip_exp', st.vip_expires);
+		qm_set_text('qm_cap_used', st.cap_used);
+		qm_set_text('qm_cap_total', st.cap_total);
+		qm_set_text('qm_cap_pct', st.cap_pct);
 		var t = document.getElementById('qm_poll_time');
 		if (t) t.textContent = new Date().toLocaleTimeString();
 
@@ -286,6 +292,25 @@
 						— <%:请先到「配置」页填写%>
 					</span>
 				<% end %>
+			</div>
+		</div>
+
+		<div class="qm-row">
+			<div class="qm-label"><%:会员等级%></div>
+			<div class="qm-value">
+				<span id="qm_vip"><%=pcdata(vip)%></span>
+				<span class="qm-sub" style="display:inline">
+					<%:到期%> <span id="qm_vip_exp"><%=pcdata(vip_expires)%></span>
+				</span>
+			</div>
+		</div>
+
+		<div class="qm-row">
+			<div class="qm-label"><%:网盘容量%></div>
+			<div class="qm-value">
+				<span id="qm_cap_used"><%=pcdata(cap_used)%></span> /
+				<span id="qm_cap_total"><%=pcdata(cap_total)%></span>
+				<span class="qm-sub" style="display:inline">(<span id="qm_cap_pct"><%=pcdata(cap_pct)%></span>)</span>
 			</div>
 		</div>
 

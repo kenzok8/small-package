@@ -1,0 +1,51 @@
+{
+  "admin/vpn/ike-manager": {
+    "order": 85,
+    "action": {
+      "type": "view",
+      "path": "ike-tabs"
+    },
+    "depends": {
+      "acl": [
+        "ike-manager"
+      ]
+    }
+  },
+  "admin/vpn/ike-compat": {
+    "order": 86,
+    "action": {
+      "type": "view",
+      "path": "ike-tabs"
+    },
+    "depends": {
+      "acl": [
+        "ike-manager"
+      ]
+    }
+  },
+  "admin/vpn/ike-setup": {
+    "order": 84,
+    "action": {
+      "type": "view",
+      "path": "ike-tabs"
+    },
+    "depends": {
+      "acl": [
+        "ike-manager"
+      ]
+    }
+  },
+  "admin/vpn/ipsec": {
+    "order": 84,
+    "action": {
+      "type": "view",
+      "path": "ike-tabs"
+    },
+    "depends": {
+      "acl": [
+        "ike-manager"
+      ]
+    },
+    "title": "IPsec VPN 管理"
+  }
+}

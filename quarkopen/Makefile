@@ -7,14 +7,14 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=quarkopen
-PKG_VERSION:=1.4.6
+PKG_VERSION:=1.4.7
 PKG_RELEASE:=2
 PKG_LICENSE:=MIT
 PKG_MAINTAINER:=LyricsGod
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/LyricsGod/luci-app-quarkopen.git
-PKG_SOURCE_VERSION:=33a63145832d0ff3ce182cca03e289dfaa76e1a9
+PKG_SOURCE_VERSION:=e8e7c91020e7b54f0b0abcfab1d3fbd682fc80ec
 
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)
 

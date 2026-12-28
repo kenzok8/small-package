@@ -1,0 +1,54 @@
+{
+  "ike-manager": {
+    "description": "IKEv2 客户端与签发管理",
+    "read": {
+      "ubus": {
+        "ike.manager": [
+          "status",
+          "list"
+        ],
+        "ike.compat": [
+          "status"
+        ],
+        "ike.setup": [
+          "status"
+        ]
+      }
+    },
+    "write": {
+      "ubus": {
+        "ike.manager": [
+          "inspect",
+          "apply",
+          "server",
+          "renew",
+          "refresh",
+          "init",
+          "delete",
+          "issue",
+          "export",
+          "revoke",
+          "backup",
+          "disconnect"
+        ],
+        "ike.compat": [
+          "disconnect",
+          "configure",
+          "releasePort",
+          "user",
+          "remove"
+        ],
+        "ike.setup": [
+          "save",
+          "backup",
+          "begin",
+          "append",
+          "read",
+          "preview",
+          "restore",
+          "discard"
+        ]
+      }
+    }
+  }
+}

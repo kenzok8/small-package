@@ -1,0 +1,105 @@
+#!/usr/bin/ucode
+'use strict';
+import * as fs from 'fs';
+import { acquire, read, run, request, command, require, message } from '../ike-manager/runtime.uc';
+import { home, state, config, profile, detected, retire, portState } from '../ike-manager/compat.uc';
+import { configure, recoverData } from '../ike-manager/identity.uc';
+import { transfer, backup, unpack, clearTransfers } from '../ike-manager/transfers.uc';
+
+const lib = fs.dirname(sourcepath()) + '/../ike-manager';
+const methods = {
+    status:{checkPort:false}, save:{takeover:'', host:'', address:'', out:'', internet:false, home:false, lan:'', dns:'',
+                     pool:'', lpool:'', xpool:'', v2:false, xauth:false, l2tp:false,
+                     psk:'', name:'', password:'', profile:''},
+    backup:{}, begin:{}, append:{token:'', data:'', offset:0}, read:{token:'', offset:0},
+    preview:{token:'', key:''}, restore:{token:'', key:'', digest:''}, discard:{token:''}
+};
+
+function network() {
+    try {
+        let interfaces = [];
+        let raw = json(run(['ubus','call','network.interface','dump'], 4000));
+        for (let i in raw.interface)
+            push(interfaces, {interface:i.interface, l3_device:i.l3_device, up:i.up, 'dns-server':i['dns-server']});
+        let addresses = run(['ip','-4','addr','show'], 4000);
+        return request(['ucode', lib + '/network.uc', 'defaults'], {interfaces, addresses}, 4000);
+    } catch (e) { return {devices:[], wan:'', lan:'', resolver:''}; }
+}
+
+function status() {
+    let c = config(), raw = read(home + '/state.json', 16777216);
+    let result = {profile:profile(c), access:c.access, hasPsk:!!c.psk, accounts:length(keys(c.users)),
+                  network:network(), detected:detected(), initialized:raw != null,
+                  configured:!!fs.lstat(state), host:raw ? json(raw).host : ''};
+    for (let key in ['v2','l2tp','xauth','listen','address','pool','lpool','xpool','dns','out'])
+        result[key] = c[key] ?? '';
+    return result;
+}
+
+function candidate(q) {
+    let c = config();
+    for (let key in ['v2','xauth','l2tp','out','dns','pool','lpool','xpool']) c[key] = q[key];
+    require('internet' in q && 'home' in q && 'lan' in q, '请刷新向导后重试');
+    c.access = {internet:q.internet, home:q.home, lan:q.lan};
+    c.listen = c.address = q.address;
+    if (q.profile) {
+        require(type(q.profile) == 'string' && length(q.profile) < 2048, '高级设置过长');
+        c.profile = json(q.profile);
+    }
+    if (q.psk) c.psk = q.psk;
+    if (q.name) {
+        require(type(q.name) == 'string' && !(q.name in c.users), '用户已存在，请在兼容协议管理页编辑');
+        c.users[q.name] = {password:q.password, xauth:c.xauth, l2tp:c.l2tp};
+    }
+    return {config:c, host:q.host, takeover:q.takeover};
+}
+
+function main(op, q) {
+    if (op == 'status') {
+        if (q.checkPort === true) return config().l2tp ? {} : portState();
+        return status();
+    }
+    if (op == 'retire') {
+        clearTransfers();
+        return retire();
+    }
+    if (index(['begin','read','append','discard'], op) >= 0) return transfer(op, q);
+    if (op == 'backup') {
+        let raw = read(home + '/state.json', 16777216);
+        require(raw != null || fs.lstat(state), '没有可备份的配置');
+        let db = raw == null ? null : json(raw);
+        require(raw == null || type(db) == 'object', '证书状态无效');
+        return backup(lib + '/ike-archive', db, config());
+    }
+    if (op == 'save') return configure(candidate(q));
+    require(op == 'preview' || op == 'restore', '未知操作');
+    let restore = op == 'restore';
+    let result = recoverData(unpack(lib + '/ike-archive', q, restore), restore);
+    if (restore) transfer('discard', q);
+    return result;
+}
+
+if (length(ARGV) == 1 && ARGV[0] == 'list') {
+    print(sprintf('%J', methods));
+    exit(0);
+}
+let cli = length(ARGV) == 1 && ARGV[0] == 'retire';
+let op = cli ? 'retire' : ARGV[1], result, lock;
+try {
+    require(cli || (ARGV[0] == 'call' && length(ARGV) == 2 && op in methods), '参数错误');
+    let raw = cli ? '{}' : (fs.stdin.read('line') || '{}');
+    require(length(raw) <= 65536, '请求过大');
+    let q = json(raw);
+    require(type(q) == 'object', '请求无效');
+    lock = acquire(home);
+    result = main(op, q);
+} catch (e) {
+    result = {error:message(e)};
+}
+if (lock) lock.close();
+if (index(['status','read','append','discard','begin'], op) < 0) {
+    let audit = 'op=' + (cli || op in methods ? op : 'invalid') + ' result=' + (result.error ? 'failed' : 'ok');
+    try { command(['logger','-t','ike-setup',audit], 2000); } catch (ignored) {}
+}
+print(sprintf('%J', result));
+if (cli && result.error) exit(1);

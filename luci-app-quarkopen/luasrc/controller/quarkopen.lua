@@ -434,6 +434,68 @@ local function fill_proc(d, secs)
 	end
 end
 
+-- ------------------------------------------------------------ 会员 / 容量
+-- 后端（fs_capacity）会把 /open/v1/user/get_vip_info 的结果写到 CAP_FILE，
+-- 状态页只读这个小文件再翻译成中文，不联网、也不额外打夸克 API。
+local CAP_FILE = "/var/run/quarkopen.capacity.json"
+
+local VIP_LABELS = {
+	NORMAL    = "普通用户",
+	-- open API 的 vip_type 只给 "VIP"：夸克网盘的会员（VIP）档。
+	-- 88VIP 领取的联名会员也报 VIP（网页端 member_type=EXP_SVIP），
+	-- open API 区分不了「普通会员 VIP」和「88VIP 联名版」，统一标为普通会员 VIP。
+	VIP       = "普通会员VIP",
+	SVIP      = "超级会员 SVIP",
+	SUPER_VIP = "超级会员 SVIP",
+	SVIP_PLUS = "超级会员 SVIP+",
+	["SVIP+"] = "超级会员 SVIP+",
+	EXP_SVIP  = "88VIP",
+	Z_VIP     = "SVIP+",
+}
+
+local function fmt_bytes(n)
+	n = tonumber(n)
+	if not n or n <= 0 then return "-" end
+	local units = { "B", "KiB", "MiB", "GiB", "TiB", "PiB" }
+	local i = 1
+	while n >= 1024 and i < #units do
+		n = n / 1024
+		i = i + 1
+	end
+	if i == 1 then return string.format("%d %s", n, units[i]) end
+	return string.format("%.2f %s", n, units[i])
+end
+
+local function read_capacity()
+	local raw = fs.readfile(CAP_FILE)
+	if not raw or raw == "" then return nil end
+	local ok, j = pcall(function() return require("luci.jsonc").parse(raw) end)
+	if not ok or type(j) ~= "table" then return nil end
+	return j
+end
+
+local function fill_capacity(d)
+	local c = read_capacity()
+	if not c then
+		d.vip_type, d.vip, d.vip_expires = "", "-", "-"
+		d.cap_used, d.cap_total, d.cap_pct = "-", "-", "-"
+		return
+	end
+	local vt = tostring(c.vip_type or "")
+	d.vip_type = vt
+	d.vip = VIP_LABELS[string.upper(vt)] or (vt ~= "" and vt or "-")
+	local exp = tonumber(c.expires_in)
+	if exp and exp > 0 then
+		d.vip_expires = os.date("%Y-%m-%d", math.floor(exp / 1000))
+	else
+		d.vip_expires = "-"
+	end
+	local used, total = tonumber(c.used) or 0, tonumber(c.capacity) or 0
+	d.cap_used  = fmt_bytes(used)
+	d.cap_total = fmt_bytes(total)
+	d.cap_pct   = (total > 0) and string.format("%.1f%%", used * 100 / total) or "-"
+end
+
 -- ---------------------------------------------------------------- 状态采集
 -- 整页渲染用。所有外部命令统一走 sh_timeout（默认 3 秒）。
 -- take_flash：只有 status / logview 页面才取一次性提示；
@@ -453,6 +515,8 @@ local function collect(take_flash)
 	d.has_app    = (uci_get("app_id", "") ~= "")
 	d.has_key    = (uci_get("sign_key", "") ~= "")
 	d.use_online = uci_get("use_online_api", "1")
+
+	fill_capacity(d)
 
 	-- /proc/mounts 判断是否已挂载，不依赖 mount 命令
 	local line = sh_to([[awk -v mp=]] .. q(d.mountpoint) .. [[ ' $2==mp{print $3"|"$4; exit}' /proc/mounts 2>/dev/null]], 3)
@@ -606,6 +670,8 @@ local function collect_light()
 
 	fill_proc(d, 2)
 
+	fill_capacity(d)
+
 	-- 重建进度（后端读本地状态文件，不走网络）
 	local rstat = sh_to(BIN .. [[ cachestatus 2>/dev/null]], 2)
 	for k, v in pairs(parse_rebuild(rstat)) do d[k] = v end
@@ -705,6 +771,11 @@ function action_status_json()
 		rebuild_failed    = d.rebuild_failed,
 		rebuild_updated   = d.rebuild_updated,
 		rebuild_unchanged = d.rebuild_unchanged,
+		vip               = d.vip,
+		vip_expires       = d.vip_expires,
+		cap_used          = d.cap_used,
+		cap_total         = d.cap_total,
+		cap_pct           = d.cap_pct,
 	}
 	http.prepare_content("application/json; charset=utf-8")
 	local jsonc = require("luci.jsonc")
