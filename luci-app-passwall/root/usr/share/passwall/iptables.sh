@@ -149,7 +149,7 @@ insert_rule_after() {
 
 RULE_LAST_INDEX() {
 	[ $# -ge 3 ] || {
-		log_i18n 0 "Invalid index listing method for %s. Aborting." "iptables"
+		log_i18n 1 "Incorrect index listing method (%s), execution terminated!" "iptables"
 		return 1
 	}
 	local ipt_tmp="${1}"; shift
@@ -191,7 +191,7 @@ get_jump_ipt() {
 }
 
 load_acl() {
-	{ [ "$ENABLED_ACLS" = "1" ] || { [ "$ENABLED_DEFAULT_ACL" = "1" ] && [ "$CLIENT_PROXY" = "1" ]; }; } && log_i18n 2 "Access control"
+	{ [ "$ENABLED_ACLS" = "1" ] || { [ "$ENABLED_DEFAULT_ACL" = "1" ] && [ "$CLIENT_PROXY" = "1" ]; }; } && log_i18n 1 "Access Control:"
 	[ "$ENABLED_ACLS" = 1 ] && {
 		acl_app
 		for sid in $(ls -F ${TMP_ACL_PATH} | grep '/$' | awk -F '/' '{print $1}' | grep -v 'default'); do
@@ -294,45 +294,45 @@ load_acl() {
 					[ -z "${device}" ] && [ -d "/sys/class/net/${interface}" ] && device="${interface}"
 					[ -z "${device}" ] && device="${interface}"
 					_ipt_source="-i ${device} "
-					msg="$(i18n "Source interface [%s]," "${device}") "
+					msg="$(i18n "Source iface [%s]," "${device}")"
 				else
-					msg="$(i18n "All source interfaces,") "
+					msg="$(i18n "Source iface [%s]," "$(i18n "All")")"
 				fi
 				if [ -n "$(echo ${i} | grep '^iprange:')" ]; then
 					_iprange=$(echo ${i} | sed 's#iprange:##g')
 					_ipt_source=$(factor ${_iprange} "${_ipt_source}-m iprange --src-range")
-					msg="${msg}IP range[${_iprange}], "
+					msg="${msg}$(i18n "IP range [%s]," "${_iprange}")"
 					_ipv4="1"
 					unset _iprange
 				elif [ -n "$(echo ${i} | grep '^ipset:')" ]; then
 					_ipset=$(echo ${i} | sed 's#ipset:##g')
-					msg="${msg}IPset[${_ipset}], "
+					msg="${msg}IPset$(i18n "[%s]," "${_ipset}")"
 					ipset -q list ${_ipset} >/dev/null
 					if [ $? -eq 0 ]; then
 						_ipt_source="${_ipt_source}-m set --match-set ${_ipset} src"
 						unset _ipset
 					else
-						log_i18n 2 "[%s] Skipping missing source: %s" "$remarks" "${msg}"
+						log 2 "$(i18n "[%s]," "${remarks}")${msg}$(i18n "Does not exist, ignore.")"
 						unset _ipset
 						continue
 					fi
 				elif [ -n "$(echo ${i} | grep '^ip:')" ]; then
 					_ip=$(echo ${i} | sed 's#ip:##g')
 					_ipt_source=$(factor ${_ip} "${_ipt_source}-s")
-					msg="${msg}IP[${_ip}], "
+					msg="${msg}IP$(i18n "[%s]," "${_ip}")"
 					_ipv4="1"
 					unset _ip
 				elif [ -n "$(echo ${i} | grep '^mac:')" ]; then
 					_mac=$(echo ${i} | sed 's#mac:##g')
 					_ipt_source=$(factor ${_mac} "${_ipt_source}-m mac --mac-source")
-					msg="${msg}MAC[${_mac}], "
+					msg="${msg}MAC$(i18n "[%s]," "${_mac}")"
 					unset _mac
 				elif [ -n "$(echo ${i} | grep '^any')" ]; then
-					msg="$(i18n "%sall devices," "${msg}") "
+					msg="${msg}$(i18n "All device,")"
 				else
 					continue
 				fi
-				msg="[$remarks], ${msg}"
+				msg="$(i18n "[%s]," "${remarks}")${msg}"
 
 				ipt_tmp=$ipt_n
 				[ -n "${is_tproxy}" ] && ipt_tmp=$ipt_m
@@ -341,11 +341,11 @@ load_acl() {
 					if ! has_1_65535 "$tcp_no_redir_ports"; then
 						[ "$_ipv4" != "1" ] && add_port_rules "$ip6t_m -A PSW $(comment "$remarks") ${_ipt_source} -p tcp" $tcp_no_redir_ports "-j RETURN" 2>/dev/null
 						add_port_rules "$ipt_tmp -A PSW $(comment "$remarks") ${_ipt_source} -p tcp" $tcp_no_redir_ports "-j RETURN"
-						log_i18n 5 "%sBypass the proxy for %s ports [%s]" "${msg}" "TCP" "${tcp_no_redir_ports}"
+						log 2 "${msg}$(i18n "not proxy %s port [%s]" "TCP" "${tcp_no_redir_ports}")"
 					else
 						#结束时会return，无需加多余的规则。
 						unset tcp_port
-						log_i18n 5 "%sBypass the proxy for all %s ports" "${msg}" "TCP"
+						log 2 "${msg}$(i18n "not proxy all %s" "TCP")"
 					fi
 				}
 
@@ -353,11 +353,11 @@ load_acl() {
 					if ! has_1_65535 "$udp_no_redir_ports"; then
 						[ "$_ipv4" != "1" ] && add_port_rules "$ip6t_m -A PSW $(comment "$remarks") ${_ipt_source} -p udp" $udp_no_redir_ports "-j RETURN" 2>/dev/null
 						add_port_rules "$ipt_m -A PSW $(comment "$remarks") ${_ipt_source} -p udp" $udp_no_redir_ports "-j RETURN"
-						log_i18n 5 "%sBypass the proxy for %s ports [%s]" "${msg}" "UDP" "${udp_no_redir_ports}"
+						log 2 "${msg}$(i18n "not proxy %s port [%s]" "UDP" "${udp_no_redir_ports}")"
 					else
 						#结束时会return，无需加多余的规则。
 						unset udp_port
-						log_i18n 5 "%sBypass the proxy for all %s ports" "${msg}" "UDP"
+						log 2 "${msg}$(i18n "not proxy all %s" "UDP")"
 					fi
 				}
 
@@ -421,7 +421,7 @@ load_acl() {
 					$ip6t_n -A PSW_DNS $(comment "$remarks") -p udp ${_ipt_source} --dport 53 -j REDIRECT --to-ports ${dns_redirect} 2>/dev/null
 					$ipt_n -A PSW_DNS $(comment "$remarks") -p tcp ${_ipt_source} --dport 53 -j REDIRECT --to-ports ${dns_redirect}
 					$ip6t_n -A PSW_DNS $(comment "$remarks") -p tcp ${_ipt_source} --dport 53 -j REDIRECT --to-ports ${dns_redirect} 2>/dev/null
-					[ -z "$(get_cache_var "ACL_${sid}_default")" ] && log_i18n 5 "%sNode differs from the global setting. Redirecting DNS to a dedicated server [%s]." "${msg}" "${dns_redirect}"
+					[ -z "$(get_cache_var "ACL_${sid}_default")" ] && log 2 "${msg}$(i18n "DNS will redirected to the dedicated DNS server [%s]." "${dns_redirect}")"
 				fi
 
 				[ -n "$tcp_port" ] || [ -n "$udp_port" ] && {
@@ -476,7 +476,7 @@ load_acl() {
 
 				[ -n "$tcp_port" ] && {
 					if [ -n "${tcp_proxy_mode}" ]; then
-						msg2="$(i18n "%sProxy %s through node [%s]" "${msg}" "TCP" "$node_remark")"
+						msg2="${msg}$(i18n "Use the %s node [%s]" "TCP" "$node_remark")"
 						if [ -n "${is_tproxy}" ]; then
 							msg2="${msg2}(TPROXY:${tcp_port})"
 							ipt_tmp=$ipt_m
@@ -524,7 +524,7 @@ load_acl() {
 					else
 						msg2="$(i18n "%sBypass the proxy for %s" "${msg}" "TCP")"
 					fi
-					log 5 "${msg2}"
+					log 2 "${msg2}"
 				}
 
 				[ "$_ipv4" != "1" ] && $ip6t_m -A PSW $(comment "$remarks") ${_ipt_source} -p tcp -j RETURN 2>/dev/null
@@ -532,7 +532,7 @@ load_acl() {
 
 				[ -n "$udp_port" ] && {
 					if [ -n "${udp_proxy_mode}" ]; then
-						msg2="$(i18n "%sProxy %s through node [%s]" "${msg}" "UDP" "$node_remark")"
+						msg2="${msg}$(i18n "Use the %s node [%s]" "UDP" "$node_remark")"
 						msg2="${msg2}(TPROXY:${udp_port})"
 
 						[ "${use_fakedns}" = "1" ] && $ipt_m -A PSW $(comment "$remarks") -p udp ${_ipt_source} -d $FAKE_IP -j PSW_RULE
@@ -555,7 +555,7 @@ load_acl() {
 					else
 						msg2="$(i18n "%sBypass the proxy for %s" "${msg}" "UDP")"
 					fi
-					log 5 "${msg2}"
+					log 2 "${msg2}"
 				}
 				[ "$_ipv4" != "1" ] && $ip6t_m -A PSW $(comment "$remarks") ${_ipt_source} -p udp -j RETURN 2>/dev/null
 				$ipt_m -A PSW $(comment "$remarks") ${_ipt_source} -p udp -j RETURN
@@ -575,10 +575,10 @@ load_acl() {
 			add_port_rules "$ip6t_m -A PSW $(comment "默认") -p tcp" $TCP_NO_REDIR_PORTS "-j RETURN"
 			add_port_rules "$ipt_tmp -A PSW $(comment "默认") -p tcp" $TCP_NO_REDIR_PORTS "-j RETURN"
 			if ! has_1_65535 "$TCP_NO_REDIR_PORTS"; then
-				log_i18n 5 "%sBypass the proxy for %s ports [%s]" "${msg}" "TCP" "${TCP_NO_REDIR_PORTS}"
+				log 2 "${msg}$(i18n "not proxy %s port [%s]" "TCP" "${TCP_NO_REDIR_PORTS}")"
 			else
 				unset TCP_PROXY_MODE
-				log_i18n 5 "%sBypass the proxy for all %s ports" "${msg}" "TCP"
+				log 2 "${msg}$(i18n "not proxy all %s" "TCP")"
 			fi
 		}
 
@@ -586,10 +586,10 @@ load_acl() {
 			add_port_rules "$ip6t_m -A PSW $(comment "默认") -p udp" $UDP_NO_REDIR_PORTS "-j RETURN"
 			add_port_rules "$ipt_m -A PSW $(comment "默认") -p udp" $UDP_NO_REDIR_PORTS "-j RETURN"
 			if ! has_1_65535 "$UDP_NO_REDIR_PORTS"; then
-				log_i18n 5 "%sBypass the proxy for %s ports [%s]" "${msg}" "UDP" "${UDP_NO_REDIR_PORTS}"
+				log 2 "${msg}$(i18n "not proxy %s port [%s]" "UDP" "${UDP_NO_REDIR_PORTS}")"
 			else
 				unset UDP_PROXY_MODE
-				log_i18n 5 "%sBypass the proxy for all %s ports" "${msg}" "UDP"
+				log 2 "${msg}$(i18n "not proxy all %s" "UDP")"
 			fi
 		}
 
@@ -611,7 +611,7 @@ load_acl() {
 			$ipt_n -A PSW_DNS $(comment "默认") -p tcp --dport 53 -j REDIRECT --to-ports ${DNS_REDIRECT}
 			$ip6t_n -A PSW_DNS $(comment "默认") -p tcp --dport 53 -j REDIRECT --to-ports ${DNS_REDIRECT} 2>/dev/null
 			[ "$DNS_REDIRECT" = "53" ] || {
-				log_i18n 5 "%sRedirect DNS to a dedicated server [%s]" "${msg}" "${DNS_REDIRECT}"
+				log 2 "${msg}$(i18n "DNS will redirected to the dedicated DNS server [%s]." "${DNS_REDIRECT}")"
 			}
 		fi
 
@@ -669,9 +669,9 @@ load_acl() {
 		if [ -n "${TCP_PROXY_MODE}" ]; then
 			[ -n "$NODE" ] && {
 				if [ "$(config_get_type $NODE)" = "socks" ]; then
-					msg2="$(i18n "%sProxy TCP through node [Socks configuration (port %s)]" "${msg}" "$(config_n_get $NODE port)")"
+					msg2="${msg}$(i18n "Use the %s node [%s]" "TCP" "$(i18n "Socks configuration (port %s)" "$(config_n_get $NODE port)")")"
 				else
-					msg2="$(i18n "%sProxy %s through node [%s]" "${msg}" "TCP" "$(config_n_get $NODE remarks)")"
+					msg2="${msg}$(i18n "Use the %s node [%s]" "TCP" "$(config_n_get $NODE remarks)")"
 				fi
 				if [ -n "${is_tproxy}" ]; then
 					msg2="${msg2}(TPROXY:${REDIR_PORT})"
@@ -717,7 +717,7 @@ load_acl() {
 					$ip6t_m -A PSW $(comment "默认") -p tcp $(REDIRECT $REDIR_PORT TPROXY)
 				}
 
-				log 5 "${msg2}"
+				log 2 "${msg2}"
 			}
 		fi
 		$ipt_n -A PSW $(comment "默认") -p tcp -j RETURN
@@ -728,9 +728,9 @@ load_acl() {
 		if [ -n "${UDP_PROXY_MODE}" ]; then
 			[ -n "$NODE" ] && {
 				if [ "$(config_get_type $NODE)" = "socks" ]; then
-					msg2="$(i18n "%sProxy UDP through node [Socks configuration (port %s)] (TPROXY:%s)" "${msg}" "$(config_n_get $NODE port)" "${REDIR_PORT}")"
+					msg2="${msg}$(i18n "Use the %s node [%s]" "UDP" "$(i18n "Socks configuration (port %s)" "$(config_n_get $NODE port)")")(TPROXY:${REDIR_PORT})"
 				else
-					msg2="$(i18n "%sProxy UDP through node [%s] (TPROXY:%s)" "${msg}" "$(config_n_get $NODE remarks)" "${REDIR_PORT}")"
+					msg2="${msg}$(i18n "Use the %s node [%s]" "UDP" "$(config_n_get $NODE remarks)")(TPROXY:${REDIR_PORT})"
 				fi
 
 				[ "${USE_FAKEDNS}" = "1" ] && $ipt_m -A PSW $(comment "默认") -p udp -d $FAKE_IP -j PSW_RULE
@@ -751,7 +751,7 @@ load_acl() {
 					$ip6t_m -A PSW $(comment "默认") -p udp $(REDIRECT $REDIR_PORT TPROXY)
 				}
 
-				log 5 "${msg2}"
+				log 2 "${msg2}"
 			}
 		fi
 		$ipt_m -A PSW $(comment "默认") -p udp -j RETURN
@@ -765,7 +765,7 @@ filter_haproxy() {
 		local ip=$(get_host_ip "ipv4" "$(echo $item | awk -F ":" '{print $1}')" 1)
 		[ -n "$ip" ] && ! echo "$ip" | grep -Eq "$EXCLUDE_VPSIP" && ipset -q add $IPSET_VPS $ip
 	done
-	log_i18n 2 "[%s] Added load balancing node IPs to %s [%s] for direct connections." "$?" "ipset" "$IPSET_VPS"
+	log_i18n 1 "Add node to the load balancer is directly connected to %s[%s]." "ipset" "$IPSET_VPS"
 }
 
 filter_vpsip() {
@@ -773,12 +773,12 @@ filter_vpsip() {
 	local ipv4_addrs=$(echo "$vps_addrs" | grep -Eo "$IPv4_REGEX")
 	[ -n "$ipv4_addrs" ] && {
 		echo "$ipv4_addrs" | sed "s/^/add $IPSET_VPS /" | awk '1; END{print "COMMIT"}' | ipset -! -R
-		log_i18n 2 "[%s] Added all %s node addresses to %s [%s] for direct connections." "$?" "IPv4" "ipset" "$IPSET_VPS"
+		log_i18n 1 "Add all %s nodes to %s[%s] direct connection complete." "IPv4" "ipset" "$IPSET_VPS"
 	}
 	local ipv6_addrs=$(echo "$vps_addrs" | grep -Eo "$IPv6_REGEX")
 	[ -n "$ipv6_addrs" ] && {
 		echo "$ipv6_addrs" | sed "s/^/add $IPSET_VPS6 /" | awk '1; END{print "COMMIT"}' | ipset -! -R
-		log_i18n 2 "[%s] Added all %s node addresses to %s [%s] for direct connections." "$?" "IPv6" "ipset" "$IPSET_VPS6"
+		log_i18n 1 "Add all %s nodes to %s[%s] direct connection complete." "IPv6" "ipset" "$IPSET_VPS6"
 	}
 }
 
@@ -908,7 +908,7 @@ add_firewall_rule() {
 	if [ "$BYPASS_NODE" = "0" ]; then
 		local IPSET_VPS=psw_isp_dns IPSET_VPS6=psw_isp_dns6
 	fi
-	log_i18n 0 "Loading %s firewall rules..." "iptables"
+	log_i18n 0 "Starting to load %s firewall rules..." "iptables"
 	set_tproxy_sysctl
 	ipset -! create $IPSET_LOCAL nethash maxelem 1048576
 	ipset -! create $IPSET_WAN nethash maxelem 1048576
@@ -1045,7 +1045,7 @@ add_firewall_rule() {
 		#echolog "处理 ISP DNS 例外..."
 		for ispip in $ISP_DNS; do
 			ipset -! add $IPSET_VPS $ispip
-			log_i18n 2 "[%s] Added ISP %s DNS to %s [%s]: %s" "$?" "IPv4" "ipset" "$IPSET_VPS" "${ispip}"
+			log_i18n 1 "Add ISP %s DNS to the whitelist: %s" "IPv4" "${ispip}"
 		done
 	}
 
@@ -1053,7 +1053,7 @@ add_firewall_rule() {
 		#echolog "处理 ISP IPv6 DNS 例外..."
 		for ispip6 in $ISP_DNS6; do
 			ipset -! add $IPSET_VPS6 $ispip6
-			log_i18n 2 "[%s] Added ISP %s DNS to %s [%s]: %s" "$?" "IPv6" "ipset" "$IPSET_VPS6" "${ispip6}"
+			log_i18n 1 "Add ISP %s DNS to the whitelist: %s" "IPv6" "${ispip6}"
 		done
 	}
 
@@ -1139,11 +1139,11 @@ add_firewall_rule() {
 				$ipt_m -A PSW_OUTPUT -p udp -d ${dns_address} --dport ${dns_port:-53} -j RETURN
 				$ipt_m -A PSW_OUTPUT -p tcp -d ${dns_address} --dport ${dns_port:-53} -j RETURN
 				[ -z "${is_tproxy}" ] && $ipt_n -A PSW_OUTPUT -p tcp -d ${dns_address} --dport ${dns_port:-53} -j RETURN
-				log_i18n 2 "[%s] Added direct DNS to %s: %s:%s" "$?" "iptables" "${dns_address}" "${dns_port:-53}"
+				log_i18n 1 "Add direct DNS to %s: %s" "iptables" "${dns_address}:${dns_port:-53}"
 			else
 				$ip6t_m -A PSW_OUTPUT -p udp -d ${dns_address} --dport ${dns_port:-53} -j RETURN
 				$ip6t_m -A PSW_OUTPUT -p tcp -d ${dns_address} --dport ${dns_port:-53} -j RETURN
-				log_i18n 2 "[%s] Added direct DNS to %s: [%s]:%s" "$?" "iptables" "${dns_address}" "${dns_port:-53}"
+				log_i18n 1 "Add direct DNS to %s: %s" "ip6tables" "[${dns_address}]:${dns_port:-53}"
 			fi
 		done
 	}
@@ -1221,15 +1221,15 @@ add_firewall_rule() {
 			ipt_j="$(REDIRECT $REDIR_PORT)"
 		fi
 
-		msg="$(i18n "[Router],") "
+		msg="$(i18n "[Local],")"
 		[ "$TCP_NO_REDIR_PORTS" != "disable" ] && {
 			add_port_rules "$ipt_tmp -A PSW_OUTPUT -p tcp" $TCP_NO_REDIR_PORTS "-j RETURN"
 			add_port_rules "$ip6t_m -A PSW_OUTPUT -p tcp" $TCP_NO_REDIR_PORTS "-j RETURN"
 			if ! has_1_65535 "$TCP_NO_REDIR_PORTS"; then
-				log_i18n 2 "%sBypass the proxy for %s ports [%s]" "${msg}" "TCP" "${TCP_NO_REDIR_PORTS}"
+				log 2 "${msg}$(i18n "not proxy %s port [%s]" "TCP" "${TCP_NO_REDIR_PORTS}")"
 			else
 				unset LOCALHOST_TCP_PROXY_MODE
-				log_i18n 2 "%sBypass the proxy for all %s ports" "${msg}" "TCP"
+				log 2 "${msg}$(i18n "not proxy all %s" "TCP")"
 			fi
 		}
 
@@ -1237,10 +1237,10 @@ add_firewall_rule() {
 			add_port_rules "$ipt_m -A PSW_OUTPUT -p udp" $UDP_NO_REDIR_PORTS "-j RETURN"
 			add_port_rules "$ip6t_m -A PSW_OUTPUT -p udp" $UDP_NO_REDIR_PORTS "-j RETURN"
 			if ! has_1_65535 "$UDP_NO_REDIR_PORTS"; then
-				log_i18n 2 "%sBypass the proxy for %s ports [%s]" "${msg}" "UDP" "${UDP_NO_REDIR_PORTS}"
+				log 2 "${msg}$(i18n "not proxy %s port [%s]" "UDP" "${UDP_NO_REDIR_PORTS}")"
 			else
 				unset LOCALHOST_UDP_PROXY_MODE
-				log_i18n 2 "%sBypass the proxy for all %s ports" "${msg}" "UDP"
+				log 2 "${msg}$(i18n "not proxy all %s" "UDP")"
 			fi
 		}
 
@@ -1452,7 +1452,7 @@ add_firewall_rule() {
 		$direct_ipt -I OUTPUT $(comment "PSW_DIRECT") -m owner --gid-owner $DIRECT_GID -j RETURN
 	done
 
-	log_i18n 0 "Firewall rules loaded."
+	log_i18n 0 "%s firewall rules load complete!" "iptables"
 }
 
 delete_iptables_batch() {
@@ -1536,7 +1536,7 @@ del_firewall_rule() {
 	if ! delete_ipset_batch "$1" 2>/dev/null && ! delete_ipset_batch "$1" 2>/dev/null; then
 		status=1
 	fi
-	[ "$status" = "0" ] && log_i18n 0 "Removed %s rules." "iptables"
+	[ "$status" = "0" ] && log_i18n 0 "Delete %s rules is complete." "iptables"
 	return "$status"
 }
 
@@ -1639,7 +1639,7 @@ stop() {
 		flush_sets=1
 	fi
 	if del_firewall_rule "$flush_sets" && [ "$flush_sets" = "1" ]; then
-		log_i18n 0 "Cleared %s." "IPSet"
+		log_i18n 0 "Clear %s." "IPSet"
 		uci -q delete ${CONFIG}.@global[0].flush_set
 		uci -q commit ${CONFIG}
 		rm -rf $TMP_PATH2/singbox*

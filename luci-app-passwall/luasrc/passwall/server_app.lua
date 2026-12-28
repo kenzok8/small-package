@@ -169,7 +169,7 @@ local function start()
 					f:write(jsonc.stringify(config, 1))
 					f:close()
 				end
-				log(0, api.i18n.translatef("%s generated the configuration and started with %s", remarks, config_file))
+				log(0, remarks .. " " .. api.i18n.translate("Generate configuration file and run") .. " - " .. config_file)
 			end
 
 			if bin then

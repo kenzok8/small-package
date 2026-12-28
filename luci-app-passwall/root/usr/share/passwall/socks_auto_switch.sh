@@ -118,30 +118,30 @@ try_switch_backup() {
 
 		local node_role node_type node_remarks
 		if [ "$new_node" = "$main_node" ]; then
-			node_role="$(i18n "Primary node")"
+			node_role="$(i18n "main node")"
 		else
-			node_role="$(i18n "Fallback Node")"
+			node_role="$(i18n "next backup node")"
 		fi
 		node_type=$(config_n_get $new_node type)
 		node_remarks=$(config_n_get $new_node remarks)
-		log_i18n 0 "Socks check on port [%s]: Trying %s [%s: %s]." "${socks_port}" "${node_role}" "${node_type}" "$node_remarks"
+		log_i18n 0 "Socks switch detection: Port [%s] try %s [%s:%s]." "${socks_port}" "${node_role}" "${node_type}" "$node_remarks"
 
 		if test_node ${new_node}; then
 			check_process
-			log_i18n 0 "Socks check on port [%s]: Node [%s: %s] is healthy. Switching to it." "${socks_port}" "${node_type}" "$node_remarks"
+			log_i18n 0 "Socks switch detection: Port [%s] [%s:[%s]] normal, switch to this node!" "${socks_port}" "${node_type}" "$node_remarks"
 			if NO_REC_PROCESS=1 "$APP_FILE" socks_node_switch flag="$id" new_node="$new_node" 9>&-; then
-				log_i18n 0 "Socks check on port [%s]: Node switch complete." "${socks_port}"
+				log_i18n 0 "Socks switch detection: Port [%s] node switch complete!" "${socks_port}"
 				return 0
 			fi
-			log_i18n 0 "Socks check on port [%s]: Switch failed. Trying other nodes." "${socks_port}"
+			log_i18n 0 "Socks switch detection: Port [%s] node switch failed, continue trying other nodes!" "${socks_port}"
 		else
-			log_i18n 0 "Socks check on port [%s]: Node [%s: %s] is unavailable." "${socks_port}" "${node_type}" "$node_remarks"
+			log_i18n 0 "Socks switch detection: Port [%s] [%s:[%s]] abnormal." "${socks_port}" "${node_type}" "$node_remarks"
 		fi
 		now_node="$new_node"
 		tried=$((tried + 1))
 	done
 
-	log_i18n 0 "Socks check on port [%s]: All nodes are unavailable or switching failed." "${socks_port}"
+	log_i18n 0 "Socks switch detection: Port [%s] all nodes are unavailable or switching failed!" "${socks_port}"
 	return 1
 }
 
@@ -159,7 +159,7 @@ test_auto_switch() {
 
 	local status=$(test_proxy 9>&-)
 	if [ "$status" = "2" ]; then
-		log_i18n 0 "Socks check failed. Check your network connection."
+		log_i18n 0 "Socks switch detection: Port [%s] Unable to connect to the network. Please check if the network is working properly!" "${socks_port}"
 		return 2
 	fi
 
@@ -168,12 +168,12 @@ test_auto_switch() {
 		test_node ${main_node}
 		[ $? -eq 0 ] && {
 			check_process
-			log_i18n 0 "Socks check on port [%s]: Primary node [%s: %s] is healthy. Switching back." "${socks_port}" "$(config_n_get $main_node type)" "$(config_n_get $main_node remarks)"
+			log_i18n 0 "Socks switch detection: Port [%s] Primary node [%s: [%s]] is normal. Switch to the primary node!" "${socks_port}" "$(config_n_get $main_node type)" "$(config_n_get $main_node remarks)"
 			if NO_REC_PROCESS=1 "$APP_FILE" socks_node_switch flag="$id" new_node="$main_node" 9>&-; then
-				log_i18n 0 "Socks check on port [%s]: Node switch complete." "${socks_port}"
+				log_i18n 0 "Socks switch detection: Port [%s] node switch complete!" "${socks_port}"
 				return 0
 			fi
-			log_i18n 0 "Socks check on port [%s]: Failed to restore the primary node." "${socks_port}"
+			log_i18n 0 "Socks switch detection: Port [%s] failed to restore the primary node!" "${socks_port}"
 			status=1
 		}
 	fi
@@ -183,7 +183,7 @@ test_auto_switch() {
 		return 0
 	}
 
-	log_i18n 0 "Socks check on port [%s]: Node [%s: %s] is unavailable." "${socks_port}" "$(config_n_get $now_node type)" "$(config_n_get $now_node remarks)"
+	log_i18n 0 "Socks switch detection: Port [%s] [%s:[%s]] abnormal." "${socks_port}" "$(config_n_get $now_node type)" "$(config_n_get $now_node remarks)"
 	try_switch_backup "$b_nodes" "$now_node"
 	return $?
 }
@@ -203,7 +203,7 @@ start() {
 	backup_node=$(lua_api "get_socks_backup_nodes(\"${id}\")")
 	if [ -n "$backup_node" ]; then
 		backup_node_num=$(printf "%s\n" "$backup_node" | wc -w)
-		log_i18n 2 "Socks check on port [%s]: Fallback nodes: %s" "${socks_port}" "${backup_node_num}"
+		log_i18n 0 "Socks switch detection: Port [%s] Number of backup nodes: %s" "${socks_port}" "${backup_node_num}"
 		if [ "$backup_node_num" -eq 1 ]; then
 			[ "$main_node" = "$backup_node" ] && return
 		elif [ "$backup_node_num" -gt 1 ]; then
@@ -215,7 +215,7 @@ start() {
 			}
 		fi
 	else
-		log_i18n 2 "Socks check on port [%s]: Fallback nodes: %s" "${socks_port}" "0"
+		log_i18n 0 "Socks switch detection: Port [%s] Number of backup nodes: %s" "${socks_port}" "0"
 		return
 	fi
 	while [ -n "$backup_node" ]; do

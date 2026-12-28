@@ -32,7 +32,7 @@ function check_geoview()
 		GEO_VAR.OK = (api.finded_com("geoview") and api.compare_versions(api.get_app_version("geoview"), ">=", "0.1.10")) and 1 or 0
 	end
 	if GEO_VAR.OK == 0 then
-		api.log(0, api.i18n.translate("Warning: Geoview is missing or outdated. Cannot enable Sing-Box shunting."))
+		api.log(0, api.i18n.translate("!!! Note: Geo rules cannot be used if the Geoview component is missing or the version is too low."))
 	else
 		GEO_VAR.DIR = GEO_VAR.DIR or (api.uci_get_c("@global_rules[0]", "v2ray_location_asset") or "/usr/share/v2ray/"):match("^(.*)/")
 		GEO_VAR.SITE_PATH = GEO_VAR.SITE_PATH or (GEO_VAR.DIR .. "/geosite.dat")
@@ -58,7 +58,7 @@ function geo_convert_srs(var)
 			bin, prefix, geo_path, rule_name, output_srs_file)
 		local code, out = api.exec_call(cmd)
 		if code ~= 0 or not fs.access(output_srs_file) then
-			api.log(2, api.i18n.translatef("Failed to convert %s:%s to SRS: %s", prefix, rule_name, out))
+			api.log(0, api.i18n.translatef("%s:%s convert to srs failed! [%s]", prefix, rule_name, out))
 		end
 	end
 end

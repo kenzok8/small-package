@@ -5,6 +5,7 @@ set -eu
 NFT_DIR="/var/run/clash"
 NFT_TABLE="clashoo"
 NFT_RULES="${NFT_DIR}/clashoo.nft"
+SYN_RULES="${NFT_DIR}/fw4_syn_flood.nft"
 # Legacy include files cleaned up on upgrade/apply
 SETS_RULES="${NFT_DIR}/fw4_sets.nft"
 DSTNAT_RULES="${NFT_DIR}/fw4_dstnat.nft"
@@ -1011,6 +1012,7 @@ generate_atomic_table() {
 	# Persist policy flags for route setup outside subshell
 	_GEN_NEED_TPROXY=0
 	[ "$tcp_mode" = "tproxy" ] || [ "$udp_mode" = "tproxy" ] && _GEN_NEED_TPROXY=1
+	_GEN_TCP_MODE="$tcp_mode"
 	_GEN_IS_TUN="$is_tun"
 	_GEN_NEED_TUN_BYPASS="$need_tun_bypass"
 	_GEN_IPV6_PROXY="$ipv6_proxy"
@@ -1059,6 +1061,48 @@ apply_fw4_tun_accept() {
 	if [ -n "$out_rule" ]; then
 		nft insert rule inet fw4 forward "$out_rule" >/dev/null 2>&1 || true
 	fi
+}
+
+remove_fw4_syn_accept() {
+	local handle
+	rm -f "$SYN_RULES" >/dev/null 2>&1 || true
+	for handle in $(nft -a list chain inet fw4 syn_flood 2>/dev/null | awk '/"clashoo_syn"/{print $NF}'); do
+		nft delete rule inet fw4 syn_flood handle "$handle" >/dev/null 2>&1 || true
+	done
+}
+
+# 被转给内核的局域网连接也走 input 链，会被 fw4 的 SYN 限速（默认全屋 25 个/秒）误伤。
+# 只豁免这部分，外网方向和直连路由器的连接照旧受限。
+apply_fw4_syn_accept() {
+	local match="" iif="" wan_devs lan_dev
+	remove_fw4_syn_accept
+	case "${_GEN_TCP_MODE:-}" in
+		redirect) match="ct status dnat tcp dport $(config_redir_port)" ;;
+		tproxy) match="meta mark ${PROXY_FWMARK}" ;;
+		*) return 0 ;;
+	esac
+	wan_devs="$(tun_wan_devices || true)"
+	lan_dev="$(tun_lan_device || true)"
+	if [ -n "$wan_devs" ]; then
+		iif="iifname != { ${wan_devs} }"
+	elif [ -n "$lan_dev" ]; then
+		iif="iifname \"${lan_dev}\""
+	else
+		return 0
+	fi
+	mkdir -p "$NFT_DIR" >/dev/null 2>&1 || true
+	# 由 /usr/share/nftables.d/ruleset-post/99-clashoo-syn.nft 引入，防火墙重载后仍有效。
+	# 先声明空链：用户关掉限速时该链不存在，直接插入会让整个防火墙加载失败。
+	{
+		printf 'table inet fw4 {\n\tchain syn_flood {\n\t}\n}\n'
+		printf 'insert rule inet fw4 syn_flood %s %s counter return comment "clashoo_syn"\n' "$iif" "$match"
+	} > "$SYN_RULES"
+	if ! nft -c -f "$SYN_RULES" >/dev/null 2>&1; then
+		rm -f "$SYN_RULES"
+		return 0
+	fi
+	nft list chain inet fw4 syn_flood >/dev/null 2>&1 || return 0
+	nft -f "$SYN_RULES" >/dev/null 2>&1 || true
 }
 
 tun_lan_device() (
@@ -1173,12 +1217,14 @@ apply_rules() {
 	apply_policy_routes
 	nft -f "$NFT_RULES"
 	apply_fw4_tun_accept
+	apply_fw4_syn_accept
 	cleanup_legacy_fw4_includes
 }
 
 remove_rules() {
 	nft delete table inet "$NFT_TABLE" >/dev/null 2>&1 || true
 	remove_fw4_tun_accept
+	remove_fw4_syn_accept
 	remove_policy_routes
 	rm -f "$NFT_RULES"
 	cleanup_legacy_fw4_includes

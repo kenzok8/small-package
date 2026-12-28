@@ -33,14 +33,14 @@ check_run_environment() {
 		if [ "$dnsmasq_nftset" -eq 1 ] && [ "$has_fw4" -eq 1 ]; then
 			USE_TABLES="nftables"
 		elif [ "$has_ipset" -eq 1 ] && [ "$has_ipt" -eq 1 ] && [ "$dnsmasq_ipset" -eq 1 ]; then
-			log_i18n 0 "Warning: nftables (fw4) is incomplete. Switching to iptables. (has_fw4:%s/dnsmasq_nftset:%s)" "$has_fw4" "$dnsmasq_nftset"
+			log_i18n 0 "Warning: The %s application environment is incomplete. Switch to %s. (%s)" "nftables (fw4)" "iptables" "has_fw4:$has_fw4/dnsmasq_nftset:$dnsmasq_nftset"
 			USE_TABLES="iptables"
 		fi
 	else
 		if [ "$has_ipset" -eq 1 ] && [ "$has_ipt" -eq 1 ] && [ "$dnsmasq_ipset" -eq 1 ]; then
 			USE_TABLES="iptables"
 		elif [ "$dnsmasq_nftset" -eq 1 ] && [ "$has_fw4" -eq 1 ]; then
-			log_i18n 0 "Warning: iptables (fw3) is incomplete. Switching to nftables. (has_ipt:%s/has_ipset:%s/dnsmasq_ipset:%s)" "$has_ipt" "$has_ipset" "$dnsmasq_ipset"
+			log_i18n 0 "Warning: The %s application environment is incomplete. Switch to %s. (%s)" "iptables (fw3)" "nftables" "has_ipt:$has_ipt/has_ipset:$has_ipset/dnsmasq_ipset:$dnsmasq_ipset"
 			USE_TABLES="nftables"
 		fi
 	fi
@@ -58,13 +58,13 @@ check_run_environment() {
 			nftflag=1
 			local v_num=$(echo "$dnsmasq_ver" | tr -cd '0-9')
 			if [ "${v_num:-0}" -lt 292 ]; then
-				log_i18n 0 "Dnsmasq %s is older than 2.92. Upgrade for better stability." "$dnsmasq_ver"
+				log_i18n 0 "Note: Dnsmasq (%s) is below 2.92. Upgrading is recommended to improve stability." "$dnsmasq_ver"
 			fi
 		fi
 		local pkg
 		for pkg in $dep_list; do
 			if [ ! -s "${file_path}/${pkg}${file_ext}" ]; then
-				log_i18n 0 "Warning: %s transparent proxy requires the missing package %s." "${USE_TABLES}" "${pkg}"
+				log_i18n 0 "Warning: %s transparent proxy is missing basic dependency %s!" "${USE_TABLES}" "${pkg}"
 				if [ "$pkg" = "iptables-mod-extra" ] && [ "$bypass_node" = "0" ]; then
 					bypass_node=1
 					log_i18n 0 "Warning: %s was not found. Temporarily bypassing node IPs to prevent proxy loops." "${pkg}"
@@ -72,7 +72,7 @@ check_run_environment() {
 			fi
 		done
 	else
-		log_i18n 0 "Warning: No supported transparent proxy environment is available. (has_fw4:%s/has_ipt:%s/has_ipset:%s/dnsmasq_nftset:%s/dnsmasq_ipset:%s)" "$has_fw4" "$has_ipt" "$has_ipset" "$dnsmasq_nftset" "$dnsmasq_ipset"
+		log 0 "$(i18n "Warning: Not compatible with any transparent proxy system environment.") (has_fw4:$has_fw4/has_ipt:$has_ipt/has_ipset:$has_ipset/dnsmasq_nftset:$dnsmasq_nftset/dnsmasq_ipset:$dnsmasq_ipset)"
 	fi
 	set_cache_var "BYPASS_NODE" "$bypass_node"
 }
@@ -386,7 +386,7 @@ run_socks() {
 	if [ -n "$server_host" ] && [ -n "$server_port" ]; then
 		check_host $server_host
 		[ $? != 0 ] && {
-			log_i18n 2 "Socks node [%s] cannot start. Invalid server address: %s" "$remarks" "${server_host}"
+			log_i18n 1 "Socks node: [%s]%s is an invalid server address and cannot be started!" "$remarks" "${server_host}"
 			return 1
 		}
 		tmp="${server_host}:${server_port}"
@@ -406,10 +406,10 @@ run_socks() {
 	fi
 
 	[ -n "${error_msg}" ] && {
-		[ "$bind" != "127.0.0.1" ] && log_i18n 2 "Socks node [%s]%s cannot start on %s:%s because its configuration is unavailable." "$remarks" "${tmp}" "${bind}" "${socks_port}"
+		[ "$bind" != "127.0.0.1" ] && log_i18n 1 "Socks node: [%s]%s, start failed %s:%s %s" "$remarks" "${tmp}" "${bind}" "${socks_port}" "$(i18n "For some reason, the configuration for this Socks service has been lost, and its startup has been aborted!")"
 		return 1
 	}
-	[ "$bind" != "127.0.0.1" ] && log_i18n 2 "Socks node [%s]%s starting on %s:%s" "$remarks" "${tmp}" "${bind}" "${socks_port}"
+	[ "$bind" != "127.0.0.1" ] && log_i18n 1 "Socks node: [%s]%s, starting %s:%s" "$remarks" "${tmp}" "${bind}" "${socks_port}"
 
 	json_init
 	json_add_string "node" "${node}"
@@ -596,7 +596,7 @@ start_global() {
 	GLOBAL_HTTP_port=$(config_n_get @global[0] node_http_port 0)
 	[ "$GLOBAL_HTTP_port" != "0" ] && local on_node_http=1
 	if [ $PROXY_IPV6 = "1" ]; then
-		log_i18n 0 "Enabling experimental IPv6 transparent proxy (TProxy). Check that your node and its type support IPv6."
+		log_i18n 0 "To enable experimental IPv6 transparent proxy (TProxy), please ensure your node and type support IPv6!"
 	fi
 	if [ "${TCP_PROXY_WAY}" = "redirect" ]; then
 		can_ipt=$(echo "$REDIRECT_LIST" | grep "$type")
@@ -871,7 +871,7 @@ start_socks() {
 	[ "$SOCKS_ENABLED" = "1" ] && {
 		local ids=$(uci show $CONFIG | grep "=socks" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
 		[ -n "$ids" ] && {
-			log_i18n 0 "Checking the node configuration for Socks services..."
+			log_i18n 0 "Analyzing the node configuration of the Socks service..."
 			for id in $ids; do
 				local enabled=$(config_n_get $id enabled 0)
 				[ "$enabled" = "0" ] && continue
@@ -960,7 +960,7 @@ start_crontab() {
 	fi
 
 	if [ "$1" = "cron" ]; then
-		log_i18n 0 "Running from a scheduled task. Keeping existing schedules."
+		log_i18n 0 "The task is currently running automatically as a scheduled task; no reconfiguration of the scheduled task is required."
 		return
 	fi
 
@@ -1007,11 +1007,11 @@ start_crontab() {
 	}
 
 	# ===== stop/start/restart =====
-	add_service_cron "$(config_n_get @global_delay[0] stop_week_mode)" "$(config_n_get @global_delay[0] stop_time_mode)" "stop" "$(i18n "Scheduling automatic service shutdown.")"
+	add_service_cron "$(config_n_get @global_delay[0] stop_week_mode)" "$(config_n_get @global_delay[0] stop_time_mode)" "stop" "$(i18n "Scheduled tasks: Auto stop service.")"
 
-	add_service_cron "$(config_n_get @global_delay[0] start_week_mode)" "$(config_n_get @global_delay[0] start_time_mode)" "start" "$(i18n "Scheduling automatic service startup.")"
+	add_service_cron "$(config_n_get @global_delay[0] start_week_mode)" "$(config_n_get @global_delay[0] start_time_mode)" "start" "$(i18n "Scheduled tasks: Auto start service.")"
 
-	add_service_cron "$(config_n_get @global_delay[0] restart_week_mode)" "$(config_n_get @global_delay[0] restart_time_mode)" "restart" "$(i18n "Scheduling automatic service restart.")"
+	add_service_cron "$(config_n_get @global_delay[0] restart_week_mode)" "$(config_n_get @global_delay[0] restart_time_mode)" "restart" "$(i18n "Scheduled tasks: Auto restart service.")"
 
 	# ===== rule update =====
 	local rules_update_week_mode=$(config_n_get @global_rules[0] update_week_mode)
@@ -1023,7 +1023,7 @@ start_crontab() {
 		else
 			echo "$rule_t ${setsid_cmd}lua $APP_PATH/rule_update.lua log all cron > /dev/null 2>&1 &" >>/etc/crontabs/root
 		fi
-		log_i18n 0 "Scheduling automatic rule updates."
+		log_i18n 0 "Scheduled tasks: Auto update rules."
 	fi
 
 	# ===== subscribe =====
@@ -1036,7 +1036,7 @@ start_crontab() {
 			remark=$(config_n_get "$item" remark)
 			sub_update_time_mode=$(config_n_get $item update_time_mode)
 			echo "$item" >> "$TMP_SUB_PATH/${sub_update_week_mode}_${sub_update_time_mode}"
-			log_i18n 0 "Scheduling automatic updates for subscription [%s]." "$remark"
+			log_i18n 0 "Scheduled tasks: Auto update [%s] subscription." "$remark"
 		fi
 	done
 	if [ -d "$TMP_SUB_PATH" ]; then
@@ -1059,10 +1059,10 @@ start_crontab() {
 	if [ "$ENABLED_DEFAULT_ACL" = "1" ] || [ "$ENABLED_ACLS" = "1" ]; then
 		if [ "$update_loop" = "1" ]; then
 			$APP_PATH/tasks.sh > /dev/null 2>&1 &
-			log_i18n 0 "Starting the periodic update process."
+			log_i18n 0 "Auto updates: Starts a cyclical update process."
 		fi
 	else
-		log_i18n 0 "Proxy disabled. Only scheduled service starts and stops are allowed."
+		log_i18n 0 "Running in no proxy mode, it only allows scheduled tasks for starting and stopping services."
 	fi
 
 	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart >/dev/null 2>&1
@@ -1529,7 +1529,7 @@ acl_app() {
 						set_cache_var "ACL_${sid}_default" "1"
 						[ "$GLOBAL_SHUNT_NODE_FAKEDNS" = "1" ] && use_fakedns=1
 					else
-						log_i18n 2 "Global node disabled. Skipping [%s]." "${remarks}"
+						log_i18n 2 "Global nodes are not enabled, skip [%s]." "${remarks}"
 					fi
 				else
 					([ "$(config_get_type $node)" = "nodes" ] || [ "$(config_get_type $node)" = "socks" ]) && {
@@ -1789,7 +1789,7 @@ start() {
 	fi
 
 	start_crontab "$1"
-	log 0 "$(i18n "Finished.")\n"
+	log 0 "$(i18n "Running complete!")\n"
 
 	[ "$ENABLED" = 1 ] && [ "$1" = "boot" ] && {
 		local cfgids item
@@ -1858,7 +1858,7 @@ stop() {
 		[ -n "${bak_bridge_nf_ip6t}" ] && sysctl -w net.bridge.bridge-nf-call-ip6tables=${bak_bridge_nf_ip6t} >/dev/null 2>&1
 	}
 	rm -rf $TMP_PATH
-	log_i18n 0 "Stopped related processes and cleared the cache."
+	log_i18n 0 "Clearing and closing related programs and cache complete."
 	exit 0
 }
 

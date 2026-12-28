@@ -11,7 +11,7 @@ local uci, uci_get, uci_set, uci_del, uci_foreach, uci_save = api.uci, api.uci_g
 -- Both update scripts use the same lockf lock; the kernel releases it on exit.
 local update_lock = api.nixio.open(api.LOCK_PREFIX .. "_sub_rule.lock", api.nixio.open_flags("rdwr", "creat"))
 if not update_lock then
-	api.log(0, api.i18n.translate("Could not open the subscription and rule update lock. Exiting."))
+	api.log(0, api.i18n.translate("Unable to open the subscription/rule update lock. Exiting."))
 	os.exit(1)
 end
 -- Scheduled updates wait for the lock; manual requests may skip a busy lock.
@@ -20,11 +20,11 @@ if not update_lock:lock("tlock") then
 		api.log(0, api.i18n.translate("A subscription or rule update is already running. Skipping this request."))
 		os.exit(0)
 	end
-	local running = ({s = api.i18n.translate("Subscription"), r = api.i18n.translate("Rule update")})[update_lock:read(1)] or api.i18n.translate("Subscription or rule update")
+	local running = ({s = api.i18n.translate("Subscription"), r = api.i18n.translate("Rule Update")})[update_lock:read(1)] or api.i18n.translate("Subscription/Rule Update")
 	update_lock:seek(0)
-	api.log(0, api.i18n.translatef("[%s] is running. Rule update queued...", running))
+	api.log(0, api.i18n.translatef("[%s] is running; [%s] is queued and waiting...", running, api.i18n.translate("Rule Update")))
 	if not update_lock:lock("lock") then
-		api.log(0, api.i18n.translate("Could not acquire the update lock. Scheduled task failed."))
+		api.log(0, api.i18n.translate("Unable to acquire the update lock. Scheduled task failed."))
 		os.exit(1)
 	end
 end
@@ -389,7 +389,7 @@ local function non_file_check(file_path, header_content)
 	local remote_file_size = nil
 	local local_file_size = tonumber(fs.stat(file_path, "size") or 0)
 	if local_file_size == 0 then
-		log(0, api.i18n.translate("The downloaded file is empty or could not be read."))
+		log(2, api.i18n.translate("Downloaded file is empty or an error occurred while reading it."))
 		return true
 	end
 	if header_content and header_content ~= "" then
@@ -401,7 +401,7 @@ local function non_file_check(file_path, header_content)
 		end
 	end
 	if remote_file_size and remote_file_size ~= local_file_size then
-		log(0, api.i18n.translatef("Size mismatch: remote %d bytes, downloaded %d bytes.", remote_file_size, local_file_size))
+		log(2, api.i18n.translatef("Download file size verification error. Original file size: %sB. Downloaded file size: %sB.", remote_file_size, local_file_size))
 		return true
 	end
 	return false
@@ -540,7 +540,7 @@ local function fetch_rule(rule_name, rule_type, url, exclude_domain, max_retries
 		url = {"geo2rule"}
 		log(0, api.i18n.translatef("Generating %s...", rule_name))
 	else
-		log(0, api.i18n.translatef("Updating %s...", rule_name))
+		log(1, api.i18n.translatef("%s Start updating...", rule_name))
 	end
 
 	for k, v in ipairs(url) do
@@ -649,7 +649,7 @@ local function fetch_rule(rule_name, rule_type, url, exclude_domain, max_retries
 			if not rollback then reboot = 1 end
 			log(0, api.i18n.translatef("Updated %s successfully with %d rules.", rule_name, #result_list))
 		else
-			log(0, api.i18n.translatef("%s is up to date.", rule_name))
+			log(1, api.i18n.translatef("%s version is the same and does not need to be updated.", rule_name))
 			api.remove(file_tmp)
 		end
 	else
@@ -679,23 +679,23 @@ local function fetch_geofile(geo_name, geo_type, url)
 			end
 		end
 		if not digest then
-			log(0, api.i18n.translatef("Failed to update %s due to invalid SHA256 information.", geo_type))
+			log(1, api.i18n.translatef("%s SHA256 verification information is invalid. Update failed.", geo_type))
 			return 1
 		end
 		if fs.access(asset_path) and api.verify_sha256(asset_path, digest) then
-			log(0, api.i18n.translatef("%s is up to date.", geo_type))
+			log(1, api.i18n.translatef("%s version is the same and does not need to be updated.", geo_type))
 			return 0
 		end
 	end
 
 	local sret_tmp, _, header = curl(url, tmp_path)
 	if sret_tmp == 0 and non_file_check(tmp_path, header) then
-		log(0, api.i18n.translatef("Failed to download %s. Retrying.", geo_type))
+		log(1, api.i18n.translatef("%s an error occurred during the file download process. Please try downloading again.", geo_type))
 		api.remove(tmp_path)
 		sret_tmp, _, header= curl(url, tmp_path)
 		if sret_tmp == 0 and non_file_check(tmp_path, header) then
 			sret_tmp = 1
-			log(0, api.i18n.translatef("Failed to download %s. Check the network or download URL and try again.", geo_type))
+			log(1, api.i18n.translatef("%s an error occurred while downloading the file. Please check your network or the download link and try again!", geo_type))
 		end
 	end
 	if sret_tmp == 0 then
@@ -704,29 +704,29 @@ local function fetch_geofile(geo_name, geo_type, url)
 				sys.call(string.format("mkdir -p %s && mv -f %s %s", backup_path, asset_path, backup_path))
 				sys.call(string.format("mkdir -p %s && mv -f %s %s", asset_location, tmp_path, asset_path))
 				reboot = 1
-				log(0, api.i18n.translatef("Updated %s successfully.", geo_type))
+				log(1, api.i18n.translatef("%s update success.", geo_type))
 				if geo_type == "geoip" then
 					geoip_update_ok = true
 				else
 					geosite_update_ok = true
 				end
 			else
-				log(0, api.i18n.translatef("Failed to update %s. Try again later or change the update URL.", geo_type))
+				log(1, api.i18n.translatef("%s update failed, please try again later or change URL.", geo_type))
 				return 1
 			end
 		else
 			if not validate_geo_file(tmp_path, geo_type) then
-				log(0, api.i18n.translatef("Failed to update %s because the file format is invalid.", geo_type))
+				log(1, api.i18n.translatef("%s file format verification failed. Update failed.", geo_type))
 				return 1
 			end
 			if fs.access(asset_path) and sys.call(string.format("cmp -s %s %s", tmp_path, asset_path)) == 0 then
-				log(0, api.i18n.translatef("%s is up to date.", geo_type))
+				log(1, api.i18n.translatef("%s version is the same and does not need to be updated.", geo_type))
 				return 0
 			end
 			sys.call(string.format("mkdir -p %s && mv -f %s %s", backup_path, asset_path, backup_path))
 			sys.call(string.format("mkdir -p %s && mv -f %s %s", asset_location, tmp_path, asset_path))
 			reboot = 1
-			log(0, api.i18n.translatef("Updated %s successfully.", geo_type))
+			log(1, api.i18n.translatef("%s update success.", geo_type))
 			if geo_type == "geoip" then
 				geoip_update_ok = true
 			else
@@ -734,7 +734,7 @@ local function fetch_geofile(geo_name, geo_type, url)
 			end
 		end
 	else
-		log(0, api.i18n.translatef("Failed to update %s. Try again later or change the update URL.", geo_type))
+		log(1, api.i18n.translatef("%s update failed, please try again later or change URL.", geo_type))
 		return 1
 	end
 	return 0
@@ -799,12 +799,12 @@ if geo2rule ~= "1" and gfwlist_update == "0" and chnroute_update == "0" and chnr
 	return
 end
 
-log(0, api.i18n.translate("Updating rules..."))
+log(0, api.i18n.translate("Start updating the rules..."))
 local function safe_call(func, err_msg)
 	xpcall(func, function(e)
-		log(0, e)
-		log(0, debug.traceback())
-		log(0, err_msg)
+		log(1, e)
+		log(1, debug.traceback())
+		log(1, err_msg)
 	end)
 end
 
@@ -815,14 +815,14 @@ end
 
 if geo2rule == "1" then
 	if geoip_update == "1" and not rollback then
-		log(0, api.i18n.translatef("Updating %s...", "geoip"))
-		safe_call(fetch_geoip, api.i18n.translatef("Error updating %s.", "geoip"))
+		log(1, api.i18n.translatef("%s Start updating...", "geoip"))
+		safe_call(fetch_geoip, api.i18n.translatef("%s update error!", "geoip"))
 		remove_tmp_geofile("geoip")
 	end
 
 	if geosite_update == "1" and not rollback then
-		log(0, api.i18n.translatef("Updating %s...", "geosite"))
-		safe_call(fetch_geosite, api.i18n.translatef("Error updating %s.", "geosite"))
+		log(1, api.i18n.translatef("%s Start updating...", "geosite"))
+		safe_call(fetch_geosite, api.i18n.translatef("%s update error!", "geosite"))
 		remove_tmp_geofile("geosite")
 	end
 
@@ -861,30 +861,30 @@ if geo2rule == "1" then
 	end
 else
 	if gfwlist_update == "1" then
-		safe_call(fetch_gfwlist, api.i18n.translatef("Error updating %s.", "gfwlist"))
+		safe_call(fetch_gfwlist, api.i18n.translatef("%s update error!", "gfwlist"))
 	end
 
 	if chnroute_update == "1" then
-		safe_call(fetch_chnroute, api.i18n.translatef("Error updating %s.", "chnroute"))
+		safe_call(fetch_chnroute, api.i18n.translatef("%s update error!", "chnroute"))
 	end
 
 	if chnroute6_update == "1" then
-		safe_call(fetch_chnroute6, api.i18n.translatef("Error updating %s.", "chnroute6"))
+		safe_call(fetch_chnroute6, api.i18n.translatef("%s update error!", "chnroute6"))
 	end
 
 	if chnlist_update == "1" then
-		safe_call(fetch_chnlist, api.i18n.translatef("Error updating %s.", "chnlist"))
+		safe_call(fetch_chnlist, api.i18n.translatef("%s update error!", "chnlist"))
 	end
 
 	if geoip_update == "1" then
-		log(0, api.i18n.translatef("Updating %s...", "geoip"))
-		safe_call(fetch_geoip, api.i18n.translatef("Error updating %s.", "geoip"))
+		log(1, api.i18n.translatef("%s Start updating...", "geoip"))
+		safe_call(fetch_geoip, api.i18n.translatef("%s update error!", "geoip"))
 		remove_tmp_geofile("geoip")
 	end
 
 	if geosite_update == "1" then
-		log(0, api.i18n.translatef("Updating %s...", "geosite"))
-		safe_call(fetch_geosite, api.i18n.translatef("Error updating %s.", "geosite"))
+		log(1, api.i18n.translatef("%s Start updating...", "geosite"))
+		safe_call(fetch_geosite, api.i18n.translatef("%s update error!", "geosite"))
 		remove_tmp_geofile("geosite")
 	end
 end
@@ -900,11 +900,11 @@ if not rollback then
 end
 
 if reboot == 1 then
-	log(0, api.i18n.translate("Restarting the service to apply the new rules."))
+	log(1, api.i18n.translate("Restart the service and apply the new rules."))
 	uci_set("@global[0]", "flush_set", "1")
 	uci_save(true)
 end
-log(0, api.i18n.translate("Rule update complete.") .. "\n")
+log(0, api.i18n.translate("The rules have been updated...") .. "\n")
 
 update_lock:close()
 if reboot == 1 then
