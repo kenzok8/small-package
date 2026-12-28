@@ -11,8 +11,8 @@ dpi_write() {
 }
 
 apply_dpi() {
-	local enabled="$1" history="$2" capacity="$3"
-	local key value available=0 allocated=0 current=
+	local enabled="$1" history="$2" capacity="$3" min_bytes="$4"
+	local key value available=0 allocated=0 current='' can_sample=0
 
 	if [ ! -c "$DPI_CTL" ]; then
 		[ "$enabled" = 0 ] && return 0
@@ -25,15 +25,22 @@ apply_dpi() {
 			history_available) available="$value" ;;
 			history_allocated) allocated="$value" ;;
 			history_capacity) current="$value" ;;
+			unknown_available) can_sample="$value" ;;
 		esac
 	done <"$DPI_CTL" || return 1
 
-	[ "$enabled" = 1 ] || history=0
 	if [ "$enabled" = 1 ]; then
+		# Only a decimal value may enter the line-based control protocol.
+		case "$min_bytes" in
+			''|*[!0-9]*) logger -t natflow-dpi "Invalid unknown connection threshold"; return 1 ;;
+		esac
 		grep -qx 1 /proc/sys/net/netfilter/nf_conntrack_acct ||
 			logger -t natflow-dpi "Connection counters require net.netfilter.nf_conntrack_acct=1 before new connections"
 		grep -q '^#[[:space:]]*disabled=0$' /dev/natflow_user_ctl ||
 			logger -t natflow-dpi "User tracking is disabled, check natflow-user and natflow-zone"
+	else
+		history=0
+		min_bytes=0
 	fi
 
 	if [ "$available" = 1 ]; then
@@ -54,20 +61,28 @@ apply_dpi() {
 	elif [ "$history" = 1 ]; then
 		logger -t natflow-dpi "History unavailable, reporting current connections only"
 	fi
-	dpi_write "enable=$enabled"
+	dpi_write "enable=$enabled" || return 1
+
+	# Sampling is independent of history. The kernel keeps samples on an unchanged threshold.
+	if [ "$can_sample" = 1 ]; then
+		dpi_write "unknown_min_bytes=$min_bytes"
+	elif [ "$min_bytes" != 0 ]; then
+		logger -t natflow-dpi "Unknown connection sampling unavailable"
+	fi
 }
 
 start() {
-	local enabled history capacity
+	local enabled history capacity min_bytes
 	config_load natflow || return 1
 	config_get_bool enabled dpi enabled 0
 	config_get_bool history dpi history_enabled 0
 	config_get capacity dpi history_capacity 4096
-	apply_dpi "$enabled" "$history" "$capacity"
+	config_get min_bytes dpi unknown_min_bytes 0
+	apply_dpi "$enabled" "$history" "$capacity" "$min_bytes"
 }
 
 stop() {
-	apply_dpi 0 0 4096
+	apply_dpi 0 0 4096 0
 }
 
 reload() {
