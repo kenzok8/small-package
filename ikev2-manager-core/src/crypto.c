@@ -6,8 +6,10 @@
 #include <string.h>
 #include <errno.h>
 #include <time.h>
+#include <openssl/evp.h>
 #include <openssl/pem.h>
 #include <openssl/pkcs12.h>
+#include <openssl/rsa.h>
 #include <openssl/x509v3.h>
 
 #define CHECK(x) do { if (!(x)) exit(1); } while (0)
@@ -81,6 +83,19 @@ static AUTHORITY_KEYID *authority(X509 *ca)
     return id;
 }
 
+/* OpenWrt 21.02 ships OpenSSL 1.1.1, without EVP_PKEY_Q_keygen (3.0+).
+ * Use the EVP context API supported by both versions, keeping RSA sizes. */
+static EVP_PKEY *generate_rsa_key(int bits)
+{
+    EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, NULL);
+    EVP_PKEY *key = NULL;
+    CHECK(ctx && EVP_PKEY_keygen_init(ctx) > 0);
+    CHECK(EVP_PKEY_CTX_set_rsa_keygen_bits(ctx, bits) > 0);
+    CHECK(EVP_PKEY_keygen(ctx, &key) > 0 && key);
+    EVP_PKEY_CTX_free(ctx);
+    return key;
+}
+
 static void issue(int ca, int server, int ip)
 {
     char *name = field();
@@ -89,7 +104,7 @@ static void issue(int ca, int server, int ip)
     CHECK(end > start && *name && strlen(name) <= 253);
     CHECK(strspn(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_. ") == strlen(name));
     X509 *x = X509_new();
-    EVP_PKEY *key = EVP_PKEY_Q_keygen(NULL, NULL, "RSA", (size_t)(ca ? 3072 : 2048));
+    EVP_PKEY *key = generate_rsa_key(ca ? 3072 : 2048);
     CHECK(x && key && X509_set_version(x, 2) && X509_set_pubkey(x, key));
     X509_NAME *subject = X509_get_subject_name(x);
     CHECK(subject && X509_NAME_add_entry_by_NID(subject, NID_commonName,
@@ -174,6 +189,18 @@ static int same_crl(X509_CRL *a, X509_CRL *b)
     return nx == ny && !memcmp(x, y, nx);
 }
 
+/* OpenSSL 1.1.1 takes a mutable serial pointer for this lookup. Duplicate
+ * the borrowed, const serial instead of casting away its const qualifier.
+ * Preserve the lookup result, including the removeFromCRL value (2). */
+static int crl_lookup_serial(X509_CRL *crl, const ASN1_INTEGER *serial)
+{
+    ASN1_INTEGER *copy = ASN1_INTEGER_dup(serial);
+    CHECK(copy);
+    int result = X509_CRL_get0_by_serial(crl, NULL, copy);
+    ASN1_INTEGER_free(copy);
+    return result;
+}
+
 static void check_crl(int active)
 {
     X509 *ca = read_cert();
@@ -213,7 +240,7 @@ static void check_crl(int active)
             STACK_OF(X509_REVOKED) *rows = X509_CRL_get_REVOKED(old);
             for (int i = 0; i < sk_X509_REVOKED_num(rows); i++) {
                 const ASN1_INTEGER *sn = X509_REVOKED_get0_serialNumber(sk_X509_REVOKED_value(rows, i));
-                CHECK(X509_CRL_get0_by_serial(current, NULL, sn) == 1);
+                CHECK(crl_lookup_serial(current, sn) == 1);
             }
         }
         X509_CRL_free(old);
@@ -399,7 +426,7 @@ static void inventory(void)
     while (pos < len) {
         X509 *leaf = read_cert();
         const ASN1_INTEGER *sn = X509_get0_serialNumber(leaf);
-        int revoked = X509_CRL_get0_by_serial(crl, NULL, sn);
+        int revoked = crl_lookup_serial(crl, sn);
         CHECK(BIO_puts(out, first ? "{\"serial\":\"" : ",{\"serial\":\"") > 0);
         first = 0;
         integer(sn, 1);

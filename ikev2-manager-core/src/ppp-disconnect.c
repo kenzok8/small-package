@@ -7,7 +7,12 @@
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/syscall.h>
+/*
+ * OpenWrt 21.02 SDK uses old musl syscall definitions that lack
+ * SYS_pidfd_open. Use the target Linux UAPI syscall numbers instead.
+ * asm/unistd.h selects the correct ABI; do not hard-code x86 numbers.
+ */
+#include <asm/unistd.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -47,12 +52,16 @@ int main(int argc, char **argv)
     if (errno || pid <= 1 || pid > INT_MAX)
         return 2;
 
-    int fd = syscall(SYS_pidfd_open, (pid_t)pid, 0);
+    /*
+     * Older kernels may return ENOSYS. Fail safely instead of falling
+     * back to kill(pid), which could signal a recycled PID.
+     */
+    int fd = syscall(__NR_pidfd_open, (pid_t)pid, 0);
     if (fd < 0)
         return 1;
     alarm(12);
     int ok = verify(argv[1]) &&
-             syscall(SYS_pidfd_send_signal, fd, SIGTERM, NULL, 0) == 0;
+             syscall(__NR_pidfd_send_signal, fd, SIGTERM, NULL, 0) == 0;
     close(fd);
     return ok ? 0 : 1;
 }
