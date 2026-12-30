@@ -1099,10 +1099,16 @@ html[data-vt-power="low"] .vt-nav-loading::before { animation: none; }
 .vt-quick { padding: .375rem .5rem .75rem; margin-bottom: .375rem; border-bottom: 1px solid var(--line); }
 .vt-quick-heading { display: block; color: var(--text-3); font-weight: 500; font-size: var(--fs-sm); margin: 0 .75rem .4rem; }
 .vt-quick .vt-nav-row a { padding-inline: .75rem; gap: .875rem; }
+.vt-quick .vt-pin-move { cursor: grab; touch-action: none; }
+.vt-quick .vt-nav-row.is-dragging { background: var(--s3); box-shadow: inset 0 0 0 1px var(--accent-line); z-index: 1; }
+.vt-quick .vt-nav-row.is-dragging > a { color: var(--text); }
+.vt-quick.is-reordering, .vt-quick.is-reordering .vt-pin-move { cursor: grabbing; user-select: none; }
 @media (hover: hover) and (pointer: fine) {
-	.vt-quick .vt-unpin { opacity: 0; }
-	.vt-quick .vt-nav-row:is(:hover, :has(:focus-visible)) .vt-unpin { opacity: 1; }
+	.vt-quick .vt-pin-move, .vt-quick .vt-unpin { opacity: 0; }
+	.vt-quick .vt-nav-row:is(:hover, :has(:focus-visible), .is-dragging) .vt-pin-move,
+	.vt-quick .vt-nav-row:is(:hover, :has(:focus-visible), .is-dragging) .vt-unpin { opacity: 1; }
 }
+.vt-quick .vt-pin-move:is(:hover,:focus-visible) { color: var(--text); }
 .vt-quick .vt-unpin:is(:hover,:focus-visible) { color: var(--err-text); }
 @media (width > 720px) {
 	.vt-flyout:not(.is-switch) { top: var(--vt-menu-y,.5rem); bottom: auto; max-height: calc(100dvh - var(--vt-menu-y,.5rem) - .5rem); width: 16rem; border: 1px solid var(--line-2); border-radius: var(--r-lg); overflow: hidden; }
