@@ -51,7 +51,7 @@ const parseProxyGroupYaml = hm.parseYaml.extend({
 	}
 });
 
-function loadDNSServerLabel(section_id) {
+function loadDNSServerChoices(section_id) {
 	delete this.keylist;
 	delete this.vallist;
 
@@ -63,7 +63,7 @@ function loadDNSServerLabel(section_id) {
 			this.value(res['.name'], res.label);
 	});
 
-	return this.super('load', section_id);
+	return this.super('load', [ section_id ]);
 }
 function validateNameserver(section_id, value) {
 	const arr = value.trim().split(' ');
@@ -756,7 +756,7 @@ function renderRules(s, uciconfig) {
 		return node;
 	}
 	o.load = function(section_id) {
-		const value = this.super('load', section_id);
+		const value = this.super('load', [ section_id ]);
 
 		this[`${this.option}_${section_id}`] = new RulesEntry(value);
 
@@ -897,7 +897,7 @@ function renderPolicies(s, uciconfig) {
 	o = s.option(form.MultiValue, 'server', _('DNS server'));
 	o.value('default-dns');
 	o.default = 'default-dns';
-	o.load = loadDNSServerLabel;
+	o.load = loadDNSServerChoices;
 	o.validate = validateNameserver;
 	o.rmempty = false;
 	o.editable = true;
@@ -1467,14 +1467,14 @@ return view.extend({
 		so = ss.option(form.MultiValue, 'boot_server', _('Bootstrap DNS server'),
 			_('Used to resolve the domain of the DNS server. Must be IP.'));
 		so.default = 'default-dns';
-		so.load = loadDNSServerLabel;
+		so.load = loadDNSServerChoices;
 		so.validate = validateNameserver;
 		so.rmempty = false;
 
 		so = ss.option(form.MultiValue, 'bootnode_server', _('Bootstrap DNS server (Node)'),
 			_('Used to resolve the domain of the Proxy node.'));
 		so.default = 'default-dns';
-		so.load = loadDNSServerLabel;
+		so.load = loadDNSServerChoices;
 		so.validate = validateNameserver;
 		so.rmempty = false;
 
@@ -1488,13 +1488,13 @@ return view.extend({
 		so = ss.option(form.MultiValue, 'default_server', _('Default DNS server'));
 		so.description = uci.get(data[0], so.section.section, 'fallback_server') ? ddesc_enabled : ddesc_disabled;
 		so.default = 'default-dns';
-		so.load = loadDNSServerLabel;
+		so.load = loadDNSServerChoices;
 		so.validate = validateNameserver;
 		so.rmempty = false;
 
 		so = ss.option(form.MultiValue, 'fallback_server', _('Fallback DNS server'));
 		so.description = uci.get(data[0], so.section.section, 'fallback_server') ? fdesc_enabled : fdesc_disabled;
-		so.load = loadDNSServerLabel;
+		so.load = loadDNSServerChoices;
 		so.validate = validateNameserver;
 		so.onchange = function(ev, section_id, value) {
 			let ddesc = this.section.getUIElement(section_id, 'default_server').node.nextSibling;
@@ -1581,7 +1581,7 @@ return view.extend({
 
 		so = ss.option(form.DummyValue, 'address', _('Address'));
 		so.load = function(section_id) {
-			const value = this.super('load', section_id);
+			const value = this.super('load', [ section_id ]);
 
 			this[`${this.option}_${section_id}`] = new DNSAddress(value);
 

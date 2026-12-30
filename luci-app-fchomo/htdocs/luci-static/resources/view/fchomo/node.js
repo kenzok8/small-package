@@ -1778,7 +1778,7 @@ return view.extend({
 						.catch(() => {});
 				}
 
-				return this.super('load', section_id);
+				return this.super('load', [ section_id ]);
 			},
 
 			write(section_id, formvalue) {
@@ -1789,7 +1789,7 @@ return view.extend({
 
 				uci.set(this.section.config, section_id, 'zerotier_listen_port', value);
 
-				return this.super(formvalue ? 'write' : 'remove', ...arguments);
+				return this.super(formvalue ? 'write' : 'remove', arguments);
 			}
 		};
 
@@ -1827,7 +1827,7 @@ return view.extend({
 						.catch(() => {});
 				}
 
-				return this.super('load', section_id);
+				return this.super('load', [ section_id ]);
 			},
 
 			write(section_id, formvalue) {
@@ -1836,7 +1836,7 @@ return view.extend({
 
 				uci.set(this.section.config, section_id, 'easytier_listen_port', value);
 
-				return this.super(formvalue ? 'write' : 'remove', ...arguments);
+				return this.super(formvalue ? 'write' : 'remove', arguments);
 			}
 		};
 
@@ -2775,35 +2775,31 @@ return view.extend({
 		so.depends({type: 'inline', '!reverse': true});
 		so.modalonly = true;
 
-		so = ss.option(form.DummyValue, '_update');
-		so.cfgvalue = function(section_id, set_value) {
-			const section_type = this.section.sectiontype;
+		so = ss.option(hm.ResBar, '_resbar');
+		ss.renderContents = function(cfgsections, nodes) {
+			const sectionEl = this.super('renderContents', arguments);
 
-			// For providers that use private DNS to resolve node domains.
-			const command = '.dns | [keys[] | select(. == "proxy-server-nameserver" or . == "proxy-server-nameserver-policy" or . == "nameserver-policy")]';
+			sectionEl.querySelectorAll('tbody > tr > td[data-name="_resbar"]').forEach(tdEl => {
+				tdEl.className = 'td cbi-section-table-cell nowrap cbi-section-actions';
+			});
 
-			this.callback = L.bind(function(command, section_type, section_id) {
-				return hm.yamlfile2json(section_type, section_id, command).then((res) => {
-					if (res.length > 0) {
-						const label = this.map.data.get(this.section.config, section_id, 'label');
-						ui.addNotification(null, E('p',
-							_('Note: The subscription of provider %s is includes %s.').format(label || section_id, res.map(v => `<code>dns.${v}</code>`).join(', ')) + '</br>' +
-							_('Recommended to adjust Client DNS configuration based on actual conditions.')),
-						'warning');
-					}
-				});
-			}, this, command);
-
-			return hm.renderResDownload.apply(this, arguments);
+			return sectionEl;
 		}
-		so.editable = true;
-		so.modalonly = false;
-
-		so = ss.option(form.DummyValue, '_link');
-		so.cfgvalue = hm.renderResLink;
-		so.readonly = features.has_luci_app_tinyfilemanager ? false : _('luci-app-tinyfilemanager is not installed, please install it first.');
-		so.editable = true;
-		so.modalonly = false;
+		so.hm_callback = L.bind(function(command, section_type, section_id) {
+			return hm.yamlfile2json(section_type, section_id, command).then((res) => {
+				if (res.length > 0) {
+					const label = this.map.data.get(this.section.config, section_id, 'label');
+					ui.addNotification(null, E('p',
+						_('Note: The subscription of provider %s is includes %s.').format(label || section_id, res.map(v => `<code>dns.${v}</code>`).join(', ')) + '</br>' +
+						_('Recommended to adjust Client DNS configuration based on actual conditions.')),
+					'warning');
+				}
+			});
+		}, so,
+			// For providers that use private DNS to resolve node domains.
+			'.dns | [keys[] | select(. == "proxy-server-nameserver" or . == "proxy-server-nameserver-policy" or . == "nameserver-policy")]'
+		);
+		so.hm_dislink = features.has_luci_app_tinyfilemanager ? false : _('luci-app-tinyfilemanager is not installed, please install it first.');
 		/* Provider END */
 
 		/* Proxy chain START */

@@ -320,7 +320,7 @@ return view.extend({
 			} else
 				callCrondSet('resources');
 
-			return this.super('write', section_id, formvalue);
+			return this.super('write', [ section_id, formvalue ]);
 		}
 
 		so = ss.option(form.Value, 'auto_update_expr', _('Cron expression'),
@@ -333,12 +333,12 @@ return view.extend({
 		so.write = function(section_id, formvalue) {
 			callCrondSet('resources', formvalue);
 
-			return this.super('write', section_id, formvalue);
+			return this.super('write', [ section_id, formvalue ]);
 		};
 		so.remove = function(section_id) {
 			callCrondSet('resources');
 
-			return this.super('remove', section_id);
+			return this.super('remove', [ section_id ]);
 		};
 
 		so = ss.option(form.ListValue, '_dashboard_version', _('Dashboard version'));
@@ -646,7 +646,7 @@ return view.extend({
 				});
 			});
 
-			return this.super('load', section_id);
+			return this.super('load', [ section_id ]);
 		}
 		so.rmempty = false;
 

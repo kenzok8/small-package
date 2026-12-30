@@ -609,6 +609,9 @@ msgstr "不要在 ClientHello 中发送服务器名称。"
 msgid "Donot verifying server certificate."
 msgstr "不验证服务器证书。"
 
+msgid "Download"
+msgstr "下载"
+
 msgid "Download bandwidth"
 msgstr "下载带宽"
 
@@ -653,6 +656,9 @@ msgstr "前置数据标头"
 
 msgid "EasyTier"
 msgstr ""
+
+msgid "Edit"
+msgstr "编辑"
 
 msgid "Edit inbound"
 msgstr "编辑入站"
@@ -1875,6 +1881,9 @@ msgstr "代理路由器自身"
 msgid "Public key"
 msgstr ""
 
+msgid "QR Code"
+msgstr "二维码"
+
 msgid "QUIC"
 msgstr ""
 
@@ -2211,6 +2220,9 @@ msgstr "Shadowsocks 加密"
 msgid "Shadowsocks password"
 msgstr "Shadowsocks 密码"
 
+msgid "Share to phone"
+msgstr "分享至手机"
+
 msgid "Show connections in the dashboard for breaking connections easier."
 msgstr "在面板中显示连接以便于打断连接。"
 
@@ -2441,6 +2453,9 @@ msgstr "服务器和客户端可以设置不同的填充参数。"
 msgid "This ECH parameter needs to be added to the HTTPS record of the domain."
 msgstr "此 ECH 参数需要添加到域名的 HTTPS 记录中。"
 
+msgid "This feature requires OpenWrt 25.12 or later."
+msgstr "此功能需要 OpenWrt 25.12 或更高版本。"
+
 msgid ""
 "This is <strong>DANGEROUS</strong>, your traffic is almost like "
 "<strong>PLAIN TEXT</strong>! Use at your own risk!"
@@ -2586,6 +2601,9 @@ msgstr "未知错误。"
 
 msgid "Unknown error: %s"
 msgstr "未知错误：%s"
+
+msgid "Unsupported type: %s"
+msgstr "不支持的类型：%s"
 
 msgid "UoT"
 msgstr "UDP over TCP (UoT)"
@@ -3099,6 +3117,9 @@ msgid "zero"
 msgstr ""
 
 msgid "📋"
+msgstr ""
+
+msgid "📲"
 msgstr ""
 
 msgid "🔗"

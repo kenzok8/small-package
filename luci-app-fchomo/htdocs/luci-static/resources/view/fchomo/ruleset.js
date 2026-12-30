@@ -434,16 +434,17 @@ return view.extend({
 		o.depends('type', 'http');
 		o.modalonly = true;
 
-		o = s.option(form.DummyValue, '_update');
-		o.cfgvalue = hm.renderResDownload;
-		o.editable = true;
-		o.modalonly = false;
+		o = s.option(hm.ResBar, '_resbar');
+		s.renderContents = function(cfgsections, nodes) {
+			const sectionEl = this.super('renderContents', arguments);
 
-		o = s.option(form.DummyValue, '_link');
-		o.cfgvalue = hm.renderResLink;
-		o.readonly = features.has_luci_app_tinyfilemanager ? false : _('luci-app-tinyfilemanager is not installed, please install it first.');
-		o.editable = true;
-		o.modalonly = false;
+			sectionEl.querySelectorAll('tbody > tr > td[data-name="_resbar"]').forEach(tdEl => {
+				tdEl.className = 'td cbi-section-table-cell nowrap cbi-section-actions';
+			});
+
+			return sectionEl;
+		}
+		o.hm_dislink = features.has_luci_app_tinyfilemanager ? false : _('luci-app-tinyfilemanager is not installed, please install it first.');
 		/* Rule set END */
 
 		return m.render();
