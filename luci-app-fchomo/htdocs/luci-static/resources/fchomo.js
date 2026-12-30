@@ -6,8 +6,8 @@
 'require rpc';
 'require uci';
 'require ui';
-let uqrPromise; function reqUqr() { return uqrPromise ??= L.require('uqr'); } // @less_25_12
 'require validation';
+let uqrPromise; function reqUqr() { return uqrPromise ??= L.require('uqr'); }; // @less_25_12
 
 document.querySelector('head').appendChild(E('script', {
 	src: L.resource('fchomo/md5.js')
