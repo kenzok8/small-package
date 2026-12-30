@@ -61,13 +61,9 @@ filters:
   url: https://adaway.org/hosts.txt
   name: AdAway
   id: 2
-- enabled: false
-  url: https://hosts-file.net/ad_servers.txt
-  name: hpHosts - Ad and Tracking servers only
-  id: 3
 - enabled: true
-  url: https://www.malwaredomainlist.com/hostslist/hosts.txt
-  name: MalwareDomainList.com Hosts List
+  url: https://netapi.com/api2/netapi-compromised-domains-short.txt
+  name: NetAPI compromised domains
   id: 4
 - enabled: false
   url: https://raw.githubusercontent.com/vokins/yhosts/master/data/tvbox.txt
