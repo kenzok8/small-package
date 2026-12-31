@@ -76,6 +76,8 @@ cp maofan/README.md luci-theme-maofan/
 mkdir -p luci-theme-maofan/docs/images
 cp maofan/docs/images/*.jpg luci-theme-maofan/docs/images/
 rm -rf maofan
+# luci-theme-lxinwrt 预编译的 htdocs 静态资源仅在 dist 分支
+git clone --depth 1 -b dist https://github.com/52Lxcloud/luci-theme-lxinwrt
 git clone --depth 1 https://github.com/tty228/luci-app-wechatpush
 git clone --depth 1 https://github.com/4IceG/luci-app-sms-tool smstool && mvdir smstool
 git clone --depth 1 https://github.com/silime/luci-app-xunlei
