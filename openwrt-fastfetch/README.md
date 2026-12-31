@@ -1,27 +1,31 @@
 # openwrt-fastfetch
 
 ## Releases
-You can find the prebuilt-ipks [here](https://fantastic-packages.github.io/releases/) 
+
+You can find the prebuilt IPKs [here](https://fantastic-packages.github.io/releases/).
 
 ## Build
 
+Fastfetch 2.74.0 requires CMake 3.21 or newer and a C23-capable compiler. Use an OpenWrt SDK with GCC 13 or newer; the GCC 8.4 toolchain in OpenWrt 23.05.5 is too old.
+
+The following example uses the x86_64 SDK. Replace the SDK archive with the one matching your target and build host.
+
 ```shell
-# Take the x86_64 platform as an example
-tar xjf openwrt-sdk-23.05.5-x86-64_gcc-8.4.0_musl.Linux-x86_64.tar.xz
-# Go to the SDK root dir
-cd OpenWrt-sdk-*-x86_64_*
-# First run to generate a .config file
-make menuconfig
+# Extract the OpenWrt SDK archive
+tar -xf <openwrt-sdk-archive>
+cd openwrt-sdk-*/
+
+# Update and install the SDK feeds
 ./scripts/feeds update -a
 ./scripts/feeds install -a
-# Get Makefile
-git clone --depth 1 --branch master --single-branch --no-checkout https://github.com/muink/openwrt-fastfetch.git package/fastfetch
-pushd package/fastfetch
-umask 022
-git checkout
-popd
-# Select the package Utilities -> fastfetch
+
+# Get the package
+git clone --depth 1 --branch master --single-branch \
+  https://github.com/muink/openwrt-fastfetch.git package/fastfetch
+
+# Configure the target and select Utilities -> fastfetch
 make menuconfig
-# Start compiling
-make package/fastfetch/compile V=s BUILD_LOG=y -j$(nproc)
+
+# Build the package
+make package/fastfetch/compile V=s BUILD_LOG=y -j"$(nproc)"
 ```

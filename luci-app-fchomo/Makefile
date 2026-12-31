@@ -33,7 +33,17 @@ define Package/luci-app-fchomo/conffiles
 /etc/fchomo/cache.db
 endef
 
+HM_MD5_LINK:=htdocs/luci-static/resources/fchomo/md5.js
 PKG_UNPACK=$(CURDIR)/.prepare.sh $(PKG_NAME) $(CURDIR) $(PKG_BUILD_DIR)
+
+define Build/Prepare/luci-app-fchomo
+	@set -e; \
+	src="$$$$(readlink -f "$(CURDIR)/$(HM_MD5_LINK)")"; \
+	src="$$$${src/.js/.min.js}"; \
+	test -f "$$$$src"; \
+	rm -f "$(PKG_BUILD_DIR)/$(HM_MD5_LINK)"; \
+	$(INSTALL_DATA) "$$$$src" "$(PKG_BUILD_DIR)/$(HM_MD5_LINK)";
+endef
 
 define Package/luci-app-fchomo/postinst
 #!/bin/sh
