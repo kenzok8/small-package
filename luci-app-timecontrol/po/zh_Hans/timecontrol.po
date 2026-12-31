@@ -11,8 +11,8 @@ msgstr "时间控制"
 msgid "Internet Time Control"
 msgstr "上网时间控制"
 
-msgid "Users can limit their internet usage time through MAC and IP, with available IP ranges such as 192.168.110.00 to 192.168.10.200"
-msgstr "用户可以通过MAC和IP限制其上网时间，可用IP范围如192.168.110.00至192.168.10.200"
+msgid "Users can limit their internet usage time through MAC and IP, with available IP ranges such as 192.168.110.00-192.168.10.200"
+msgstr "用户可以通过MAC和IP限制其上网时间，可用IP范围如192.168.110.00-192.168.10.200"
 
 msgid "Suggested feedback:"
 msgstr "问题反馈:"
@@ -71,21 +71,6 @@ msgstr "启用"
 msgid "IP/MAC Address"
 msgstr "IP/MAC地址"
 
-msgid "192.168.10.100 or 00:11:22:33:44:55"
-msgstr "192.168.10.100 或 00:11:22:33:44:55"
-
-msgid "-- Please select or enter manually --"
-msgstr "-- 请选择或手动输入 --"
-
-msgid "Start Control Time"
-msgstr "控制开始时间"
-
-msgid "00:00"
-msgstr "00:00"
-
-msgid "Stop Control Time"
-msgstr "控制结束时间"
-
 msgid "Week Day (1~7)"
 msgstr "星期（1~7）"
 
@@ -121,3 +106,48 @@ msgstr "休息日"
 
 msgid "© github "
 msgstr "© 作者 "
+
+msgid "Time Control Mode"
+msgstr "时间控制模式"
+
+msgid "Start Time"
+msgstr "开始时间"
+
+msgid "End Time"
+msgstr "结束时间"
+
+msgid "Allowed Duration (minutes)"
+msgstr "允许时长（分钟）"
+
+msgid "Reset Cycle"
+msgstr "重置周期"
+
+msgid "Enable Duration Limit in Period"
+msgstr "启用期间时长限制"
+
+msgid "period = block during specified time; duration = block after time used up; combined = allow in period, but block after max duration reached"
+msgstr "时段 = 在指定时间内阻止；持续时间 = 时间用完后继续阻止；组合 = 在时段内允许，但在达到最大持续时间后阻止"
+
+msgid "No internet connection"
+msgstr "禁止联网"
+
+msgid "Duration Limit (block after time used up)"
+msgstr "时长限制（时间用完后锁定）"
+
+msgid "Allow Period + Duration Limit (allow in period, max duration)"
+msgstr "允许时段+持续时间限制（允许时段内，最大持续时间）"
+
+msgid "Daily Reset"
+msgstr "每天重置"
+
+msgid "Weekly Reset"
+msgstr "每星期重置"
+
+msgid "Monthly Reset"
+msgstr "每月重置"
+
+msgid "Never Reset (until manual reset)"
+msgstr "（在手动重置之前）永不重置"
+
+msgid ""
+msgstr ""

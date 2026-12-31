@@ -79,21 +79,29 @@ function handleResUpdate(type, repo) {
 
 function renderResVersion(node, type, repo) {
 	return L.resolveDefault(callResVersion(type, repo), {}).then((res) => {
-		let resEl = E([
-			E('button', {
-				'class': 'cbi-button cbi-button-action',
-				'click': ui.createHandlerFn(this, handleResUpdate, type, repo)
-			}, [ _('Check update') ]),
-			updateResVersion(E('span', { style: 'border: unset; font-weight: bold; align-items: center' }), res.version)
-		]);
+		const btnEl = E('button', {
+			class: 'cbi-button cbi-button-action',
+			click: ui.createHandlerFn(this, handleResUpdate, type, repo)
+		}, [ _('Check update') ]);
 
+		const verEl = updateResVersion(E('output', {
+			style: 'border: unset; font-weight: bold; align-items: center'
+		}), res.version);
+
+		let new_node;
 		if (node) {
-			node.appendChild(resEl);
-			node.lastChild.style.display = 'flex';
+			verEl.style.display = 'flex';
+			node.appendChild(btnEl);
+			new_node = E('div', {
+				class: 'control-group'
+			}, [
+				node,
+				E('div', { class: 'control-group' }, [ verEl ])
+			]);
 		} else
-			node = resEl;
+			new_node = E([ btnEl, verEl ]);
 
-		return node;
+		return new_node;
 	});
 }
 
@@ -248,7 +256,7 @@ return view.extend({
 					E('select', {
 						'id': '_status_nattest_l4proto',
 						'class': 'cbi-input-select',
-						'style': 'width: 5em'
+						'style': 'width: 6em'
 					}, [
 						...[
 							['udp', 'UDP'], // default
@@ -281,7 +289,7 @@ return view.extend({
 					return true;
 				}, 'change');
 
-				let new_node = E('div', { style: 'font-weight: bold; align-items: center; display: flex' }, []);
+				let new_node = E('div', { class: 'control-group', style: 'font-weight: bold; align-items: center;' }, []);
 				if (node) {
 					new_node.appendChild(E([node, resEl]));
 				} else
@@ -360,7 +368,7 @@ return view.extend({
 			let weight = ev.target;
 			if (weight)
 				return L.resolveDefault(callResVersion('dashboard', value), {}).then((res) => {
-					updateResVersion(weight.lastChild, res.version);
+					updateResVersion(weight.nextSibling.lastChild, res.version);
 				});
 		}
 		so.write = function() {};

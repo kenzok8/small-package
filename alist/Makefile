@@ -7,13 +7,13 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=alist
-PKG_VERSION:=3.70.0
-PKG_WEB_VERSION:=3.70.0
+PKG_VERSION:=3.71.0
+PKG_WEB_VERSION:=3.71.0
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/AlistGo/alist/tar.gz/v$(PKG_VERSION)?
-PKG_HASH:=0636024a4dd275bc8b9618fbdfbebc99685f2e5b14eccc224869e033afdcb9a7
+PKG_HASH:=83c5a18c9606db152b873302cd951562df8c577e964a80384c9fb4c49d4c7f3e
 
 PKG_LICENSE:=GPL-3.0
 PKG_LICENSE_FILE:=LICENSE
@@ -23,7 +23,7 @@ define Download/$(PKG_NAME)-web
   FILE:=$(PKG_NAME)-web-$(PKG_WEB_VERSION).tar.gz
   URL_FILE:=dist.tar.gz
   URL:=https://github.com/AlistGo/alist-web/releases/download/$(PKG_WEB_VERSION)/
-HASH:=cf074b8abe5c63e2a4bc8ec516f7033f89fce525e72e707eb3e03fa4b40de8a6
+HASH:=206b6e1e94986969888d223b32edee7f5790b5ce18f76c6e5bd1a1932b74799f
 endef
 
 PKG_BUILD_DEPENDS:=golang/host

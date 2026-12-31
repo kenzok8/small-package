@@ -17,8 +17,8 @@ LUCI_DESCRIPTION:=LuCI support for Easy timecontrol for nftables(Internet time c
 LUCI_DEPENDS:=+bc +nftables +bash +conntrack
 LUCI_PKGARCH:=all
 
-PKG_VERSION:=3.2.4
-PKG_RELEASE:=20260322
+PKG_VERSION:=3.3.1
+PKG_RELEASE:=20270101
 PKG_MAINTAINER:=sirpdboy <herboy2008@gmail.com>
 
 define Build/Compile
