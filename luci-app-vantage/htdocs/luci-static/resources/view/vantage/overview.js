@@ -1775,6 +1775,7 @@ return view.extend(Object.assign({
 			hist: { net: net, cpu: series.valid(stored.cpu, 2, HIST_FAST, now), mem: series.valid(stored.mem, 2, HIST_MAX, now) },
 			clientHist: clientHist, bestStd: Object.create(null),
 			presence: null, isNew: Object.create(null), gone: [], named: Object.create(null),
+			apSamples: null, apWifi: null, apWifiInput: null, lastAt: null,
 			rdns: Object.create(null), rdnsBusy: false, rdnsOff: !data.canRdns,
 			mdns: Object.create(null), mdnsOff: true, mdnsAt: 0,
 			oui: null, ouiLoading: false,
@@ -1826,7 +1827,9 @@ return view.extend(Object.assign({
 		return {
 			board: this.board, info: raw.info, ifaces: raw.ifaces, devs: raw.devs, wifi: raw.wifi, iwinfo: raw.iwinfo,
 			assoc: raw.assoc, hapd: raw.hapd, hapdStatus: raw.hapdStatus, survey: raw.survey, hints: raw.hints, fdb: raw.fdb, neigh: raw.neigh,
+			wiredPartial: raw.wiredPartial, fdbCrowded: raw.fdbCrowded,
 			switches: raw.switches, switchState: raw.switchState, hw: raw.hw, routes: raw.routes, offload: raw.offload, proxies: raw.proxies, collector: raw.collector,
+			at: raw.at != null ? raw.at : st.lastAt, apSamples: st.apSamples, apWifi: st.apWifiInput,
 			aliases: this.aliases, rdns: st.rdns, mdns: st.mdns,
 			vendor: st.oui ? function(k) { return k ? st.oui.lookup(k) : null; } : null
 		};
@@ -1855,8 +1858,12 @@ return view.extend(Object.assign({
 			if (!st.stat || stat.all.total !== st.stat.all.total) st.stat = stat;
 		}
 		st.temps = model.temps(raw.thermal);
+		st.apSamples = apSamples(model.collectorAps(raw.collector), raw, now, at, st.apSamples);
+		st.apWifiInput = st.apWifi;
+		st.lastAt = now;
 
 		var m = model.build(this.modelInput(raw));
+		st.apWifi = m.apWifi;
 		var previous = this.lastRaw, missed = this.slowMisses || {};
 		this.retrySlow = missed.wifi === 1 || missed.thermal === 1 || missed.wired === 1 || missed.hints === 1 ||
 			(this.hintsHot > 0 && !missed.hints) || (this.hwGot && !raw.hw && previous && previous.hw) ||
@@ -2054,7 +2061,6 @@ return view.extend(Object.assign({
 		m.radios.forEach(function(r) { if (st.radioRates[r.id]) self.pushNet(r.id, at, st.radioRates[r.id]); });
 
 		/* per-station history */
-		st.apSamples = apSamples(m.accessPoints, raw, now, at, st.apSamples);
 		m.clients.forEach(function(c) {
 			var sample = c.ap && st.apSamples[c.ap.id];
 			if (c.ap && !sample) return;

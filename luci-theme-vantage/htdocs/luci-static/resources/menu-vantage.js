@@ -1403,6 +1403,7 @@ return baseclass.extend({
 			overview: 'dashboard', processes: 'system', logs: 'log', syslog: 'log', dmesg: 'log',
 			realtime: 'statistics', channel_analysis: 'wireless', system: 'tune', admin: 'vpn', startup: 'shell',
 			crontab: 'calendar', leds: 'bulb', flash: 'backup', reboot: 'reboot',
+			advanced_reboot: 'reboot', 'advanced-reboot': 'reboot',
 			'package-manager': 'pkg', opkg: 'pkg', plugins: 'pkg', docker: 'pkg', dockerman: 'pkg',
 			mounts: 'storage', samba4: 'storage', ksmbd: 'storage', 'hd-idle': 'storage', cifsd: 'storage',
 			diskman: 'storage', aria2: 'storage', transmission: 'storage', qbittorrent: 'storage',
