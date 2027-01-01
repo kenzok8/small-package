@@ -5,12 +5,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=tcping
-PKG_VERSION:=0.7
+PKG_VERSION:=0.8
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/kenzok8/tcping/tar.gz/$(PKG_VERSION)?
-PKG_HASH:=2c0c5ed593ef5d5ed826cfbe34962eb56a7d7030465990432fc3b6b4e03a7ea7
+PKG_HASH:=d22eef5295e9901e469d3c2fca97f27693482cfb2c7b769cb2981dfad997f406
 
 PKG_LICENSE:=GPL-2.0-only
 PKG_LICENSE_FILE:=license.txt

@@ -1,12 +1,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=trojan-plus
-PKG_VERSION:=10.0.9
+PKG_VERSION:=10.0.10
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/kenzok8/trojan-plus/tar.gz/v$(PKG_VERSION)?
-PKG_HASH:=53bf541df505b5fe9a47821a86cb67835475611eaba1bda42a1527ace6fd659c
+PKG_HASH:=03e5543d75cf1cfa57862e9d654f4bcfdcfcf3a4f673bcb1f04029c61d26817a
 
 PKG_BUILD_PARALLEL:=1
 PKG_BUILD_DEPENDS:=openssl

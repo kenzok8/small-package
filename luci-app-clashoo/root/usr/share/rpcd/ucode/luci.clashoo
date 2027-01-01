@@ -96,6 +96,7 @@ const SMART_BINARY_PATHS = [
 '/usr/bin/clash'
 ];
 
+const CONCORD_BINARY = '/usr/share/clashoo/bin/concord';
 const SINGBOX_BIN_DIR = '/usr/share/clashoo/bin';
 const SINGBOX_RUNTIME_DIR = '/var/run/clashoo/sing-box';
 const SINGBOX_RUNTIME_CONFIG = SINGBOX_RUNTIME_DIR + '/config.json';
@@ -273,6 +274,9 @@ return dcore == '5' ? 'alpha' : 'stable';
 if (dcore == '1' || legacy == '1')
 return 'smart';
 
+if (dcore == '6')
+return 'concord';
+
 if (dcore == '3' || legacy == '3')
 return 'alpha';
 
@@ -378,6 +382,7 @@ if (family === 'mihomo') {
 	let channel = get_core_channel('mihomo');
 	if (channel == 'stable') return selected_mihomo_stable();
 	if (channel == 'alpha') return access('/usr/share/clashoo/bin/mihomo-alpha', 'x') ? '/usr/share/clashoo/bin/mihomo-alpha' : '';
+	if (channel == 'concord') return access(CONCORD_BINARY, 'x') ? CONCORD_BINARY : '';
 	if (channel == 'smart') {
 		for (let path in SMART_BINARY_PATHS)
 			if (access(path, 'x')) return path;
@@ -447,7 +452,9 @@ return ip;
 function get_core_version(binary) {
 if (!binary) return '';
 return cached_file_meta('ver:' + binary, binary, function() {
-	let cmd = match(binary, /sing-box(-[a-z]+)?$/)
+	let cmd = binary == CONCORD_BINARY
+		? (shell_quote(binary) + ' --version 2>&1 </dev/null | head -1')
+		: match(binary, /sing-box(-[a-z]+)?$/)
 		? (shell_quote(binary) + ' version 2>&1 | head -1')
 		: (shell_quote(binary) + ' -v 2>&1 | head -1');
 	let p = popen(cmd);
@@ -473,7 +480,7 @@ let legacy = '2';
 if (family == 'singbox')
 legacy = dcore == '5' ? '5' : '4';
 else
-legacy = dcore == '1' ? '1' : dcore == '3' ? '3' : '2';
+legacy = dcore == '1' ? '1' : dcore == '3' ? '3' : dcore == '6' ? '6' : '2';
 
 c.set('clashoo', 'config', 'core', legacy);
 }
@@ -497,6 +504,19 @@ if (core == 'mihomo' && dcore == '2') {
 if (core == 'mihomo' && dcore == '3') {
 	if (access('/usr/share/clashoo/bin/mihomo-alpha', 'x')) return null;
 	return { error: 'mihomo_alpha_missing', message: '未检测到 mihomo Alpha，请先在“组件更新”中更新 Alpha' };
+}
+if (core == 'mihomo' && dcore == '6') {
+	if (!access(CONCORD_BINARY, 'x'))
+		return { error: 'concord_missing', message: '未检测到 Concord，请先在“组件更新”中安装' };
+	// 切换会先停掉当前内核，先用正在运行的配置试一遍，不兼容就不切
+	let current = '/var/run/clashoo/config.json';
+	if (running_core_family() != 'mihomo' || get_core_channel('mihomo') == 'concord' || !access(current, 'r')) return null;
+	let p = popen('sh /usr/share/clashoo/runtime/concord.sh check ' + current + ' 2>&1; echo "rc=$?"');
+	let out = p ? trim(p.read('all') || '') : '';
+	if (p) p.close();
+	if (match(out, /(^|\n)rc=0$/)) return null;
+	let reason = trim(replace(replace(out, /\n?rc=[0-9]+$/, ''), /\[ERROR\] /g, ''));
+	return { error: 'concord_config_rejected', message: 'Concord 不接受当前配置，已保持原内核运行：' + (reason || '校验超时') };
 }
 if (core == 'singbox' && dcore == '4') {
 	if (access(SINGBOX_BINARY_PATHS[0], 'x')) return null;
@@ -926,6 +946,14 @@ function component_last_log() {
 return shell_read('tail -1 ' + shell_quote(COMPONENT_UPDATE_LOG_FILE) + ' 2>/dev/null');
 }
 
+// 上游只有这两种架构
+let concord_arch_ok = null;
+function concord_supported() {
+if (concord_arch_ok === null)
+	concord_arch_ok = !!match(trim(shell_read('uname -m 2>/dev/null') || ''), /^(x86_64|aarch64)$/);
+return concord_arch_ok;
+}
+
 // 从 `-v` / `version` 完整输出里抽短版本号：
 // mihomo/smart "Mihomo Meta <ver> linux ..." → <ver>；sing-box "sing-box version <ver>" → <ver>
 function core_short_version(binary) {
@@ -959,13 +987,15 @@ function component_installed_label(id) {
 if (id == 'clashoo') return pkg_version('clashoo') || '未安装';
 if (id == 'luci')    return pkg_version('luci-app-clashoo') || '未安装';
 if (id == 'mihomo') {
-let bin = find_binary_for_family('mihomo');
+let bin = get_core_channel('mihomo') == 'concord' ? selected_mihomo_stable() : find_binary_for_family('mihomo');
 return bin ? (core_short_version(bin) || '已安装') : '未安装';
 }
 if (id == 'smart') {
 let bin = find_smart_binary();
 return bin ? (core_short_version(bin) || '已安装') : '未安装';
 }
+if (id == 'concord')
+return access(CONCORD_BINARY, 'x') ? (read_first_line('/usr/share/clashoo/concord_version') || core_short_version(CONCORD_BINARY) || '已安装') : '未安装';
 if (id == 'singbox') {
 let bin = find_binary_for_family('singbox');
 return bin ? (core_short_version(bin) || '已安装') : '未安装';
@@ -1117,6 +1147,7 @@ let m;
 // 稳定版 tag —— releases/latest 302 重定向
 m = match(readfile(dir + '/ms') || '', /\/tag\/([^\/?#\s]+)/); if (m) latest.mihomo_stable  = m[1];
 m = match(readfile(dir + '/ss') || '', /\/tag\/([^\/?#\s]+)/); if (m) latest.singbox_stable = m[1];
+m = match(readfile(dir + '/cc') || '', /\/tag\/([^\/?#\s]+)/); if (m) latest.concord = replace(m[1], /%2[Bb]/g, '+');
 // sing-box alpha —— atom feed 第一个 prerelease tag（带 -alpha/-beta/-rc）
 m = match(readfile(dir + '/sa') || '', /\/releases\/tag\/(v[^"?#\s]*-[^"?#\s]+)/); if (m) latest.singbox_alpha = m[1];
 // lgbm —— remote model sha256 from the release assets page
@@ -1211,6 +1242,8 @@ system('rm -rf ' + shell_quote(dir) + ' && mkdir -p ' + shell_quote(dir));
 let cmd = '#!/bin/sh\n';
 cmd += "curl -fsS --connect-timeout 3 -o /dev/null -w '%{redirect_url}' -m 6 " + shell_quote(GH + 'MetaCubeX/mihomo/releases/latest')  + ' >' + shell_quote(dir + '/ms') + ' 2>/dev/null &\n';
 cmd += "curl -fsS --connect-timeout 3 -o /dev/null -w '%{redirect_url}' -m 6 " + shell_quote(GH + 'SagerNet/sing-box/releases/latest') + ' >' + shell_quote(dir + '/ss') + ' 2>/dev/null &\n';
+if (concord_supported())
+	cmd += "curl -fsS --connect-timeout 3 -o /dev/null -w '%{redirect_url}' -m 6 " + shell_quote(GH + 'concord-net/concord/releases/latest') + ' >' + shell_quote(dir + '/cc') + ' 2>/dev/null &\n';
 cmd += 'curl -fsSL --connect-timeout 3 -m 6 ' + shell_quote(GH + 'MetaCubeX/mihomo/releases/expanded_assets/Prerelease-Alpha') + ' >' + shell_quote(dir + '/ma') + ' 2>/dev/null &\n';
 cmd += 'curl -fsSL --connect-timeout 3 -m 6 ' + shell_quote(GH + 'vernesong/mihomo/releases/expanded_assets/Prerelease-Alpha') + ' >' + shell_quote(dir + '/sm') + ' 2>/dev/null &\n';
 cmd += 'curl -fsSL --connect-timeout 3 -m 6 ' + shell_quote(GH + 'SagerNet/sing-box/releases.atom') + ' >' + shell_quote(dir + '/sa') + ' 2>/dev/null &\n';
@@ -1235,16 +1268,18 @@ return rc == 0;
 }
 
 function component_defs() {
-return [
+let defs = [
 { id: 'clashoo', name: 'Clashoo 核心', description: 'mihomo 运行时与脚本', kind: 'pkg' },
 { id: 'luci',    name: '客户端',        description: 'LuCI 界面与中文语言包', kind: 'pkg' },
 { id: 'mihomo',  name: 'mihomo 内核',   description: 'Clash Meta 核心', kind: 'core', variant: true },
 { id: 'singbox', name: 'sing-box 内核', description: 'sing-box 核心', kind: 'core', variant: true },
 { id: 'smart',   name: 'mihomo Smart',  description: 'vernesong Smart 核心', kind: 'core' },
+{ id: 'concord', name: 'Concord 内核',  description: 'Rust 实验内核，约需 40 MB 空间', kind: 'core' },
 { id: 'lgbm',    name: 'LightGBM 模型', description: 'Smart 策略模型文件', kind: 'data' },
 { id: 'china',   name: '大陆白名单',    description: '大陆 IP 直连白名单', kind: 'data' },
 { id: 'geoip',   name: 'GeoIP / GeoSite', description: 'GeoIP / GeoSite 数据', kind: 'data' }
 ];
+return filter(defs, (d) => d.id != 'concord' || concord_supported());
 }
 
 function valid_component_id(id) {
@@ -1912,6 +1947,7 @@ return { running, pid, dash_port, dash_pass, proxy_mode, conf_path: conf_name, c
          health_status, health_detail, start_error, has_tun_device,
          core_type: configured_core, dcore, local_ip,
          core_is_ebpf: core_is_ebpf_build(find_binary()),
+         has_concord: !!access(CONCORD_BINARY, 'x'),
          has_smart: !!find_smart_binary() };
 } catch (e) {
 return { success: false, error: 'status_failed', message: '' + e };
@@ -2454,6 +2490,7 @@ let api = get_clash_api_auth();
 	                       has_mihomo_alpha: !!access('/usr/share/clashoo/bin/mihomo-alpha', 'x'),
 	                       has_singbox_stable: !!access(SINGBOX_BINARY_PATHS[0], 'x'),
 	                       has_singbox_alpha: !!access(SINGBOX_BINARY_PATHS[1], 'x'),
+	                       has_concord: !!access(CONCORD_BINARY, 'x'),
 	                       has_smart: !!find_smart_binary() };
 
 	let stats_payload = { ok: false, running: running };

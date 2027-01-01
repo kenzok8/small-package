@@ -21,6 +21,9 @@ msgstr "（刷新中）"
 msgid "candidates"
 msgstr " 个候选"
 
+msgid "Concord (experimental)"
+msgstr "Concord（实验）"
+
 msgid "days)"
 msgstr " 天）"
 

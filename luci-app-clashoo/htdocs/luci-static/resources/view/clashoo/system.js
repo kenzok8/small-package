@@ -365,6 +365,7 @@ function coreChoiceFromConfig(coreType, dcore) {
     return dcore === '5' ? 'singbox-alpha' : 'singbox-stable';
   if (dcore === '1') return 'smart';
   if (dcore === '3') return 'mihomo-alpha';
+  if (dcore === '6') return 'concord';
   return 'mihomo-stable';
 }
 
@@ -373,6 +374,7 @@ function coreChoiceTarget(choice) {
     'mihomo-stable':  { core: 'mihomo',  dcore: '2' },
     'mihomo-alpha':   { core: 'mihomo',  dcore: '3' },
     'smart':          { core: 'mihomo',  dcore: '1' },
+    'concord':        { core: 'mihomo',  dcore: '6' },
     'singbox-stable': { core: 'singbox', dcore: '4' },
     'singbox-alpha':  { core: 'singbox', dcore: '5' }
   };
@@ -471,7 +473,8 @@ return view.extend({
       fastResolve(clashoo.getLogStatus(), 1200, {}),
       fastResolve(clashoo.readLog(), 1200, ''),
       uci.load('clashoo'),
-      fastResolve(L.resolveDefault(callHostHints(), {}), 1500, {})
+      fastResolve(L.resolveDefault(callHostHints(), {}), 1500, {}),
+      fastResolve(clashoo.status(), 1500, {})
     ]);
   },
 
@@ -482,6 +485,7 @@ return view.extend({
     var runLog    = data[2] || '';
     var hostHints = data[4] || {};
     this._hostHints = hostHints;
+    this._hasConcord = !!(data[5] || {}).has_concord;
 
     if (!document.getElementById('cl-css')) {
       var s = document.createElement('style');
@@ -1041,6 +1045,8 @@ return view.extend({
 	o.value('smart', 'Smart');
 	o.value('singbox-stable', _("sing-box Stable"));
 	o.value('singbox-alpha', 'sing-box Alpha');
+	if (this._hasConcord || originalCoreChoice === 'concord')
+		o.value('concord', _("Concord (experimental)"));
 	o.cfgvalue = function () { return originalCoreChoice; };
 	o.write = function (sectionId, value) { selectedCoreChoice = value; };
 	o.remove = function () {};

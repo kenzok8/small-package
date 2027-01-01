@@ -9,6 +9,9 @@ CORE_LOG_PATH="/var/log/clashoo/core.log"
 SERVICE_LOCK_FILE="/tmp/lock/clashoo_service.lock"
 MIHOMO_RUNTIME_DIR="/var/run/clashoo"
 MIHOMO_RUNTIME_CONFIG="$MIHOMO_RUNTIME_DIR/config.json"
+CONCORD_BIN="/usr/share/clashoo/bin/concord"
+CONCORD_HOME="$MIHOMO_RUNTIME_DIR/concord"
+CONCORD_SH="/usr/share/clashoo/runtime/concord.sh"
 SINGBOX_BIN_DIR="/usr/share/clashoo/bin"
 SINGBOX_RUNTIME_DIR="/var/run/clashoo/sing-box"
 SINGBOX_RUNTIME_CONFIG="$SINGBOX_RUNTIME_DIR/config.json"
@@ -263,8 +266,17 @@ _detect_selected_core() {
 			[ -x /usr/share/clashoo/bin/mihomo-alpha ] && echo /usr/share/clashoo/bin/mihomo-alpha && return
 			return 1
 			;;
+		6)
+			echo "$CONCORD_BIN"
+			return
+			;;
 	esac
 	_detect_core
+}
+
+# Concord 是兼容 mihomo 配置的实验内核（dcore=6），差异都收在 runtime/concord.sh
+is_concord_core() {
+	[ "$CLASH" = "$CONCORD_BIN" ]
 }
 
 # only trust procd instance PIDs (not binary name); openclash/nikki/passwall share
@@ -321,6 +333,7 @@ sync_legacy_core_field() {
 		case "$dcore" in
 			1) legacy="1" ;;
 			3) legacy="3" ;;
+			6) legacy="6" ;;
 			*) legacy="2" ;;
 		esac
 	fi
@@ -1395,6 +1408,9 @@ _start_validate_core() {
 		log_msg "mihomo Alpha core not found, detected binary is unavailable: $CLASH" "找不到可用的 mihomo Alpha 内核，请在组件更新中安装: $CLASH"
 		sleep 1
 		return 1
+	elif [ "${core:-0}" -eq 6 ] && [ ! -x "$CLASH" ]; then
+		log_msg "Concord core not found: $CLASH" "找不到 Concord 实验内核: $CLASH"
+		return 1
 	elif [ "${core:-0}" -ne 1 ] && [ "${core:-0}" -ne 2 ] && [ "${core:-0}" -ne 3 ] && [ ! -x "$CLASH" ]; then
 		log_msg "invalid core setting (${core}), detected binary is unavailable: $CLASH" "内核配置异常 (${core})，且找不到可用内核: $CLASH"
 		return 1
@@ -1414,6 +1430,7 @@ _sync_cn_mrs() {
 _start_prepare_config() {
 	local _reload_candidate="${CLASHOO_RELOAD_CANDIDATE:-0}"
 	local _src _target _compiler="/usr/share/clashoo/runtime/compile_mihomo.uc"
+	local _native="/usr/share/clashoo/runtime/clashoo-compile"
 
 	# Fast single-pass in-memory compiler (1x yq + 1x ucode -> tmpfs JSON; zero Flash wear)
 	[ "$_reload_candidate" = "1" ] || _migrate_dns_roles >/dev/null 2>&1
@@ -1429,10 +1446,13 @@ _start_prepare_config() {
 		_target="$MIHOMO_RUNTIME_CONFIG"
 	fi
 	[ -s "$_src" ] || return 1
-	CLASHOO_RELOAD_CANDIDATE="$_reload_candidate" \
-	CLASHOO_EFFECTIVE_UDP_MODE="${EFFECTIVE_UDP_MODE:-}" \
-	CLASHOO_HAS_TUN_DEVICE="${HAS_TUN_DEVICE:-1}" \
-	ucode "$_compiler" "$_src" "$_target" >/dev/null 2>&1 || return 1
+	(
+		export CLASHOO_RELOAD_CANDIDATE="$_reload_candidate"
+		export CLASHOO_EFFECTIVE_UDP_MODE="${EFFECTIVE_UDP_MODE:-}"
+		export CLASHOO_HAS_TUN_DEVICE="${HAS_TUN_DEVICE:-1}"
+		# Rust 版省内存；没带（如 mips）或失败时用 ucode 版
+		"$_native" "$_src" "$_target" || ucode "$_compiler" "$_src" "$_target"
+	) >/dev/null 2>&1 || return 1
 	if [ "$_reload_candidate" != "1" ] && [ "$_src" != "$CONFIG_YAML" ] && [ -s "$_src" ]; then
 		# Keep /etc/clashoo/config.yaml pointing to tmpfs runtime config for diagnostic tools,
 		# but never delete a standalone user source file stored directly at /etc/clashoo/config.yaml.
@@ -1482,6 +1502,10 @@ _mihomo_proxy_dns_valid() {
 # so `mihomo -t` never stalls 1s+ waiting on the live process's exclusive bbolt cache lock.
 _mihomo_preflight_test() {
 	local _cfg="$1" _co="${2:-0}" _pf_dir _e _b _rc=0
+	if is_concord_core; then
+		sh "$CONCORD_SH" check "$_cfg" >> "$CORE_LOG_PATH" 2>&1
+		return $?
+	fi
 	mkdir -p "$MIHOMO_RUNTIME_DIR" >/dev/null 2>&1
 	_pf_dir="${MIHOMO_RUNTIME_DIR}/.preflight.$$"
 	rm -rf "$_pf_dir" 2>/dev/null
@@ -1508,6 +1532,21 @@ _mihomo_preflight_test() {
 	else
 		SAFE_PATHS="${CLASH_CONFIG}:${MIHOMO_RUNTIME_DIR}" _run_with_timeout 15 "$CLASH" -d "$CLASH_CONFIG" -f "$_cfg" -t >> "$CORE_LOG_PATH" 2>&1
 	fi
+}
+
+# Concord 没能应用配置或建好 TUN 时进程可能还活着，都确认了才算启动成功
+_concord_ready() {
+	is_concord_core || return 0
+	local _dp
+	_dp="$(jsonfilter -i "$CONCORD_HOME/clashoo.json" -e '@["external-controller"]' 2>/dev/null)"
+	[ -n "$_dp" ] || return 0
+	curl -s --noproxy '*' -m 2 -o /dev/null "http://127.0.0.1:${_dp##*:}/version" || return 1
+	[ "$(jsonfilter -i "$CONCORD_HOME/clashoo.json" -e '@.tun.enable' 2>/dev/null)" != "true" ] || [ -d /sys/class/net/Meta ]
+}
+
+# 主目录在内存盘里，换到其他内核后不再需要
+_cleanup_concord_home() {
+	is_concord_core || rm -rf "$CONCORD_HOME"
 }
 
 _start_launch_core() {
@@ -1551,7 +1590,12 @@ _start_launch_core() {
 	fi
 
 	procd_open_instance
-	_cmd="exec $(shell_quote "$CLASH") -d $(shell_quote "$CLASH_CONFIG") -f $(shell_quote "$_run_cfg")$(_core_only_ui_args) >> $(shell_quote "$CORE_LOG_PATH") 2>&1"
+	if is_concord_core; then
+		sh "$CONCORD_SH" commit || return 1
+		_cmd="exec $CLASH run -d $CONCORD_HOME -f $CONCORD_HOME/clashoo.json >> $(shell_quote "$CORE_LOG_PATH") 2>&1"
+	else
+		_cmd="exec $(shell_quote "$CLASH") -d $(shell_quote "$CLASH_CONFIG") -f $(shell_quote "$_run_cfg")$(_core_only_ui_args) >> $(shell_quote "$CORE_LOG_PATH") 2>&1"
+	fi
 	procd_set_param command /bin/sh -c "$_cmd"
 	[ "$disable_quic_gso" = "1" ] && procd_set_param env QUIC_GO_DISABLE_GSO=1
 	if [ "$_core_only" = "1" ]; then
@@ -1592,10 +1636,13 @@ _start_launch_core() {
 		unset CLASHOO_LOCK_HELD
 		exec 9>&- 1000>&-
 		_bg_max="$(_compute_start_wait)"
+		# 首次启动可能要先下载规则集
+		is_concord_core && [ "$_bg_max" -lt 30 ] && _bg_max=30
 		bg_wait=0
 		while [ "$bg_wait" -lt "$_bg_max" ]; do
 			sleep 1
-			if _core_running; then
+			if _core_running && _concord_ready; then
+				_cleanup_concord_home
 				runtime_run_health_check_settle >/dev/null 2>&1
 				# kick access check immediately so panel shows current state (daemon polls every 5-20s)
 				/usr/share/clashoo/net/access_check_cache.sh >/dev/null 2>&1 &
@@ -1606,6 +1653,8 @@ _start_launch_core() {
 			bg_wait=$((bg_wait + 1))
 		done
 		_rollback_failed_start
+		# Concord 可能进程还在但拒绝所有连接，procd 也会反复拉起，必须连服务一起撤掉
+		is_concord_core && ubus call service delete '{"name":"clashoo"}' >/dev/null 2>&1
 		runtime_state_record_health "fail" "start:core_not_running"
 		echo "  $(date "+%Y-%m-%d %H:%M:%S") - clashoo core not detected within ${_bg_max}s, rolled back" >> /usr/share/clashoo/clashoo.txt
 	) &
@@ -1703,6 +1752,7 @@ _start_service_impl(){
 				while [ "$_bg_wait" -lt "$_bg_max" ]; do
 					sleep 1
 					if _singbox_running; then
+						_cleanup_concord_home
 						runtime_run_health_check_settle >/dev/null 2>&1
 						exit 0
 					fi
@@ -1845,6 +1895,11 @@ _mihomo_reload_api() {
 	_dp="$(uci -q get clashoo.config.dash_port)"; [ -n "$_dp" ] || _dp=9090
 	_ds="$(uci -q get clashoo.config.dash_pass)"
 	MIHOMO_RELOAD_CURL_RC=0
+	if is_concord_core; then
+		MIHOMO_RELOAD_HTTP_CODE="$(CONCORD_SECRET="$_ds" sh "$CONCORD_SH" reload "$_path" "$_dp" 2>>"$CORE_LOG_PATH")" && return 0
+		MIHOMO_RELOAD_CURL_RC=$?
+		return 1
+	fi
 	MIHOMO_RELOAD_HTTP_CODE="$(curl -sS --noproxy '*' -m 5 -o "$_response" -w '%{http_code}' \
 		-H "Authorization: Bearer ${_ds}" -H "Content-Type: application/json" \
 		-X PUT -d '{"path":"'"$_path"'"}' \

@@ -2,6 +2,7 @@
 /* compile_mihomo.uc — single-pass in-memory mihomo/Smart config compiler.
  * Replaces 50+ sequential yq/sed/awk/uci forks with 1x yq->JSON + 1x ucode pass.
  * Usage: ucode compile_mihomo.uc <source-yaml-or-json> <output-json>
+ * clashoo/compile 是等价的 Rust 版，优先使用；改这里必须同步改那边。
  */
 'use strict';
 

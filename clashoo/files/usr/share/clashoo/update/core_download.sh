@@ -13,6 +13,8 @@ SINGBOX_STABLE_TARGET="${CLASHOO_SINGBOX_STABLE_TARGET:-/usr/share/clashoo/bin/s
 SINGBOX_ALPHA_TARGET="${CLASHOO_SINGBOX_ALPHA_TARGET:-/usr/share/clashoo/bin/sing-box-alpha}"
 SINGBOX_TMP_TEMPLATE="${CLASHOO_SINGBOX_TMP_TEMPLATE:-/tmp/clashoo-singbox.XXXXXX}"
 CORE_DOWNLOAD_LOCK_DIR="${CLASHOO_CORE_DOWNLOAD_LOCK_DIR:-/var/lock/clashoo-core-download.lock}"
+CONCORD_TARGET="${CLASHOO_CONCORD_TARGET:-/usr/share/clashoo/bin/concord}"
+CONCORD_VERSION_FILE="${CLASHOO_CONCORD_VERSION_FILE:-/usr/share/clashoo/concord_version}"
 CORE_DOWNLOAD_LOCK_HELD=0
 CORE_INSTALLED=0
 CONNECT_TIMEOUT=15
@@ -1007,6 +1009,74 @@ verify_binary_version() {
 	[ "$actual" = "$expected" ]
 }
 
+concord_arch() {
+	case "$(uname -m)" in
+		x86_64) echo x86_64 ;;
+		aarch64) echo aarch64 ;;
+		*) return 1 ;;
+	esac
+}
+
+ensure_libstdcpp() {
+	[ -e /usr/lib/libstdc++.so.6 ] && return 0
+	write_log "正在安装依赖 libstdcpp6"
+	if command -v apk >/dev/null 2>&1; then
+		apk add libstdcpp6 >/dev/null 2>&1 || { apk update >/dev/null 2>&1; apk add libstdcpp6 >/dev/null 2>&1; }
+	else
+		opkg install libstdcpp6 >/dev/null 2>&1 || { opkg update >/dev/null 2>&1; opkg install libstdcpp6 >/dev/null 2>&1; }
+	fi
+	[ -e /usr/lib/libstdc++.so.6 ]
+}
+
+# 直接解压到目标目录再改名：内核约 40 MB，先解到 /tmp 会多占一份内存
+install_concord() {
+	local arch tag ver asset base dir want size free staged work
+	arch="$(concord_arch)" || { write_log "Concord 只支持 x86_64 和 arm64"; return 1; }
+	tag="$(fetch_latest_tag "concord-net/concord")"
+	[ -n "$tag" ] || { write_log "获取 Concord 版本号失败"; return 1; }
+	tag="$(printf '%s' "$tag" | sed 's/%2[Bb]/+/g')"
+	if [ -x "$CONCORD_TARGET" ] && installed_version_matches "$CONCORD_VERSION_FILE" "$tag"; then
+		write_log "内核已是最新版本：$tag"
+		return 0
+	fi
+	ver="$(printf '%s' "$tag" | tr '+' '.')"
+	asset="concord-${ver}-${arch}-unknown-linux-musl.tar.gz"
+	base="https://github.com/concord-net/concord/releases/download/$(printf '%s' "$tag" | sed 's/+/%2B/g')"
+	dir="$(dirname "$CONCORD_TARGET")"
+	staged="$dir/.concord.tmp"
+	work="$(mktemp -d /tmp/clashoo-concord.XXXXXX)" || return 1
+	write_log "版本标签：$tag"
+	mkdir -p "$dir"
+	# 校验值优先直连 GitHub，避免和安装包出自同一个镜像
+	if ! { download_file_try "$base/SHA256SUMS" "$work/sums" "$(detect_proxy)" || download_with_mirrors "$base/SHA256SUMS" "$work/sums" raw; } ||
+		! want="$(awk -v f="$asset" '$2 == f && length($1) == 64 { print $1; exit }' "$work/sums")" || [ -z "$want" ]; then
+		write_log "获取 Concord 校验值失败"
+	elif ! download_with_mirrors "$base/$asset" "$work/core.tar.gz"; then
+		write_log "Concord 下载失败：所有下载源均不可达"
+	elif [ "$(sha256sum "$work/core.tar.gz" | cut -d' ' -f1)" != "$want" ]; then
+		write_log "Concord 校验值不符，已放弃安装"
+	else
+		size="$(tar tzvf "$work/core.tar.gz" 2>/dev/null | awk '$NF ~ /^(\.\/)?concord$/ { print int($3 / 1024); exit }')"
+		free="$(df -Pk "$dir" | awk 'NR == 2 { print $4 }')"
+		if [ "${size:-0}" -le 0 ]; then
+			write_log "Concord 安装包内容不对"
+		elif [ -n "$free" ] && [ "$free" -lt $((size + 2048)) ]; then
+			write_log "空间不足：Concord 需要 $((size / 1024 + 2)) MB，$dir 只剩 $((free / 1024)) MB"
+		elif ! ensure_libstdcpp; then
+			write_log "依赖 libstdcpp6 安装失败，请先更新软件源"
+		elif ! tar xzOf "$work/core.tar.gz" concord > "$staged" || ! chmod 755 "$staged" ||
+			! "$staged" --version </dev/null >/dev/null 2>&1; then
+			write_log "Concord 无法在本机运行，已放弃安装"
+		elif mv -f "$staged" "$CONCORD_TARGET"; then
+			printf '%s\n' "$tag" > "$CONCORD_VERSION_FILE"
+			CORE_INSTALLED=1
+			write_log "Concord 更新完成：$tag"
+		fi
+	fi
+	rm -rf "$work" "$staged"
+	[ "$CORE_INSTALLED" = "1" ]
+}
+
 installed_version_matches() {
 	version_file="$1"
 	expected_version="$2"
@@ -1074,6 +1144,10 @@ fi
 rm -f /tmp/clash.gz /tmp/clash /usr/share/clashoo/core_down_complete 2>/dev/null
 touch /var/run/core_update 2>/dev/null
 write_log "内核下载任务启动"
+if [ "$CORETYPE" = "6" ]; then
+	install_concord
+	exit $?
+fi
 write_log "下载架构：${MODELTYPE:-未设置}"
 
 if [ -n "$CUSTOM_CORE_URL" ]; then

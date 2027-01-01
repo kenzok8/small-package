@@ -1,0 +1,15 @@
+[package]
+name = "clashoo-compile"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+libyaml-safer = "0.3.0"
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

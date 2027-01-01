@@ -14,6 +14,9 @@ msgstr ""
 msgid "candidates"
 msgstr ""
 
+msgid "Concord (experimental)"
+msgstr ""
+
 msgid "days)"
 msgstr ""
 

@@ -653,7 +653,7 @@ run_geoip_update() {
 COMPONENT="${1:-}"
 VARIANT="${2:-}"   # mihomo/singbox: stable | alpha
 [ -n "$COMPONENT" ] || {
-  echo "usage: $0 <clashoo|luci|mihomo|singbox|smart|lgbm|china|geoip> [stable|alpha]"
+  echo "usage: $0 <clashoo|luci|mihomo|singbox|smart|concord|lgbm|china|geoip> [stable|alpha]"
   exit 2
 }
 
@@ -672,6 +672,7 @@ case "$COMPONENT" in
     if [ "$VARIANT" = "alpha" ]; then run_core_update 5 "sing-box Alpha 版"
     else run_core_update 4 "sing-box 稳定版"; fi ;;
   smart)   run_core_update 1 "mihomo Smart 版" ;;
+  concord) run_core_update 6 "Concord" ;;
   lgbm)    run_lgbm_update ;;
   china)   run_china_update ;;
   geoip)   run_geoip_update ;;

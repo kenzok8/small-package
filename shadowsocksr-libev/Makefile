@@ -1,12 +1,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=shadowsocksr-libev
-PKG_VERSION:=2.5.12
+PKG_VERSION:=2.5.13
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/kenzok8/shadowsocksr-libev/tar.gz/v$(PKG_VERSION)?
-PKG_HASH:=62fdba53d42ac6eaffbec0307bdb5da2e06e8255868167e3e79776b43e110155
+PKG_HASH:=a8c3a67bae2e4c3e395e18d67c5aef9fb7065708a9f7a7f61476199fcf92eca4
 
 PKG_LICENSE:=GPL-3.0
 PKG_LICENSE_FILES:=LICENSE

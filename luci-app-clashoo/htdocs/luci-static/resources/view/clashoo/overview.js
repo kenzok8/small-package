@@ -528,6 +528,8 @@ return view.extend({
     if (!family)
       return _("Not running");
     var f = family === 'singbox' ? 'sing-box' : 'mihomo';
+    if (channel === 'concord')
+      return 'Concord';
     if (channel !== 'smart' && channel !== 'alpha')
       return _(family === 'singbox' ? "sing-box Stable" : "mihomo Stable");
     var c = channel === 'smart' ? _("Smart") : _("Alpha");
@@ -539,6 +541,7 @@ return view.extend({
     if (family === 'singbox')
       return dcore === '5' ? 'alpha' : 'stable';
     if (dcore === '1') return 'smart';
+    if (dcore === '6') return 'concord';
     return dcore === '3' ? 'alpha' : 'stable';
   },
 
@@ -551,6 +554,7 @@ return view.extend({
     if (family === 'singbox') return 'singbox';
     /* 优先用 ubus status 实时返回的 dcore，避免 uci.get LuCI 缓存切换后滞后 */
     var dcore = (st && st.dcore) || uci.get('clashoo', 'config', 'dcore') || '2';
+    if (dcore === '6') return 'concord';
     return dcore === '1' ? 'smart' : 'mihomo';
   },
 
@@ -592,6 +596,8 @@ return view.extend({
     var rpcCore, nextDcore, targetLabel;
     if (targetCore === 'smart') {
       rpcCore = 'mihomo'; nextDcore = '1'; targetLabel = 'Smart';
+    } else if (targetCore === 'concord') {
+      rpcCore = 'mihomo'; nextDcore = '6'; targetLabel = 'Concord';
     } else if (targetCore === 'singbox') {
       rpcCore = 'singbox';
       if (currentDcore === '5' && self._lastSt.has_singbox_alpha)
@@ -772,7 +778,8 @@ return view.extend({
       }, [
         mkBtn('mihomo', 'Mihomo'),
         mkBtn('smart', 'Smart'),
-        mkBtn('singbox', 'Sing-box')
+        mkBtn('singbox', 'Sing-box'),
+        (st && st.has_concord) || effective === 'concord' ? mkBtn('concord', 'Concord') : ''
       ])
     ];
     if (note)
@@ -1860,6 +1867,7 @@ return view.extend({
           core_type: st.core_type,
           panel_type: (st.panel_key || '').split('-')[0] || st.panel_type,
           dcore: st.dcore,
+          has_concord: !!st.has_concord,
           configs: cfgData.configs || [],
           current: cfgData.current,
           ac_updated: ac.updated_at,
