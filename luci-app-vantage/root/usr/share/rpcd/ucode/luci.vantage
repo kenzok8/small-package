@@ -153,6 +153,7 @@ const CONFIG = 'vantage';
 // (And one of theirs that waits for libuci's lock meanwhile writes over
 // this one: that is libuci's, between any two commits.)
 const CONFIG_FILE = '/etc/config/vantage';
+const CONFIG_BYTES = 524288;      // read of it: twice what the names and marks take at their most
 // What libuci reads in that file's place for a config loaded by name,
 // while this one is there (its runtime overrides, where it has them):
 // the dashboard reads the names so, and would not see what is written
@@ -676,11 +677,11 @@ function write_names(once) {
 // s is the key's. -> { ok, op } or { ok: false, error }; null as
 // write_names takes it
 function store_name(kind, opt, key, same, name, icon, max) {
-	let text = readfile(CONFIG_FILE);
+	let text = readfile(CONFIG_FILE, CONFIG_BYTES + 1);
 	let uci = cursor();
 	let id = section_id(kind, key), mine = [], taken = false, total = 0;
 
-	if (!uci.load(CONFIG_FILE))
+	if (length(text) > CONFIG_BYTES || !uci.load(CONFIG_FILE))
 		return { ok: false, error: 'failed' };
 
 	uci.foreach(CONFIG, null, (s) => {
@@ -747,7 +748,7 @@ function store_name(kind, opt, key, same, name, icon, max) {
 
 	// written by someone else since it was read: their commit is not
 	// replaced with what was read before it
-	if (readfile(CONFIG_FILE) != text)
+	if (readfile(CONFIG_FILE, CONFIG_BYTES + 1) != text)
 		return null;
 
 	// the names as they were read, with this change, in a new file that
@@ -810,11 +811,11 @@ function set_port(args) {
 
 // The quiet section of a MAC, there or not; as store_name
 function store_quiet(mac, quiet) {
-	let text = readfile(CONFIG_FILE);
+	let text = readfile(CONFIG_FILE, CONFIG_BYTES + 1);
 	let uci = cursor();
 	let id = section_id('quiet', mac), mine = [], taken = false, total = 0;
 
-	if (!uci.load(CONFIG_FILE))
+	if (length(text) > CONFIG_BYTES || !uci.load(CONFIG_FILE))
 		return { ok: false, error: 'failed' };
 
 	uci.foreach(CONFIG, null, (s) => {
@@ -858,7 +859,7 @@ function store_quiet(mac, quiet) {
 	if (!ok)
 		return { ok: false, error: 'failed' };
 
-	if (readfile(CONFIG_FILE) != text)
+	if (readfile(CONFIG_FILE, CONFIG_BYTES + 1) != text)
 		return null;
 
 	if (!uci.commit(CONFIG))
