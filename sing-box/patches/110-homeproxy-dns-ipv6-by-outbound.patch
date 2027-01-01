@@ -255,9 +255,9 @@ so switching nodes does not leave a filtered answer in the DNS cache.
  	return router, nil
  }
  
-@@ -133,6 +137,9 @@ func (r *Router) Start(stage adapter.Sta
- 	monitor := taskmonitor.New(r.logger, C.StartTimeout)
- 	switch stage {
+@@ -137,6 +141,9 @@ func (r *Router) Start(stage adapter.Sta
+ 		r.client.Start()
+ 		monitor.Finish()
  	case adapter.StartStateStart:
 +		if r.ipv6ByOutbound != nil {
 +			scope.Add(r.ipv6ByOutbound.close)
@@ -265,7 +265,7 @@ so switching nodes does not leave a filtered answer in the DNS cache.
  		scope.Add(func() error {
  			r.rulesAccess.Lock()
  			r.closing = true
-@@ -1227,6 +1234,7 @@ func (r *Router) Exchange(ctx context.Co
+@@ -1228,6 +1235,7 @@ func (r *Router) Exchange(ctx context.Co
  	if err != nil {
  		return nil, err
  	}
@@ -273,7 +273,7 @@ so switching nodes does not leave a filtered answer in the DNS cache.
  	if !options.DisableReverseMapping {
  		r.recordReverseMapping(message, response, transport)
  	}
-@@ -1265,6 +1273,7 @@ func (r *Router) finishExchangeAsync(mes
+@@ -1266,6 +1274,7 @@ func (r *Router) finishExchangeAsync(mes
  		callback(nil, err)
  		return
  	}

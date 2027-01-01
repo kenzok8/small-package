@@ -5,7 +5,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=sing-box
-PKG_UPSTREAM_VERSION:=1.15.0-beta.7
+PKG_UPSTREAM_VERSION:=1.15.0-beta.8
 # APK requires compact prerelease suffixes such as _alpha12.
 PKG_VERSION:=$(subst -alpha.,_alpha,$(PKG_UPSTREAM_VERSION))
 PKG_VERSION:=$(subst -beta.,_beta,$(PKG_VERSION))
@@ -14,7 +14,7 @@ PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_UPSTREAM_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/SagerNet/sing-box/tar.gz/v$(PKG_UPSTREAM_VERSION)?
-PKG_HASH:=2c4ff547cf167f148fda6e95c561cd32e0a0f493d88ec0bd6682223266eecfc2
+PKG_HASH:=89e09446c257bf9bea7d8deaf42401087be7da3ec0df2739a4f59e45a41cf608
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_UPSTREAM_VERSION)
 
 PKG_LICENSE:=GPL-3.0-or-later
