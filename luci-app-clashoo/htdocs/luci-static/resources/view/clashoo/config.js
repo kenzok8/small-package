@@ -5,6 +5,7 @@
 'require ui';
 'require rpc';
 'require tools.clashoo as clashoo';
+'require view.clashoo.landing as landing';
 
 function getThemeClass() {
   var h = document.documentElement;
@@ -58,6 +59,8 @@ var CSS = [
   '.cl-file-item.is-active{background:rgba(var(--primary-rgb,0,122,255),.08);border-color:rgba(var(--primary-rgb,0,122,255),.2)}',
   '.cl-file-meta{display:flex;flex:1;min-width:0;align-items:center;justify-content:space-between;gap:12px}',
   '.cl-file-name{display:flex;align-items:center;gap:8px;min-width:0}',
+  /* 流量和到期放第二行，免得把订阅名挤没 */
+  '@media(min-width:681px){.cl-wrap.cl-config-page .cl-file-meta-sub{flex-wrap:wrap;gap:4px 12px}.cl-wrap.cl-config-page .cl-file-meta-sub .cl-file-name{flex:1 1 calc(100% - 92px)}}',
   '.cl-file-name-text{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
   '.cl-sb-file-name{display:flex;align-items:center;gap:8px;min-width:0;white-space:normal !important;overflow:visible !important;text-overflow:clip !important}',
   '.cl-sb-file-name .cl-file-name-text{min-width:0}',
@@ -133,9 +136,12 @@ var CSS = [
   '.cl-sb-list td,.cl-sb-size{color:var(--cl-meta)}',
   '@media(prefers-color-scheme:dark){.cl-wrap{--cl-card-border:rgba(255,255,255,.14);--cl-card-bg:rgba(255,255,255,.04);--cl-card-shadow:0 4px 12px rgba(0,0,0,.28);--cl-muted:rgba(220,228,244,.58);--cl-meta:rgba(220,228,244,.72)}}',
   '.cl-theme-dark{--cl-card-border:rgba(255,255,255,.14);--cl-card-bg:rgba(255,255,255,.04);--cl-card-shadow:0 4px 12px rgba(0,0,0,.28);--cl-muted:rgba(220,228,244,.58);--cl-meta:rgba(220,228,244,.72)}',
-  '@media(max-width:680px){.cl-wrap{--cl-meta:#4b5870}.cl-sub-list.cl-sb-list td:first-child{white-space:normal;overflow:visible;text-overflow:clip}}',
-  '@media(max-width:680px){.cl-file-name-text,.cl-file-size,.cl-sub-traffic,.cl-sub-expire,.cl-sb-list td,.cl-sb-size,.cl-dns-auto-status,.cl-dns-auto-result{color:#4b5870!important}}',
-  '@media(max-width:680px){html body .cl-wrap .cl-file-item .cl-file-meta .cl-file-size{color:#4b5870!important}}',
+  '@media(max-width:680px){.cl-wrap.cl-theme-light{--cl-meta:#4b5870}.cl-sub-list.cl-sb-list td:first-child{white-space:normal;overflow:visible;text-overflow:clip}}',
+  '.cl-wrap.cl-theme-dark .cl-file-item .cl-file-size{color:var(--cl-muted)!important}',
+  /* 这个深灰只适合浅底，深色主题用各自原来的颜色 */
+  '@media(max-width:680px){.cl-theme-light .cl-file-name-text,.cl-theme-light .cl-file-size,.cl-theme-light .cl-sub-traffic,.cl-theme-light .cl-sub-expire,.cl-theme-light .cl-sb-list td,.cl-theme-light .cl-sb-size,.cl-theme-light .cl-dns-auto-status,.cl-theme-light .cl-dns-auto-result{color:#4b5870!important}}',
+  '@media(max-width:680px){.cl-theme-light .cl-sub-expire.cl-expire-soon{color:#b45309!important}}',
+  '@media(max-width:680px){html body .cl-wrap.cl-theme-light .cl-file-item .cl-file-meta .cl-file-size{color:#4b5870!important}}',
   '@media(max-width:680px){.cl-file-item{flex-direction:column;align-items:stretch;gap:8px}.cl-file-meta{flex-direction:column;align-items:stretch;gap:6px}.cl-file-name-text{white-space:normal;overflow-wrap:anywhere}.cl-file-actions{justify-content:flex-end}.cl-sub-expire,.cl-sub-traffic{white-space:normal}}',
   '@media(max-width:680px){.cl-form-wrap{max-width:100%}}',
   '@media(max-width:680px){.cl-dns-auto,.cl-dns-auto-result{max-width:100%;width:100%;box-sizing:border-box}.cl-dns-auto-result{grid-template-columns:1fr}}',
@@ -857,7 +863,7 @@ return view.extend({
       if (expireEl) metaChildren.push(expireEl);
 
       return E('div', { 'class': 'cl-file-item' + (sub.active ? ' is-active' : '') }, [
-        E('div', { 'class': 'cl-file-meta' }, metaChildren),
+        E('div', { 'class': 'cl-file-meta' + (trafficEl || expireEl ? ' cl-file-meta-sub' : '') }, metaChildren),
         E('div', { 'class': 'cl-file-actions' }, [
           E('button', {
             'class': 'btn cbi-button cl-btn-sm cl-btn-update-sub',
@@ -1475,6 +1481,8 @@ return view.extend({
       if (isSmartCore) makeSectionCollapsible(node, _("Smart Policy Settings"), true);
       makeSectionCollapsible(node, _("Proxy Authentication"), false);
       makeSectionCollapsible(node, _("Custom Routing Rules"), false);
+      // 放在表单外面：表单里增删规则会整个重画，卡片会跟着消失
+      if (!isSingboxCore) container.appendChild(landing.render(clearClashooDirty));
 
       container.appendChild(E('div', { 'class': 'cl-save-bar' }, [
         E('button', { 'class': 'btn cbi-button', click: function () {

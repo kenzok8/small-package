@@ -17,7 +17,7 @@ PKG_RELEASE:=1
 CORE_COMMIT:=a0d602b353ab565babcc724d18dbaa9d49783c53
 
 # Immutable source asset tag holding this pin's core archives.
-HONK_SOURCE_TAG?=source-51541280049
+HONK_SOURCE_TAG?=source-53262968447
 HONK_SOURCE_URL?=https://github.com/kenzok8/openwrt-honk/releases/download/$(HONK_SOURCE_TAG)
 
 -include $(CURDIR)/generated-stage.mk

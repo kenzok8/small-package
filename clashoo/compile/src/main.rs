@@ -4,6 +4,7 @@ mod uci;
 mod yaml;
 
 use serde_json::{json, Map, Value};
+use std::net::IpAddr;
 use std::collections::HashSet;
 use std::io::{BufWriter, Write};
 use std::{env, fs, process::exit};
@@ -13,6 +14,8 @@ type Obj = Map<String, Value>;
 
 const CANARIES: [&str; 4] =
     ["use-application-dns.net", "mask.icloud.com", "mask-h2.icloud.com", "_dns.resolver.arpa"];
+
+const LANDING_TEST_PORT: u16 = 17899;
 
 fn main() {
     let args: Vec<String> = env::args().collect();
@@ -758,8 +761,163 @@ fn rule_set_name(r: &str) -> Option<String> {
     starts_ci(r, "RULE-SET,").then(|| r[9..].split(',').next().unwrap().to_ascii_lowercase())
 }
 
+/// 家宽落地的匹配项：域名或公网地址；内网地址不收，按设备走家宽还要防火墙配合。
+/// 返回（是否地址，规则）
+fn landing_matcher(v: &str) -> Option<(bool, String)> {
+    let v = v.trim();
+    if v.is_empty() || v.contains(|c: char| c.is_ascii_whitespace() || ",()".contains(c)) {
+        return None;
+    }
+    let mut parts = v.split('/');
+    let host = parts.next()?;
+    let Ok(ip) = host.parse::<IpAddr>() else {
+        return (!v.contains(['/', ':'])).then(|| (false, format!("DOMAIN-SUFFIX,{v}")));
+    };
+    let bits = if ip.is_ipv4() { 32 } else { 128 };
+    let len = match parts.next() {
+        None => bits,
+        Some(l) if (1..=3).contains(&l.len()) && l.bytes().all(|b| b.is_ascii_digit()) => l.parse().ok()?,
+        Some(_) => return None,
+    };
+    if len > bits || parts.next().is_some() {
+        return None;
+    }
+    let lan = match ip {
+        IpAddr::V4(a) => a.is_private(),
+        IpAddr::V6(a) => a.segments()[0] & 0xfe00 == 0xfc00 || a.segments()[0] & 0xffc0 == 0xfe80,
+    };
+    (!lan).then(|| (true, format!("IP-CIDR,{host}/{len}")))
+}
+
+#[derive(Default)]
+struct Landing {
+    target: String,
+    groups: HashSet<String>,
+    targets: Vec<String>,
+}
+
+/// 家宽落地：指定流量先走前置策略组，再从家宽节点出去；连不上就报错，不会改走别的出口。
+fn landing(doc: &mut Obj, cfg: &uci::Config, primary: &str) -> Option<Landing> {
+    let sec = cfg.named("landing").filter(|s| s.b("enabled", false))?;
+    let (kind, server, port) = (sec.trimmed("type"), sec.trimmed("server"), sec.trimmed("port"));
+    if !["socks5", "http", "ss"].contains(&kind)
+        || server.is_empty()
+        || !(1..=5).contains(&port.len())
+        || !port.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    let port = port.parse::<u16>().ok().filter(|p| *p > 0)?;
+    if !doc.get("proxies").is_some_and(Value::is_array) {
+        set(doc, "proxies", Vec::<Value>::new());
+    }
+    let used: HashSet<String> = ["proxies", "proxy-groups"]
+        .iter()
+        .filter_map(|k| doc.get(*k)?.as_array())
+        .flatten()
+        .filter_map(|p| p.get("name")?.as_str().map(String::from))
+        .collect();
+    let front = match sec.trimmed("front") {
+        f if used.contains(f) => f,
+        _ => primary,
+    };
+    let mut target = String::from("家宽落地");
+    while used.contains(&target) {
+        target.push('_');
+    }
+
+    // GLOBAL 含全部节点，拿它当前置会绕回自己；没有可用前置时宁可拒绝
+    if !used.contains(front) {
+        target = "REJECT".into();
+    } else {
+        let mut node = Map::new();
+        set(&mut node, "name", target.as_str());
+        set(&mut node, "type", kind);
+        set(&mut node, "server", server);
+        set(&mut node, "port", port);
+        let (user, pass) = (sec.get("username").unwrap_or(""), sec.get("password").unwrap_or(""));
+        if kind == "ss" {
+            set(&mut node, "cipher", sec.trimmed("cipher"));
+        } else {
+            if !user.is_empty() {
+                set(&mut node, "username", user);
+            }
+            if sec.b("tls", false) {
+                set(&mut node, "tls", true);
+            }
+        }
+        if kind == "ss" || !pass.is_empty() {
+            set(&mut node, "password", pass);
+        }
+        set(&mut node, "dialer-proxy", front);
+        doc["proxies"].as_array_mut().unwrap().push(node.into());
+        for g in doc.get_mut("proxy-groups").and_then(Value::as_array_mut).into_iter().flatten() {
+            let Value::Object(g) = g else { continue };
+            if !["include-all", "include-all-proxies"].iter().any(|k| g.get(*k) == Some(&Value::Bool(true))) {
+                continue;
+            }
+            let old = g.get("exclude-filter").and_then(Value::as_str).filter(|s| !s.is_empty());
+            let new = format!("{}^{target}$", old.map(|o| format!("{o}`")).unwrap_or_default());
+            set(g, "exclude-filter", new);
+        }
+        if !doc.get("listeners").is_some_and(Value::is_array) {
+            set(doc, "listeners", Vec::<Value>::new());
+        }
+        doc["listeners"].as_array_mut().unwrap().push(serde_json::json!({
+            "name": "clashoo-landing-test", "type": "mixed", "listen": "127.0.0.1",
+            "port": LANDING_TEST_PORT, "users": [], "proxy": target
+        }));
+    }
+
+    let groups = sec.list("group").unwrap_or_default().into_iter().filter(|g| used.contains(g)).collect();
+    let mut targets = Vec::new();
+    for (ip, rule) in sec.list("match").unwrap_or_default().iter().filter_map(|v| landing_matcher(v)) {
+        targets.push(format!("AND,((NETWORK,UDP),({rule})),REJECT"));
+        targets.push(format!("{rule},{target}{}", if ip { ",no-resolve" } else { "" }));
+    }
+    Some(Landing { target, groups, targets })
+}
+
+/// 原本交给这些策略组的规则改走家宽；UDP 先拒绝，否则会落到后面的规则从别处出去
+fn landing_rules(rules: Vec<Value>, l: &Landing) -> Vec<Value> {
+    let mut out = Vec::with_capacity(rules.len());
+    for v in rules {
+        let Some(r) = v.as_str() else {
+            out.push(v);
+            continue;
+        };
+        let parts: Vec<&str> = r.split(',').collect();
+        let mut i = parts.len() - 1;
+        while i > 0 && ["no-resolve", "src"].iter().any(|p| parts[i].trim().eq_ignore_ascii_case(p)) {
+            i -= 1;
+        }
+        if i < 1 || !l.groups.contains(parts[i].trim()) || parts[0].trim().eq_ignore_ascii_case("SUB-RULE") {
+            out.push(v);
+            continue;
+        }
+        let tail: String = parts[i + 1..].iter().map(|p| format!(",{p}")).collect();
+        let head = parts[..i].join(",");
+        let head = head.trim();
+        if head.eq_ignore_ascii_case("MATCH") {
+            // 内核自己的请求（DNS 等）照旧，免得家宽一断连没选中的网站也解析不了
+            out.push(format!("IN-TYPE,INNER,{}", parts[i].trim()).into());
+            out.push("NETWORK,UDP,REJECT".into());
+        } else if head.matches('(').count() != head.matches(')').count() {
+            // 括号不成对的正则没法包进 AND，内核会拒绝整份配置；宁可拦掉
+            out.push(format!("{head},REJECT{tail}").into());
+            continue;
+        } else {
+            out.push(format!("AND,((NETWORK,UDP),({head}{tail})),REJECT").into());
+        }
+        out.push(format!("{head},{}{tail}", l.target).into());
+    }
+    out
+}
+
 fn rules(doc: &mut Obj, cfg: &uci::Config, m: &Section, leak: bool, fake_ip: bool, udp_mode: &str) {
     let primary = primary_group(doc, m.trimmed("primary_proxy_group"));
+    default(doc, "rules", Value::Array(Vec::new()));
+    let home = landing(doc, cfg, &primary).unwrap_or_default();
     let mut rules = match doc.get_mut("rules").map(Value::take) {
         Some(Value::Array(a)) => a,
         _ => Vec::new(),
@@ -769,6 +927,8 @@ fn rules(doc: &mut Obj, cfg: &uci::Config, m: &Section, leak: bool, fake_ip: boo
     if leak && !rules.iter().any(|r| r == "DST-PORT,853,REJECT") {
         prefix.push("DST-PORT,853,REJECT".into());
     }
+    // 家宽的网站最优先
+    prefix.extend_from_slice(&home.targets);
     for s in cfg.each("addtype") {
         let (t, addr, pg) = (s.trimmed("type"), s.trimmed("ipaaddr"), s.trimmed("pgroup"));
         if !t.is_empty() && !addr.is_empty() && !pg.is_empty() {
@@ -822,6 +982,15 @@ fn rules(doc: &mut Obj, cfg: &uci::Config, m: &Section, leak: bool, fake_ip: boo
 
     if env::var("CLASHOO_RELOAD_CANDIDATE").as_deref() != Ok("1") {
         bootstrap(doc, &mut rules);
+    }
+    // 放在地理数据检查之后：改写后的规则带着 GEOSITE 等条件，那里认不出来
+    if !home.groups.is_empty() {
+        rules = landing_rules(rules, &home);
+        for v in doc.get_mut("sub-rules").and_then(Value::as_object_mut).into_iter().flat_map(Map::values_mut) {
+            if let Value::Array(a) = v {
+                *a = landing_rules(std::mem::take(a), &home);
+            }
+        }
     }
     set(doc, "rules", rules);
 }

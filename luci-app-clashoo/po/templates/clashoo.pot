@@ -1336,3 +1336,102 @@ msgstr ""
 
 msgid "New panel is downloading and will switch when ready"
 msgstr ""
+
+msgid "Home Broadband Exit"
+msgstr ""
+
+msgid "Not recognized. Paste address:port:username:password, or a socks5://, http:// or ss:// link."
+msgstr ""
+
+msgid "Front proxy group"
+msgstr ""
+
+msgid "Paste home node info"
+msgstr ""
+
+msgid "Remove node"
+msgstr ""
+
+msgid "Home node"
+msgstr ""
+
+msgid "Replace"
+msgstr ""
+
+msgid "IP seen by websites"
+msgstr ""
+
+msgid "Test again"
+msgstr ""
+
+msgid "Test"
+msgstr ""
+
+msgid "Front proxy"
+msgstr ""
+
+msgid "+ Website"
+msgstr ""
+
+msgid "Enter a website domain, such as claude.ai."
+msgstr ""
+
+msgid "Uses home exit"
+msgstr ""
+
+msgid "Saved. Takes effect when Clashoo starts."
+msgstr ""
+
+msgid "Cannot reach the home node. These sites are blocked and will not switch to another exit."
+msgstr ""
+
+msgid "Connected, but no website uses it yet"
+msgstr ""
+
+msgid "Connected"
+msgstr ""
+
+msgid "Try %s"
+msgstr ""
+
+msgid "Testing…"
+msgstr ""
+
+msgid "Cancel"
+msgstr ""
+
+msgid "Operation failed: "
+msgstr ""
+
+msgid "Default: %s"
+msgstr ""
+
+msgid "Default proxy group"
+msgstr ""
+
+msgid "+ Policy group"
+msgstr ""
+
+msgid "address:port:username:password"
+msgstr ""
+
+msgid "Or paste a socks5://, http:// or ss:// link"
+msgstr ""
+
+msgid "%s nodes are not supported yet. Use SOCKS5, HTTP or SS."
+msgstr ""
+
+msgid "Could not save the settings"
+msgstr ""
+
+msgid "No answer from Clashoo, please check again later"
+msgstr ""
+
+msgid "The core did not accept the new settings, the previous ones were restored"
+msgstr ""
+
+msgid "Not tested yet"
+msgstr ""
+
+msgid "Cannot test: the core has not opened the test port"
+msgstr ""

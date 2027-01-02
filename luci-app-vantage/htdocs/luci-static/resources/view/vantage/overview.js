@@ -2308,12 +2308,19 @@ return view.extend(Object.assign({
 
 	/* The generation shown is the best standard a station used this
 	   session: single frames (management, retries) go out at legacy
-	   rates and would make the badge flicker. */
+	   rates and would make the badge flicker. The model marks an older
+	   device from this poll's frames, so the mark goes with them. */
 	stickyGen: function(m) {
 		var best = this.st.bestStd, order = [ 'legacy', 'HT', 'VHT', 'HE', 'EHT' ];
 		m.clients.forEach(function(c) {
 			var cur = order.indexOf(c.std), prev = order.indexOf(best[c.mac]);
-			if (prev > cur) { c.std = best[c.mac]; c.gen = wifi.genName(c.std, c.band); }
+			if (prev > cur) {
+				c.std = best[c.mac]; c.gen = wifi.genName(c.std, c.band);
+				if (c.legacyOnRadio && wifi.genRank(c.gen) > 4) {
+					c.legacyOnRadio = false;
+					m.radios.forEach(function(r) { if (!c.ap && r.id === c.radio) r.legacy--; });
+				}
+			}
 			else if (cur >= 0) best[c.mac] = c.std;
 		});
 	},

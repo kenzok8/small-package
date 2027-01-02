@@ -253,6 +253,8 @@ function fake_ip_as_rule(f) {
 	return 'DOMAIN,' + f + ',real-ip';
 }
 
+const LANDING_TEST_PORT = 17899;
+
 function resolve_primary_group(doc) {
 	let cached = s(a('primary_proxy_group'), '');
 	let groups = type(doc['proxy-groups']) == 'array' ? doc['proxy-groups'] : [];
@@ -294,6 +296,98 @@ function strip_geo_strings_in_dns(dns_obj, drop_mmdb, drop_geosite) {
 			dns_obj['fake-ip-filter'] = kept;
 		}
 	}
+}
+
+// 家宽落地的匹配项：域名或公网地址；内网地址不收，按设备走家宽还要防火墙配合
+function landing_matcher(v) {
+	v = trim(v || '');
+	if (!length(v) || match(v, /[,()[:space:]]/)) return null;
+	let parts = split(v, '/'), ip = iptoarr(parts[0]);
+	if (!ip) return index(v, '/') < 0 && index(v, ':') < 0 ? { rule: 'DOMAIN-SUFFIX,' + v } : null;
+	let bits = length(ip) == 4 ? 32 : 128, len = bits;
+	if (length(parts) > 1) {
+		if (length(parts) > 2 || !match(parts[1], /^[0-9]{1,3}$/) || +parts[1] > bits) return null;
+		len = +parts[1];
+	}
+	let lan = bits == 32
+		? (ip[0] == 10 || (ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31) || (ip[0] == 192 && ip[1] == 168))
+		: ((ip[0] & 0xfe) == 0xfc || (ip[0] == 0xfe && (ip[1] & 0xc0) == 0x80));
+	return lan ? null : { rule: 'IP-CIDR,' + parts[0] + '/' + len, ip: true };
+}
+
+// 家宽落地：指定流量先走前置策略组，再从家宽节点出去；连不上就报错，不会改走别的出口
+function add_landing(doc, primary) {
+	let sec = uci.get_all('clashoo', 'landing');
+	if (!sec || !b(sec.enabled, false)) return null;
+	let kind = trim(sec.type || ''), server = trim(sec.server || ''), port = trim(sec.port || '');
+	if (!(kind in ['socks5', 'http', 'ss']) || !length(server) || !match(port, /^[0-9]{1,5}$/) || +port < 1 || +port > 65535)
+		return null;
+	if (type(doc.proxies) != 'array') doc.proxies = [];
+	let groups = type(doc['proxy-groups']) == 'array' ? doc['proxy-groups'] : [];
+	let used = {};
+	for (let list in [doc.proxies, groups])
+		for (let p in list)
+			if (type(p) == 'object' && type(p.name) == 'string') used[p.name] = true;
+	let front = trim(sec.front || '');
+	if (!length(front) || !used[front]) front = primary;
+	let target = '家宽落地';
+	while (used[target]) target += '_';
+
+	// GLOBAL 含全部节点，拿它当前置会绕回自己；没有可用前置时宁可拒绝
+	if (!used[front]) target = 'REJECT';
+	else {
+		let node = { name: target, type: kind, server: server, port: +port };
+		if (kind == 'ss') node.cipher = trim(sec.cipher || '');
+		else {
+			if (length(sec.username || '')) node.username = sec.username;
+			if (b(sec.tls, false)) node.tls = true;
+		}
+		if (kind == 'ss' || length(sec.password || '')) node.password = sec.password || '';
+		node['dialer-proxy'] = front;
+		push(doc.proxies, node);
+		for (let g in groups) {
+			if (type(g) != 'object' || !(g['include-all'] === true || g['include-all-proxies'] === true)) continue;
+			g['exclude-filter'] = (length(g['exclude-filter'] || '') ? g['exclude-filter'] + '`' : '') + '^' + target + '$';
+		}
+		if (type(doc.listeners) != 'array') doc.listeners = [];
+		push(doc.listeners, { name: 'clashoo-landing-test', type: 'mixed', listen: '127.0.0.1', port: LANDING_TEST_PORT, users: [], proxy: target });
+	}
+
+	let out = { target: target, groups: {}, targets: [] };
+	for (let g in (type(sec.group) == 'array' ? sec.group : [sec.group]))
+		if (length(g || '') && used[g]) out.groups[g] = true;
+	for (let v in (type(sec.match) == 'array' ? sec.match : [sec.match])) {
+		let m = landing_matcher(v);
+		if (!m) continue;
+		push(out.targets, 'AND,((NETWORK,UDP),(' + m.rule + ')),REJECT');
+		push(out.targets, m.rule + ',' + target + (m.ip ? ',no-resolve' : ''));
+	}
+	return out;
+}
+
+// 原本交给这些策略组的规则改走家宽；UDP 先拒绝，否则会落到后面的规则从别处出去
+function landing_rules(rules, landing) {
+	let out = [];
+	for (let r in rules) {
+		let parts = type(r) == 'string' ? split(r, ',') : [], i = length(parts) - 1;
+		while (i > 0 && lc(trim(parts[i])) in ['no-resolve', 'src']) i--;
+		if (i < 1 || !landing.groups[trim(parts[i])] || uc(trim(parts[0])) == 'SUB-RULE') {
+			push(out, r);
+			continue;
+		}
+		let tail = i + 1 < length(parts) ? ',' + join(',', slice(parts, i + 1)) : '';
+		let head = trim(join(',', slice(parts, 0, i)));
+		if (uc(head) == 'MATCH') {
+			// 内核自己的请求（DNS 等）照旧，免得家宽一断连没选中的网站也解析不了
+			push(out, 'IN-TYPE,INNER,' + trim(parts[i]), 'NETWORK,UDP,REJECT');
+		} else if (length(split(head, '(')) != length(split(head, ')'))) {
+			// 括号不成对的正则没法包进 AND，内核会拒绝整份配置；宁可拦掉
+			push(out, head + ',REJECT' + tail);
+			continue;
+		} else push(out, 'AND,((NETWORK,UDP),(' + head + tail + ')),REJECT');
+		push(out, head + ',' + landing.target + tail);
+	}
+	return out;
 }
 
 /* ────────────────────── Main Single-Pass Pipeline ────────────────────── */
@@ -788,6 +882,9 @@ uci.foreach('clashoo', 'addtype', function(sec) {
 	let line = rtype + ',' + addr + ',' + pg + (b(sec.res, false) ? ',no-resolve' : '');
 	push(custom_rules, line);
 });
+// 家宽的网站最优先；整机走家宽的设备排在自定义规则后面，方便单独例外
+let landing = add_landing(doc, primary_group);
+if (landing) custom_rules = [...landing.targets, ...custom_rules];
 
 let prefix_rules = [];
 if (leak_protect) {
@@ -896,6 +993,14 @@ if (!reload_candidate) {
 		doc.rules = filtered_rules;
 		writefile(bootstrap_flag_file, sprintf("%d %d %d\n", needs_mmdb ? 1 : 0, needs_geosite ? 1 : 0, needs_asn ? 1 : 0));
 	}
+}
+
+// 放在地理数据检查之后：改写后的规则带着 GEOSITE 等条件，那里认不出来
+if (landing && length(landing.groups)) {
+	doc.rules = landing_rules(doc.rules, landing);
+	if (type(doc['sub-rules']) == 'object')
+		for (let k in keys(doc['sub-rules']))
+			if (type(doc['sub-rules'][k]) == 'array') doc['sub-rules'][k] = landing_rules(doc['sub-rules'][k], landing);
 }
 
 // 12. Atomic write JSON (valid YAML 1.2, natively parsed 2x faster by mihomo)

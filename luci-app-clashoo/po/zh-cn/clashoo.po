@@ -1499,3 +1499,102 @@ msgstr "自动更新大陆直连 IP 段与 GeoIP / GeoSite 数据库。"
 
 msgid "New panel is downloading and will switch when ready"
 msgstr "新面板正在下载，完成后自动切换"
+
+msgid "Home Broadband Exit"
+msgstr "家宽落地"
+
+msgid "Not recognized. Paste address:port:username:password, or a socks5://, http:// or ss:// link."
+msgstr "没认出来。请粘贴 地址:端口:用户名:密码，或 socks5://、http://、ss:// 链接。"
+
+msgid "Front proxy group"
+msgstr "前置策略组"
+
+msgid "Paste home node info"
+msgstr "粘贴家宽节点信息"
+
+msgid "Remove node"
+msgstr "删除节点"
+
+msgid "Home node"
+msgstr "家宽节点"
+
+msgid "Replace"
+msgstr "更换"
+
+msgid "IP seen by websites"
+msgstr "网站看到的 IP"
+
+msgid "Test again"
+msgstr "重测"
+
+msgid "Test"
+msgstr "测试"
+
+msgid "Front proxy"
+msgstr "前置代理"
+
+msgid "+ Website"
+msgstr "＋ 网站"
+
+msgid "Enter a website domain, such as claude.ai."
+msgstr "请填网站域名，例如 claude.ai。"
+
+msgid "Uses home exit"
+msgstr "走家宽"
+
+msgid "Saved. Takes effect when Clashoo starts."
+msgstr "已保存，启动 Clashoo 后生效"
+
+msgid "Cannot reach the home node. These sites are blocked and will not switch to another exit."
+msgstr "家宽连不上，相关访问已停止，不会改走其他出口"
+
+msgid "Connected, but no website uses it yet"
+msgstr "已接通，下面还没有选谁走家宽"
+
+msgid "Connected"
+msgstr "已接通"
+
+msgid "Try %s"
+msgstr "改用 %s"
+
+msgid "Testing…"
+msgstr "正在测试…"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Operation failed: "
+msgstr "操作失败："
+
+msgid "Default: %s"
+msgstr "默认：%s"
+
+msgid "Default proxy group"
+msgstr "默认策略组"
+
+msgid "+ Policy group"
+msgstr "＋ 策略组"
+
+msgid "address:port:username:password"
+msgstr "地址:端口:账号:密码"
+
+msgid "Or paste a socks5://, http:// or ss:// link"
+msgstr "也可以粘贴 socks5://、http://、ss:// 链接"
+
+msgid "%s nodes are not supported yet. Use SOCKS5, HTTP or SS."
+msgstr "暂不支持 %s 节点，请换成 SOCKS5、HTTP 或 SS"
+
+msgid "Could not save the settings"
+msgstr "设置没能保存"
+
+msgid "No answer from Clashoo, please check again later"
+msgstr "Clashoo 没有回应，请稍后再看"
+
+msgid "The core did not accept the new settings, the previous ones were restored"
+msgstr "内核不接受新设置，已还原成之前的"
+
+msgid "Not tested yet"
+msgstr "还没测试"
+
+msgid "Cannot test: the core has not opened the test port"
+msgstr "没法测试：内核没有打开测试端口"
