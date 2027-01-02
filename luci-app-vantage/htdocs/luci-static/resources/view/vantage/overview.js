@@ -2121,8 +2121,9 @@ return view.extend(Object.assign({
 		Object.keys(st.clientHist).forEach(function(mac) {
 			if (!keep(mac)) delete st.clientHist[mac];
 		});
-		Object.keys(st.bestStd).forEach(function(mac) {
-			if (!keep(mac)) delete st.bestStd[mac];
+		/* by MAC and band (stickyGen) */
+		Object.keys(st.bestStd).forEach(function(key) {
+			if (!keep(key.split(' ')[0])) delete st.bestStd[key];
 		});
 		if (partial && !st.presence) return;
 		this.storeDirty = true;
@@ -2306,22 +2307,23 @@ return view.extend(Object.assign({
 		if (this.editing) this.paintUplinkPick();
 	},
 
-	/* The generation shown is the best standard a station used this
-	   session: single frames (management, retries) go out at legacy
-	   rates and would make the badge flicker. The model marks an older
-	   device from this poll's frames, so the mark goes with them. */
+	/* The generation shown is the best standard a station used on its
+	   band this session: single frames (management, retries) go out at
+	   legacy rates and would make the badge flicker. Per band, as a
+	   Wi-Fi 5 device is a Wi-Fi 4 one on 2.4 GHz. The model marks an
+	   older device from this poll's frames, so the mark goes with them. */
 	stickyGen: function(m) {
 		var best = this.st.bestStd, order = [ 'legacy', 'HT', 'VHT', 'HE', 'EHT' ];
 		m.clients.forEach(function(c) {
-			var cur = order.indexOf(c.std), prev = order.indexOf(best[c.mac]);
+			var key = c.mac + ' ' + c.band, cur = order.indexOf(c.std), prev = order.indexOf(best[key]);
 			if (prev > cur) {
-				c.std = best[c.mac]; c.gen = wifi.genName(c.std, c.band);
+				c.std = best[key]; c.gen = wifi.genName(c.std, c.band);
 				if (c.legacyOnRadio && wifi.genRank(c.gen) > 4) {
 					c.legacyOnRadio = false;
 					m.radios.forEach(function(r) { if (!c.ap && r.id === c.radio) r.legacy--; });
 				}
 			}
-			else if (cur >= 0) best[c.mac] = c.std;
+			else if (cur >= 0) best[key] = c.std;
 		});
 	},
 

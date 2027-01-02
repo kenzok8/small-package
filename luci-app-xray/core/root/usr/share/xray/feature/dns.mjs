@@ -147,7 +147,15 @@ export function dns_server_outbounds(proxy) {
         {
             protocol: "dns",
             settings: {
-                nonIPQuery: "skip"
+                rules: [
+                    {
+                        qType: "1,28",
+                        action: "hijack"
+                    },
+                    {
+                        action: "direct"
+                    }
+                ]
             },
             streamSettings: {
                 sockopt: {
