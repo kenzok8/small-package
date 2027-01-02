@@ -47,6 +47,8 @@ var AP_ERRORS = [ 'hostkey', 'denied', 'invalid', 'missing' ].concat(AP_OFFLINE)
 var AP_BANDS = [ '2g', '5g', '6g', '60g' ];
 /* an interface or port name, as the collector takes one (a netdev's) */
 var AP_IFNAME = /^[A-Za-z0-9_.-]{1,15}$/;
+/* hwmon chips that measure the processor (luci.vantage thermal) */
+var CPU_CHIP = /^(?:coretemp|k8temp|k10temp|zenpower|cpu)/i;
 /* lingering FDB hold past Linux's 300 s ageing, and rounding/RPC skew (#406) */
 var AP_FDB_HOLD_MS = 6 * 60 * 1000;
 var AP_FDB_SLACK_MS = 2000;
@@ -463,13 +465,16 @@ return baseclass.extend({
 
 	/* luci.vantage thermal zones [ { zone, type, temp } ] (temp in
 	   millidegrees) -> [ { name, celsius } ], the hottest first; an
-	   implausible reading is left out */
+	   implausible reading is left out. other: true marks a hwmon sensor
+	   that is not a CPU's, such as a Wi-Fi chip's or a disk's */
 	temps: function(zones) {
 		return arr(zones).map(function(z) {
 			var c = z && typeof z.temp === 'number' && isFinite(z.temp) ? z.temp / 1000 : NaN;
 			if (!(c >= -40 && c <= 150)) return null;
 			var name = typeof z.type === 'string' && z.type ? z.type : typeof z.zone === 'string' ? z.zone : '';
-			return { name: fmt.safeText(name, 32), celsius: c };
+			var out = { name: fmt.safeText(name, 32), celsius: c };
+			if (/^hwmon/.test(z.zone) && !CPU_CHIP.test(name)) out.other = true;
+			return out;
 		}).filter(Boolean).sort(function(a, b) { return b.celsius - a.celsius; });
 	},
 

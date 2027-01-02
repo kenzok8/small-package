@@ -33,9 +33,11 @@ If you use the in-LuCI updater, please update. No permission changes.
     left an empty key file (#420).
   - Removing the package also clears its lock directory and reloads rpcd
     (#420).
-- **Temperatures from more sensors** (#409, #412). The dashboard now
-  also reads the sensors a router lists under `/sys/class/hwmon`, such as
-  those of Wi-Fi chips or an x86 CPU. Thanks to HyperdrivzZ.
+- **Temperatures from more sensors** (#409, #412, #422). The dashboard
+  now also reads the sensors a router lists under `/sys/class/hwmon`,
+  such as those of Wi-Fi chips or an x86 CPU. The temperature beside the
+  CPU load is still the CPU's where the router has a sensor for it.
+  Thanks to HyperdrivzZ and Vikk20.
 - **Steady Wired count** (#406, #410). A Wi-Fi client that leaves a paired
   access point no longer shows up as a wired device for a few minutes.
 - **Uplink providers (experimental)** (#312, #414). A provider that sends
